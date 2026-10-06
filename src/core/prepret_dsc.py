@@ -129,7 +129,8 @@ class PrepretDsc(GamsClass):
             self.create_parameter_from_arg3(g, m)
 
         if self.env.retire.upper() == "NO":
-            self.tc.add_gams_code(module=self, phase="init", code=rf"$KILL {cc.arg2}")
+            # $KILL %2
+            g.kill(g.get_set(cc.arg2))
 
         if self.tc.defined(cc.arg2.upper()):
             self.create_parameter_from_arg3(g, m)
