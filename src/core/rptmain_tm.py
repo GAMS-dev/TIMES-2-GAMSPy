@@ -28,12 +28,12 @@ from core.base_class import GamsClass
 from core.cost_ann_rpt import CostAnnRpt, CostAnnRptConfig
 from core.ddfupd_msa import ddfupd_msa_GP
 from core.par_uc_rpt import ParUcRpt, ParUcRptConfig
-from core.rpt_obj_rpt import RptObjRpt
+from core.rpt_obj_rpt import RptObjRpt, RptObjRptConfig
 from core.rptlite_rpt import RptliteRpt, RptliteRptConfig
 from core.rptmisc_rpt import RptmiscRpt, RptmiscRptConfig
 from core.sol_flo_red import SolFloRed, SolFloRedConfig
 from core.sol_ire_rpt import SolIreRpt, SolIreRptConfig
-from core.utils import expand_set, str_repr_for_gms
+from core.utils import expand_set
 from core.writeddf_msa import writeddf_msa
 
 if TYPE_CHECKING:
@@ -113,11 +113,7 @@ class RptmainTm(GamsClass):
             RptObjRpt(
                 self.tc,
                 self.env,
-                arg1=cc.arg1,
-                arg2=str_repr_for_gms(cc.arg3),
-                arg3="",
-                arg4="",
-                arg5="0",
+                config=RptObjRptConfig(arg1=cc.arg1, arg2=cc.arg3, arg5="0"),
             )
         )
         # $ BATINCLUDE cost_ann.rpt '%1' "%3"

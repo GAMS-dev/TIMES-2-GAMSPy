@@ -335,10 +335,11 @@ class EnvironmentVariableSchema(BaseModel):
     tpulse: str = Field(
         description="Pulse duration coefficient parameter mapping load peak curves."
     )
-    tpulse_GP: tuple[Condition | Domain, Expression | ImplicitParameter | Number] = (
-        Field(
-            description="tpulse is always a tuple with format <(sum domain, multiplier of the summand)>."
-        )
+    tpulse_GP: tuple[
+        Condition | Domain | ImplicitSet,
+        Expression | ImplicitParameter | MathOp | Sum | Number,
+    ] = Field(
+        description="tpulse is always a tuple with format <(sum domain, multiplier of the summand)>."
     )
     capwd: str = Field(
         description="Capacity width adjustment parameter string mapping operating lifetimes."
