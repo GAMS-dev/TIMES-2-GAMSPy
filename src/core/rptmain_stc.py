@@ -225,7 +225,8 @@ PARAMETERS SW_UNPC(LL,WW);
         self.env.set_scoped("var", "VAR")
 
         if self.tc.defined("RTP_FFCS"):
-            self.tc.add_gams_code(module=self, phase="init", code="$KILL RTP_FFCS")
+            # $KILL RTP_FFCS
+            g.kill(g.rtp_ffcs)
 
         self.tc.enqueue(self.clear_symbols)
         self.include(

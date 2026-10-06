@@ -2261,6 +2261,18 @@ class TimesModelClass:
     def register_assignment(self, symbol: Set | Parameter | Variable) -> None:
         self.assigned_symbols.add(symbol)
 
+    def unregister_assignment(self, symbol: Set | Parameter | Variable) -> None:
+        self.assigned_symbols.discard(symbol)
+
+    def kill(self, symbol: Set | Parameter | Variable) -> None:
+        """$KILL: clear the symbol's data immediately (compile time) and mark it not defined.
+
+        setRecords(None) would only queue an execution-time `option clear`, which GAMS
+        runs after any compile-time $LOAD in the next add_gams_code block, wiping it.
+        """
+        symbol.setRecords([])
+        self.unregister_assignment(symbol)
+
     def set_equation(self, name: str, eq: Equation) -> None:
         setattr(self, name.lower(), eq)
 

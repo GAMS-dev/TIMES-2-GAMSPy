@@ -164,11 +164,9 @@ class InitExtVda(GamsClass):
 
         # Load bounds/prices for exogenous trade from previous run if requested
         g.Premile = Set(m, name="PREMILE", domain=[g.allyear])
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code="$KILL PAR_IRE PAR_IPRIC",
-        )
+        # $KILL PAR_IRE PAR_IPRIC
+        for symbol in (g.par_ire, g.par_ipric):
+            self.tc.kill(symbol)
 
         if not self.env.is_set("gdx_irebnd"):
             self.label_ifprice()

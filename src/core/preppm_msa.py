@@ -79,7 +79,8 @@ class PreppmMsa(GamsClass):
         if self.env.macro != "N":
             self.env.set_global("msa", self.env.macro)
 
-        self.tc.add_gams_code(module=self, phase="init", code="$KILL TM_UDF")
+        # $KILL TM_UDF
+        self.tc.kill(g.tm_udf)
 
         if self.env.msa.upper() == "MSA":
             # TODO: $BATINCLUDE MSADDF.dd

@@ -1814,7 +1814,7 @@ class InitmtyMod(GamsClass):
                 self.env.set_global("dscauto", "Yes")
             # $IFI %DSC%==YES    $KILL RCAP_BLK
             if self.env.dsc == "YES":
-                self.tc.add_gams_code(module=self, phase="init", code="$KILL RCAP_BLK")
+                self.tc.kill(g.rcap_blk)
 
             # Initialize list of standard extensions to be loaded
             self.env.set_scoped("vda", "YES")

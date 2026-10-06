@@ -48,13 +48,8 @@ class ReadbpriceMod(GamsClass):
                 g.container, name="SOL_BPRICE", domain=[g.r, g.year, g.c, g.ts, g.cur]
             )
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-$KILL DAM_TVOC
-""",
-        )
+        # $KILL DAM_TVOC
+        self.tc.kill(g.dam_tvoc)
 
         self.env.set_scoped("tmp", "com_bprice")
 
