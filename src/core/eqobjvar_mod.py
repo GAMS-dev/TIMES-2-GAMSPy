@@ -24,7 +24,7 @@ from core.base_class import GamsClass
 from core.cal_caps_mod import CalCapsModConfig, cal_caps_mod_GP
 from core.cal_nored_red import cal_nored_red_GP
 from core.cal_red_red import CalRedRedConfig, cal_red_red_GP
-from core.utils import extract_var_domain, wrap_in_sum
+from core.utils import extract_var_domain, set_tpulse_GP, wrap_in_sum
 from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from gamspy._symbols.implicits import ImplicitParameter, ImplicitSet
     from gamspy.math import MathOp
 
-    from core.utils import SowGPType, TpulseType
+    from core.utils import SowGPType
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
 
@@ -99,28 +99,6 @@ class EqobjvarMod(GamsClass):
             g.obv,
             g.sum_obj["OBJVAR", g.obv] * VAR_OBJ[r, g.obv, cur, *sowtmpend],
         )
-
-
-def set_tpulse_GP(g: TimesModelClass, varcost: str, obj: str) -> TpulseType:
-    """%TPULSE%: a <sum domain, multiplier> pair."""
-    r, t, cur = g.r, g.t, g.cur
-
-    if varcost.upper() == "LIN":
-        return (
-            g.YEoh.where[g.obj_lint[r, t, g.YEoh, cur]],
-            g.obj_lint[r, t, g.YEoh, cur],
-        )
-    if obj.upper() == "LIN":
-        return (
-            g.Tpulseyr[t, g.YEoh],
-            g.tpulse[t, g.YEoh] * g.obj_disc[r, g.YEoh, cur],
-        )
-    if obj.upper() == "ALT":
-        return (
-            g.Periodyr[t, g.YEoh],
-            g.obj_altv[r, t] * g.obj_disc[r, g.YEoh, cur],
-        )
-    return (g.Periodyr[t, g.YEoh], g.obj_disc[r, g.YEoh, cur])
 
 
 def eqobjvar_mod_GP(

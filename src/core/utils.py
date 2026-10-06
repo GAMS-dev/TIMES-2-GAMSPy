@@ -392,3 +392,35 @@ def str_repr_for_gms(arg2: tuple[Set | Alias | str, ...] | tuple[()]) -> str:
     """GAMS text of the %2 index prefix, e.g. ('1',) -> "'1'," and (SOW,) -> "SOW,".
     NOTE: Use of this should be removed eventually."""
     return "".join(f"'{a}'," if isinstance(a, str) else f"{a.name}," for a in arg2)
+
+
+def set_tpulse(varcost: str, obj: str) -> str:
+    if varcost.upper() == "LIN":
+        return "Y_EOH$OBJ_LINT(R,T,Y_EOH,CUR),OBJ_LINT(R,T,Y_EOH,CUR)"
+    if obj.upper() == "LIN":
+        return "TPULSEYR(T,Y_EOH),TPULSE(T,Y_EOH)*OBJ_DISC(R,Y_EOH,CUR)"
+    if obj.upper() == "ALT":
+        return "PERIODYR(T,Y_EOH),OBJ_ALTV(R,T)*OBJ_DISC(R,Y_EOH,CUR)"
+    return "PERIODYR(T,Y_EOH),OBJ_DISC(R,Y_EOH,CUR)"
+
+
+def set_tpulse_GP(g: TimesModelClass, varcost: str, obj: str) -> TpulseType:
+    """GAMSPy counterpart of set_tpulse(): a <sum domain, multiplier> pair."""
+    r, t, cur = g.r, g.t, g.cur
+
+    if varcost.upper() == "LIN":
+        return (
+            g.YEoh.where[g.obj_lint[r, t, g.YEoh, cur]],
+            g.obj_lint[r, t, g.YEoh, cur],
+        )
+    if obj.upper() == "LIN":
+        return (
+            g.Tpulseyr[t, g.YEoh],
+            g.tpulse[t, g.YEoh] * g.obj_disc[r, g.YEoh, cur],
+        )
+    if obj.upper() == "ALT":
+        return (
+            g.Periodyr[t, g.YEoh],
+            g.obj_altv[r, t] * g.obj_disc[r, g.YEoh, cur],
+        )
+    return (g.Periodyr[t, g.YEoh], g.obj_disc[r, g.YEoh, cur])

@@ -20,13 +20,13 @@ from gamspy.math import project
 from core.base_class import GamsClass
 from core.cost_ann_rpt import CostAnnRpt, CostAnnRptConfig, cost_ann_rpt
 from core.par_uc_rpt import declare_par_uc_rpt_params, par_uc_rpt
-from core.rpt_obj_rpt import rpt_obj_rpt
+from core.rpt_obj_rpt import RptObjRpt, RptObjRptConfig, rpt_obj_rpt
 from core.rptmisc_rpt import rptmisc_rpt
 from core.sol_flo_red import sol_flo_red
 from core.sol_ire_rpt import sol_ire_rpt
 from core.solsetv_v3 import SolsetvV3
 from core.solsysd_v3 import SolsysdSysucConfig, SolsysdV3
-from core.utils import add_records, apply_v_scope, resolve_ctst
+from core.utils import add_records, apply_v_scope, resolve_ctst, set_tpulse
 from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
@@ -636,28 +636,28 @@ class RptliteRpt(GamsClass):
 
         self.tc.enqueue(
             self.exec_label_report_part1,
-            config=cc,
             sow=self.env.sow,
-            sysprefix=self.env.sysprefix,
-            sensis=self.env.sensis,
-            stages=self.env.stages,
-            var=self.env.var,
             v=self.env.v,
             pgprim=self.env.pgprim,
-            bencost=self.env.bencost,
             rtp_ffcs_defined=self.tc.defined("RTP_FFCS"),
-            etl=self.env.etl,
-            capjd=self.env.capjd,
-            capwd=self.env.capwd,
-            timesed=self.env.timesed,
-            obj=self.env.obj,
-            varcost=self.env.varcost,
-            vnret_defined=self.tc.defined("VNRET"),
-            varv=self.env.varv,
-            sws=self.env.sws,
-            varm=self.env.varm,
             mx=self.env.mx,
-            discshift=self.env.discshift,
+        )
+
+        # $ BATINCLUDE rpt_obj.rpt '%1' "%3" "%SOW%" %SYSPREFIX%
+        self.include(
+            RptObjRpt(
+                self.tc,
+                self.env,
+                config=RptObjRptConfig(
+                    arg1=next(iter(cc.arg1), ""),
+                    arg2=tuple(
+                        arg.strip("',") if isinstance(arg, str) else arg
+                        for arg in cc.arg3
+                    ),
+                    arg3=self.env.sow_GP,
+                    arg4=self.env.sysprefix,
+                ),
+            )
         )
 
         # * Calculation of annual costs
@@ -701,55 +701,21 @@ class RptliteRpt(GamsClass):
 
     def exec_label_report_part1(
         self: RptliteRpt,
-        config: RptliteRptConfig,
         sow: str,
-        sysprefix: str,
-        sensis: str,
-        stages: str,
-        var: str,
         v: str,
         pgprim: str,
         rtp_ffcs_defined: bool,
-        etl: str,
-        capjd: str,
-        capwd: str,
-        timesed: str,
-        obj: str,
-        varcost: str,
-        vnret_defined: bool,
-        varv: str,
-        sws: str,
-        bencost: str,
-        varm: str,
         mx: str,
-        discshift: float,
     ) -> None:
         self.tc.add_gams_code(
             module=self,
             phase="run",
             code=rptlite_rpt_part1(
-                config=config,
                 sow=sow,
-                sysprefix=sysprefix,
-                sensis=sensis,
-                stages=stages,
-                var=var,
                 v=v,
                 pgprim=pgprim,
                 rtp_ffcs_defined=rtp_ffcs_defined,
-                bencost=bencost,
-                etl=etl,
-                capjd=capjd,
-                capwd=capwd,
-                timesed=timesed,
-                obj=obj,
-                varcost=varcost,
-                vnret_defined=vnret_defined,
-                varv=varv,
-                sws=sws,
-                varm=varm,
                 mx=mx,
-                discshift=discshift,
             ),
         )
 
@@ -911,7 +877,8 @@ def rptlite_rpt(
 
     Kept for solve.stc, which embeds the whole block into a GAMS ``LOOP`` it
     builds itself. :class:`RptliteRpt` instead emits part 1, runs the translated
-    :class:`~core.cost_ann_rpt.CostAnnRpt` and then emits part 2.
+    :class:`~core.rpt_obj_rpt.RptObjRpt` and :class:`~core.cost_ann_rpt.CostAnnRpt`
+    and then emits part 2.
 
     TODO: drop once solve.stc is translated. Also drops the need for arg3 to
     carry raw GAMS text (e.g. "'1',") for this function, and thus the
@@ -923,29 +890,35 @@ def rptlite_rpt(
 
     return (
         rptlite_rpt_part1(
-            config=config,
             sow=sow,
-            sysprefix=sysprefix,
-            sensis=sensis,
-            stages=stages,
-            var=var,
             v=v,
             pgprim=pgprim,
             rtp_ffcs_defined=rtp_ffcs_defined,
+            mx=mx,
+        )
+        + rpt_obj_rpt(
+            arg1=arg1,
+            arg2=arg3,
+            arg3=sow,
+            arg4=sysprefix,
+            stages=stages,
+            sysprefix=sysprefix,
             etl=etl,
             capjd=capjd,
             capwd=capwd,
+            var=var,
+            varv=varv,
+            varm=varm,
+            sws=sws,
+            pgprim=pgprim,
+            bencost=bencost,
             timesed=timesed,
             obj=obj,
             varcost=varcost,
-            vnret_defined=vnret_defined,
-            varv=varv,
-            sws=sws,
-            varm=varm,
-            bencost=bencost,
-            mx=mx,
             discshift=discshift,
+            vnret_defined=vnret_defined,
         )
+        + "\n* Calculation of annual costs\n"
         + cost_ann_rpt(
             arg1=arg1,
             arg2=arg3,
@@ -955,7 +928,7 @@ def rptlite_rpt(
             anncost=anncost,
             sysprefix=sysprefix,
             pgprim=pgprim,
-            tpulse=tpulse_expression(obj=obj, varcost=varcost),
+            tpulse=set_tpulse(varcost=varcost, obj=obj) + "*",
             is_vnret_defined=vnret_defined,
             varv=varv,
             sws=sws,
@@ -991,47 +964,15 @@ def rptlite_rpt(
     )
 
 
-def tpulse_expression(obj: str, varcost: str) -> str:
-    """%TPULSE% of rptlite.rpt as passed on to cost_ann.rpt."""
-    if varcost.upper() == "LIN":
-        return "Y_EOH$OBJ_LINT(R,T,Y_EOH,CUR),OBJ_LINT(R,T,Y_EOH,CUR)*"
-    if obj.upper() == "LIN":
-        return "TPULSEYR(T,Y_EOH),TPULSE(T,Y_EOH)*OBJ_DISC(R,Y_EOH,CUR)*"
-    if obj.upper() == "ALT":
-        return "PERIODYR(T,Y_EOH),OBJ_DISC(R,Y_EOH,CUR)* OBJ_ALTV(R,T)*"
-    return "PERIODYR(T,Y_EOH),OBJ_DISC(R,Y_EOH,CUR)*"
-
-
 def rptlite_rpt_part1(
     *,
-    config: RptliteRptConfig,
     sow: str,
-    sysprefix: str,
-    sensis: str,
-    stages: str,
-    var: str,
     v: str,
     pgprim: str,
     rtp_ffcs_defined: bool,
-    etl: str,
-    capjd: str,
-    capwd: str,
-    timesed: str,
-    obj: str,
-    varcost: str,
-    vnret_defined: bool,
-    varv: str,
-    sws: str,
-    varm: str,
-    bencost: str,
     mx: str,
-    discshift: float,
 ) -> str:
-    """rptlite.rpt REPORT block up to the annual cost calculation."""
-    arg1 = next(iter(config.arg1), "")
-    arg3_raw = next(iter(config.arg3), "")
-    arg3 = f"{arg3_raw.name}," if isinstance(arg3_raw, (Set | Alias)) else arg3_raw
-
+    """rptlite.rpt REPORT block up to the $BATINCLUDE of rpt_obj.rpt."""
     return rf"""
 *------------------------------------------------------------------------------
 * Reports based on SOW-specific values
@@ -1068,33 +1009,6 @@ def rptlite_rpt_part1(
 * Objective function
 *------------------------------------------------------------------------------
   OPTION CLEAR=COEF_OBJINV;
-
-{
-        rpt_obj_rpt(
-            arg1=arg1,
-            arg2=arg3,
-            arg3=sow,
-            arg4=sysprefix,
-            stages=stages,
-            sysprefix=sysprefix,
-            etl=etl,
-            capjd=capjd,
-            capwd=capwd,
-            var=var,
-            varv=varv,
-            varm=varm,
-            sws=sws,
-            pgprim=pgprim,
-            bencost=bencost,
-            timesed=timesed,
-            obj=obj,
-            varcost=varcost,
-            discshift=discshift,
-            vnret_defined=vnret_defined,
-        )
-    }
-
-* Calculation of annual costs
 """
 
 
