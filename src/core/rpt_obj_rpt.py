@@ -21,8 +21,8 @@ from gamspy.math import Max, Min, Round, abs, aggregate, power, project
 
 from core.base_class import GamsClass
 from core.eqobjvar_rpt import EqobjvarRptConfig, eqobjvar_rpt, eqobjvar_rpt_GP
-from core.rpt_objc_rpt import rpt_objc_rpt
-from core.utils import gams_if, set_tpulse, set_tpulse_GP, str_repr_for_gms
+from core.rpt_objc_rpt import RptObjcRptConfig, rpt_objc_rpt, rpt_objc_rpt_GP
+from core.utils import gams_if, set_tpulse, set_tpulse_GP
 from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
@@ -91,26 +91,8 @@ class RptObjRpt(GamsClass):
             varv=self.env.varv_GP,
             sws=self.env.sws_GP,
             varm=self.env.varm_GP,
+            bencost=self.env.bencost,
         )
-
-        # $IFI %5==0 $EXIT
-        if cc.arg5.upper() != "0":
-            # *------------------------------------------------------------------------------
-            # * Calculate VAR_NCAP coefficients
-            # $BATINCLUDE rpt_objc.rpt "%1" "%2" %4
-            # NOTE: rpt_objc.rpt is not translated yet, so it is still emitted as raw GAMS.
-            self.tc.enqueue(
-                self.exec_rpt_objc_rpt,
-                arg1=cc.arg1,
-                arg2=str_repr_for_gms(cc.arg2),
-                arg3=cc.arg4,
-                capjd=self.env.capjd,
-                capwd=self.env.capwd,
-                obj=self.env.obj,
-                varcost=self.env.varcost,
-                stages=self.env.stages,
-                bencost=self.env.bencost,
-            )
 
     def exec1(
         self: RptObjRpt,
@@ -130,6 +112,7 @@ class RptObjRpt(GamsClass):
         varv: tuple[str, ImplicitSet | None],
         sws: tuple[SET_OR_ALIAS, ...] | tuple[()],
         varm: tuple[str, ImplicitSet | None],
+        bencost: str,
     ) -> None:
         rpt_obj_rpt_GP(
             g=self.tc,
@@ -149,33 +132,7 @@ class RptObjRpt(GamsClass):
             varv=varv,
             sws=sws,
             varm=varm,
-        )
-
-    def exec_rpt_objc_rpt(
-        self: RptObjRpt,
-        arg1: str,
-        arg2: str,
-        arg3: str,
-        capjd: str,
-        capwd: str,
-        obj: str,
-        varcost: str,
-        stages: str,
-        bencost: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rpt_objc_rpt(
-                arg1=arg1,
-                arg2=arg2,
-                arg3=arg3,
-                capjd=capjd,
-                capwd=capwd,
-                tpulse=set_tpulse(varcost=varcost, obj=obj) + "*",
-                stages=stages,
-                bencost=bencost,
-            ),
+            bencost=bencost,
         )
 
 
@@ -197,8 +154,9 @@ def rpt_obj_rpt_GP(
     varv: tuple[str, ImplicitSet | None],
     sws: tuple[SET_OR_ALIAS, ...] | tuple[()],
     varm: tuple[str, ImplicitSet | None],
+    bencost: str,
 ) -> None:
-    """rpt_obj.rpt up to the $BATINCLUDE of rpt_objc.rpt."""
+    """rpt_obj.rpt, including the $BATINCLUDE of rpt_objc.rpt."""
 
     rkpcur = (g.r, g.k, g.p, g.cur)
     sic: Number | Expression = (
@@ -696,6 +654,21 @@ def rpt_obj_rpt_GP(
             )
         else:
             reg_wobj[*cc.arg2, g.r, "ELS", g.cur] = SpecialValues.EPS
+
+    # $IFI %5==0 $EXIT
+    if cc.arg5.upper() != "0":
+        # *------------------------------------------------------------------------------
+        # * Calculate VAR_NCAP coefficients
+        # $BATINCLUDE rpt_objc.rpt "%1" "%2" %4
+        rpt_objc_rpt_GP(
+            g=g,
+            cc=RptObjcRptConfig(arg1=cc.arg1, arg2=cc.arg2, arg3=cc.arg4),
+            capjd=capjd,
+            capwd=capwd,
+            tpulse_GP=tpulse,
+            stages=stages,
+            bencost=bencost,
+        )
 
 
 def rpt_obj_rpt(
