@@ -72,50 +72,20 @@ class ClearsolStc(GamsClass):
         )
 
     def exec1(self: ClearsolStc, var_dam_defined: bool, var_scap_defined: bool) -> None:
-        clearsol_stc(self.tc, var_dam_defined, var_scap_defined)
+        clearsol_stc_GP(
+            g=self.tc,
+            var_dam_defined=var_dam_defined,
+            var_scap_defined=var_scap_defined,
+        )
 
 
 # arg1 is only used in the definition part, if arg1 is empty only the function is executed
-def clearsol_stc(
+def clearsol_stc_GP(
+    *,
     g: TimesModelClass,
     var_dam_defined: bool,
     var_scap_defined: bool,
-    inline: bool = False,
-) -> str | None:
-    # A module whose execution part can be $BATINCLUDEd inside GAMS control flow cannot be translated to
-    # GAMSPy statements until the enclosing loop is translated too. Hence, the inline is needed for
-    # rptmain_stc.py and (via the raw GAMS variant of pextlevs.stc) solve_stp.py. Inline part can be
-    # removed once they are translated.
-    if inline:
-        return rf"""
-  IF(YES,DISPLAY 'Solution store cleared';
-  OPTION CLEAR=VAR_ACT;
-  OPTION CLEAR=VAR_BLND;
-  OPTION CLEAR=VAR_COMNET;
-  OPTION CLEAR=VAR_COMPRD;
-  OPTION CLEAR=VAR_IRE;
-  OPTION CLEAR=VAR_ELAST;
-  OPTION CLEAR=VAR_FLO;
-  OPTION CLEAR=VAR_SIN,CLEAR=VAR_SOUT;
-  OPTION CLEAR=VAR_CAP,CLEAR=VAR_NCAP;
-  OPTION CLEAR=VAR_UC,CLEAR=VAR_UCR;
-  OPTION CLEAR=VAR_UCT,CLEAR=VAR_UCRT;
-  OPTION CLEAR=VAR_UCTS,CLEAR=VAR_UCRTS;
-  OPTION CLEAR=VAR_UPS,CLEAR=VAR_UPT,CLEAR=VAR_UDP;
-  OPTION CLEAR=VAR_OBJ,CLEAR=VAR_OBJELS;
-* Delicate bounds
-  VAR_CUMCOM.L(R,C,COM_VAR,ALLYEAR,YEAR)=0;
-  VAR_CUMFLO.L(R,P,C,ALLYEAR,YEAR)=0;
-{"  VAR_DAM.L(R,T,C,BD,J)=0;" if var_dam_defined else ""}
-{"  VAR_SCAP.L(R,YEAR,T,P)=0;" if var_scap_defined else ""}
-* Equations
-  OPTION CLEAR=EQE_COMBAL,CLEAR=EQG_COMBAL,CLEAR=EQE_COMPRD;
-  OPTION CLEAR=EQ_PEAK,CLEAR=EQ_IRE,CLEAR=EQE_CPT;
-  OPTION CLEAR=EQE_FLOMRK,CLEAR=EQG_FLOMRK,CLEAR=EQL_FLOMRK;
-  OPTION CLEAR=EQE_ACTBND,CLEAR=EQG_ACTBND,CLEAR=EQL_ACTBND;
-  );
-"""
-
+) -> None:
     print("Solution store cleared")
     r, c, comvar, allyear, year, p = g.r, g.c, g.comvar, g.allyear, g.year, g.p
     t, j, bd = g.t, g.j, g.bd
@@ -166,4 +136,36 @@ def clearsol_stc(
     g.eqg_actbnd.setRecords(None)
     g.eql_actbnd.setRecords(None)
 
-    return None
+
+# The raw GAMS variant is still needed by rptmain_stc.py and (via the raw GAMS variant of
+# pextlevs.stc) solve_stp.py, which $BATINCLUDE clearsol.stc inside GAMS control flow that has
+# not been translated yet.
+def clearsol_stc(var_dam_defined: bool, var_scap_defined: bool) -> str:
+    return rf"""
+  IF(YES,DISPLAY 'Solution store cleared';
+  OPTION CLEAR=VAR_ACT;
+  OPTION CLEAR=VAR_BLND;
+  OPTION CLEAR=VAR_COMNET;
+  OPTION CLEAR=VAR_COMPRD;
+  OPTION CLEAR=VAR_IRE;
+  OPTION CLEAR=VAR_ELAST;
+  OPTION CLEAR=VAR_FLO;
+  OPTION CLEAR=VAR_SIN,CLEAR=VAR_SOUT;
+  OPTION CLEAR=VAR_CAP,CLEAR=VAR_NCAP;
+  OPTION CLEAR=VAR_UC,CLEAR=VAR_UCR;
+  OPTION CLEAR=VAR_UCT,CLEAR=VAR_UCRT;
+  OPTION CLEAR=VAR_UCTS,CLEAR=VAR_UCRTS;
+  OPTION CLEAR=VAR_UPS,CLEAR=VAR_UPT,CLEAR=VAR_UDP;
+  OPTION CLEAR=VAR_OBJ,CLEAR=VAR_OBJELS;
+* Delicate bounds
+  VAR_CUMCOM.L(R,C,COM_VAR,ALLYEAR,YEAR)=0;
+  VAR_CUMFLO.L(R,P,C,ALLYEAR,YEAR)=0;
+{"  VAR_DAM.L(R,T,C,BD,J)=0;" if var_dam_defined else ""}
+{"  VAR_SCAP.L(R,YEAR,T,P)=0;" if var_scap_defined else ""}
+* Equations
+  OPTION CLEAR=EQE_COMBAL,CLEAR=EQG_COMBAL,CLEAR=EQE_COMPRD;
+  OPTION CLEAR=EQ_PEAK,CLEAR=EQ_IRE,CLEAR=EQE_CPT;
+  OPTION CLEAR=EQE_FLOMRK,CLEAR=EQG_FLOMRK,CLEAR=EQL_FLOMRK;
+  OPTION CLEAR=EQE_ACTBND,CLEAR=EQG_ACTBND,CLEAR=EQL_ACTBND;
+  );
+"""

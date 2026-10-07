@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 from gamspy import Sum, sparse
 
 from core.base_class import GamsClass
-from core.clearsol_stc import clearsol_stc
+from core.clearsol_stc import clearsol_stc, clearsol_stc_GP
 
 if TYPE_CHECKING:
     from core.utils import SET_OR_ALIAS
@@ -104,7 +104,7 @@ def pextlevs_stc_GP(
     var_scap_defined: bool,
 ) -> None:
     # * Clear results from previous
-    clearsol_stc(
+    clearsol_stc_GP(
         g=g,
         var_dam_defined=var_dam_defined,
         var_scap_defined=var_scap_defined,
@@ -325,7 +325,6 @@ def pextlevs_stc_GP(
 # into a GAMS LOOP that has not been translated yet.
 def pextlevs_stc(
     *,
-    tc: TimesModelClass,
     arg1: str,
     arg2: str,
     eq: str,
@@ -335,14 +334,7 @@ def pextlevs_stc(
     var_scap_defined: bool,
 ) -> str:
     return rf"""
-{
-        clearsol_stc(
-            g=tc,
-            var_dam_defined=var_dam_defined,
-            var_scap_defined=var_scap_defined,
-            inline=True,
-        )
-    }
+{clearsol_stc(var_dam_defined=var_dam_defined, var_scap_defined=var_scap_defined)}
 * Get the sum of weighted Marginals
   EQG_COMBAL.M(R,T{arg2},C,S) $= SUM(SW_T(T,W), {eq}G_COMBAL.M(R,T,C,S,T,W));
   EQE_COMBAL.M(R,T{arg2},C,S) $= SUM(SW_T(T,W), {eq}E_COMBAL.M(R,T,C,S,T,W));
