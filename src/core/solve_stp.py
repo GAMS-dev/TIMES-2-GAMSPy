@@ -1273,7 +1273,6 @@ OPTION SOLVEOPT=MERGE;
                     phase="run",
                     code=loop_open
                     + pextlevs_stc(
-                        tc=self.tc,
                         arg1="'1'",
                         arg2="(BACKWARD)",
                         eq=eq,
