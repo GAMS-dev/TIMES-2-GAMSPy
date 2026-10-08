@@ -234,7 +234,7 @@ PARAMETERS SW_UNPC(LL,WW);
                 self.tc,
                 self.env,
                 config=RptliteRptConfig(
-                    arg1="S", arg2=(self.tc.ww,), arg3=("'1',",), arg4=("NO",)
+                    arg1="S", arg2=(self.tc.ww,), arg3=("1",), arg4="NO"
                 ),
             )
         )
