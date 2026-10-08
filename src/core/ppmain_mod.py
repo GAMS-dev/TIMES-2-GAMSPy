@@ -62,7 +62,7 @@ from core.main_ext_mod import include_extension
 from core.pp_chp_ier import PpChpIer
 from core.pp_chp_mod import PpChpMod
 from core.pp_lvlbd_mod import PpLvlbdMod
-from core.pp_lvlbr_mod import PpLvlbrMod
+from core.pp_lvlbr_mod import PpLvlbrMod, PpLvlbrModConfig
 from core.pp_lvlfc_mod import PpLvlfcMod, PpLvlfcModConfig
 from core.pp_lvlff_mod import PpLvlffMod
 from core.pp_lvlfs_mod import PpLvlfsMod
@@ -505,12 +505,14 @@ class PpmainMod(GamsClass):
             PpLvlbrMod(
                 tc=self.tc,
                 env=self.env,
-                arg1="NCAP_AF",
-                arg2="",
-                arg3="PRC_TS",
-                arg4=",'0','0'",
-                arg5="0",
-                arg6="1",
+                config=PpLvlbrModConfig(
+                    arg1=g.ncap_af,
+                    arg2=(),
+                    arg3=g.PrcTs,
+                    arg4=("0", "0"),
+                    arg5=Number(0),
+                    arg6=True,
+                ),
             )
         )
 
@@ -634,13 +636,15 @@ class PpmainMod(GamsClass):
             PpLvlbrMod(
                 tc=self.tc,
                 env=self.env,
-                arg1="FLO_SHAR",
-                arg2=",C,CG",
-                arg3="RPCS_VAR",
-                arg4="",
-                arg5="1",
-                arg6="0",
-                arg7="C,",
+                config=PpLvlbrModConfig(
+                    arg1=g.flo_shar,
+                    arg2=(g.c, g.cg),
+                    arg3=g.RpcsVar,
+                    arg4=(),
+                    arg5=Number(1),
+                    arg6=False,
+                    arg7=(g.c,),
+                ),
             )
         )
         # preprocessing of FLO_MARK/PRC_MARK
