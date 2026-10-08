@@ -82,15 +82,16 @@ class ModVarsEtl(GamsClass):
                 type="POSITIVE",
             ),
         )
-        g.set_variable(
-            f"{var}_IC",
-            Variable(
-                m,
-                name=f"{var}_IC",
-                domain=[g.r, g.allyear, g.prc, *swd],
-                type="POSITIVE",
-            ),
-        )
+        if not g.declared(f"{var}_IC"):
+            g.set_variable(
+                f"{var}_IC",
+                Variable(
+                    m,
+                    name=f"{var}_IC",
+                    domain=[g.r, g.allyear, g.prc, *swd],
+                    type="POSITIVE",
+                ),
+            )
         g.set_variable(
             f"{var}_DELTA",
             Variable(

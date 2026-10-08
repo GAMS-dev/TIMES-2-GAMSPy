@@ -24,7 +24,6 @@ $IF NOT %STAGES% == YES $GOTO REPORT
 *-----------------------------------------------------------------------------
 $%SW_NOTAGS%
 $   BATINCLUDE mod_vars.etl
-$   BATINCLUDE eqdeclr.etl
 $%SW_TAGS%
 LOOP(SOW,
 * Get levels
