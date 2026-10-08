@@ -1860,6 +1860,24 @@ class TimesModelClass:
     eq_ic2: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,swtd] EQ_IC2: Investments tech. change other periods
     eq_clu: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,swtd] EQ_CLU: Cluster
     eq_mrclu: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,swtd] EQ_MRCLU: Multi-regional Cluster
+    # STAGES variants (%VAR%=VAS, %EQ%=ES) of the above
+    VAS_LAMBD: Variable = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,KP,WW] VAS_LAMBD
+    VAS_CCAP: Variable = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,WW] VAS_CCAP
+    VAS_CCOST: Variable = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,WW] VAS_CCOST
+    VAS_IC: Variable = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,WW] VAS_IC
+    VAS_DELTA: Variable = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,KP,WW] VAS_DELTA (BINARY)
+    es_cuinv: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_CUINV
+    es_cc: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_CC
+    es_del: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_DEL
+    es_cos: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_COS
+    es_la1: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,KP,T,WW] ES_LA1
+    es_la2: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,KP,T,WW] ES_LA2
+    es_expe1: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,KP,T,WW] ES_EXPE1
+    es_expe2: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,KP,T,WW] ES_EXPE2
+    es_ic1: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_IC1
+    es_ic2: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_IC2
+    es_clu: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_CLU
+    es_mrclu: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_MRCLU
 
     # From src/core/initmty_tm.py
     tm_qfac: Parameter = None  # type: ignore[assignment] # [R] TM_QFAC(R) Switch for market penetration penalty function

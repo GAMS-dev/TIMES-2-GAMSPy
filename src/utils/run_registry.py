@@ -3093,6 +3093,17 @@ REGISTRY.update(
                 ]
             }
         ),
+        # reaches: atlearn.etl's STAGES=YES branch
+        "StochDemosStoc_etl": derive_from(
+            "StochDemosStoc", run_name="demos7-stoc-etl", etl="YES"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["StochDemosStoc"].data_modules,
+                    Path("z_etl_mock.dd"),
+                ]
+            }
+        ),
     }
 )
 
