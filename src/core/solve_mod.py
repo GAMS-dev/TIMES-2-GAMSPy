@@ -204,6 +204,7 @@ def solve_times(
         objective=module.tc.VAR_UTIL,
     )
     module.tc.model_status_GP = model_status_symbol(model)
+    module.tc.model_GP = model
 
     # dump the algebraic model representation before the real solve, mirroring
     # solve_times_as_lp_mip's convert step for the LP/MIP path
@@ -237,6 +238,7 @@ def solve_times_as_lp_mip(
         objective=obj,
     )
     module.tc.model_status_GP = model_status_symbol(model)
+    module.tc.model_GP = model
 
     set_options({"VALIDATION": 0})
 

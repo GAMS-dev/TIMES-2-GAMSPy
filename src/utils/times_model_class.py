@@ -62,6 +62,8 @@ class TimesModelClass:
     # Live %MODEL_NAME%.MODELSTAT of the most recently built Model, see
     # core.utils.model_status_symbol
     model_status_GP: Parameter = field(init=False)
+    # The TIMES Model of the most recent GAMSPy solve (core.solve_mod)
+    model_GP: Model = field(init=False)
 
     # region TIMES symbols
     allts: Set = None  # type: ignore[assignment] # [*] ALL_TS: The universe for time-slices
@@ -1842,6 +1844,12 @@ class TimesModelClass:
     mliter: Set = None  # type: ignore[assignment] # MLITER
     mliterm: Parameter = None  # type: ignore[assignment] # MLITERM
     ccdifcrit: Parameter = None  # type: ignore[assignment] # CCDIFCRIT
+
+    # From src/core/atlearn_etl.py: the .ETL report (replaces the GAMS PUT report)
+    etlreportlabels: Set = None  # type: ignore[assignment] # [*] ETL_REPORT_LABELS
+    EtlReportRows: Set = None  # type: ignore[assignment] # [R,PRC,PRC] ETL_REPORT_ROWS(R,TEG,PRC)
+    etl_report_by_period: Parameter = None  # type: ignore[assignment] # [ETL_REPORT_LABELS,R,PRC,PRC,ALLYEAR] ETL_REPORT_BY_PERIOD
+    etl_report_by_column: Parameter = None  # type: ignore[assignment] # [ETL_REPORT_LABELS,R,PRC,PRC,ETL_REPORT_LABELS] ETL_REPORT_BY_COLUMN
 
     # From src/core/mod_vars_etl.py
     VAR_LAMBD: Variable = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,KP,swd] VAR_LAMBD

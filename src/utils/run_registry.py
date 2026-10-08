@@ -3015,8 +3015,16 @@ REGISTRY.update(
         ),
         # reaches: initmty_etl.py -- the ETL (Endogenous Technological Learning)
         # extension. Flips the solve statement to MIP (see solve_mod.py).
+        # z_etl_mock.dd gives the .ETL report of atlearn.etl non-empty content.
         "demos_012e_etl": derive_from(
             "demos_012e", run_name="demos_012e_etl", etl="YES"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_012e"].data_modules,
+                    Path("z_etl_mock.dd"),
+                ]
+            }
         ),
         # reaches: eqobjvar.mod/eqobjvar_mod.py (OBJ_ALTV multiplier),
         # coef_alt.lin/coef_alt_lin.py, initmty.mod/initmty_mod.py
