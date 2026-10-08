@@ -285,12 +285,12 @@ class MainDrvMod(GamsClass):
 
         if self.env.extend != "":
             mod_var_extensions = {
-                "ABS": ModVarsAbs,
+                "MSA": ModVarsMsa,
+                "ETL": ModVarsEtl,
                 "CLI": ModVarsCli,
                 "DSC": ModVarsDsc,
-                "ETL": ModVarsEtl,
+                "ABS": ModVarsAbs,
                 "MOD": ModVarsMod,
-                "MSA": ModVarsMsa,
                 "TM": ModVarsTm,
             }
             requested_exts = set(self.env.extend.split())
@@ -372,8 +372,8 @@ class MainDrvMod(GamsClass):
 
         if self.env.merge.upper() != "YES" and self.env.extend != "":
             requested_exts = set(self.env.extend.split())
-            if "ABS" in requested_exts:
-                equations.extend(mod_ext_abs(tc=self.tc, obmac=self.env.obmac))
+            if "ETL" in requested_exts:
+                equations.extend(mod_ext_etl(tc=self.tc, eq=self.env.eq))
             if "CLI" in requested_exts:
                 equations.extend(mod_ext_cli(tc=self.tc, eq=self.env.eq))
             if "DSC" in requested_exts:
@@ -385,10 +385,6 @@ class MainDrvMod(GamsClass):
                         solmip=self.env.solmip,
                     )
                 )
-            if "ETL" in requested_exts:
-                equations.extend(mod_ext_etl(tc=self.tc, eq=self.env.eq))
-            if "IER" in requested_exts:
-                equations.extend(mod_ext_ier(tc=self.tc, chp_mode=self.env.chp_mode))
             if "VDA" in requested_exts:
                 equations.extend(
                     mod_ext_vda(
@@ -406,6 +402,10 @@ class MainDrvMod(GamsClass):
                         def_gg_mm=def_gg_mm,
                     )
                 )
+            if "ABS" in requested_exts:
+                equations.extend(mod_ext_abs(tc=self.tc, obmac=self.env.obmac))
+            if "IER" in requested_exts:
+                equations.extend(mod_ext_ier(tc=self.tc, chp_mode=self.env.chp_mode))
 
         self.tc.add_gams_code(
             module=self,
