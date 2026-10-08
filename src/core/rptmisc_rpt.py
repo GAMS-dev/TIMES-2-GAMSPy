@@ -37,6 +37,7 @@ from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
     from gamspy import Alias
+    from gamspy._symbols.implicits import ImplicitSet
 
     from core.utils import SowGPType
     from utils.compile_environment import CompileEnvironment
@@ -129,7 +130,7 @@ class RptmiscRpt(GamsClass):
         var_uc: str,
         sysprefix: str,
         vart_GP: tuple[str, object],
-        sws_GP: tuple[Set | Alias | str, ...] | tuple[()],
+        sws_GP: tuple[Set | Alias | ImplicitSet | str, ...] | tuple[()],
         sow_GP: SowGPType,
         eq: str,
         rpt_flots: str,
@@ -169,14 +170,14 @@ def rptmisc_rpt_GP(
     arg1: str,
     arg2: tuple[Set | Alias | str, ...] | tuple[()],
     arg3: tuple[Set | Alias | str, ...] | tuple[()],
-    arg4: tuple[Set | Alias | str, ...] | tuple[()],
+    arg4: tuple[Set | Alias | ImplicitSet | str, ...] | tuple[()],
     arg5: tuple[Set | Alias | str, ...] | tuple[()],
     var: str,
     cufscal: int,
     var_uc: str,
     sysprefix: str,
     vart: tuple[str, object],
-    sws: tuple[Set | Alias | str, ...] | tuple[()],
+    sws: tuple[Set | Alias | ImplicitSet | str, ...] | tuple[()],
     sow: SowGPType,
     eq: str,
     rpt_flots: str,
@@ -186,36 +187,36 @@ def rptmisc_rpt_GP(
     if_defined_eqe_ucrtp: bool,
     if_not_defined_eq_g_ucmax: bool,
 ) -> None:
-    PAR_ACTL = g.get_parameter(f"{arg1}PAR_ACTL")
-    PAR_ACTM = g.get_parameter(f"{arg1}PAR_ACTM")
-    PAR_CAPL = g.get_parameter(f"{arg1}PAR_CAPL")
-    PAR_PASTI = g.get_parameter(f"{arg1}PAR_PASTI")
-    PAR_CUMRET = g.get_parameter(f"{arg1}PAR_CUMRET")
-    PAR_CAPM = g.get_parameter(f"{arg1}PAR_CAPM")
-    PAR_CAPBD = g.get_parameter(f"{arg1}PAR_CAPBD")
-    PAR_NCAPL = g.get_parameter(f"{arg1}PAR_NCAPL")
-    PAR_NCAPM = g.get_parameter(f"{arg1}PAR_NCAPM")
-    PAR_COMPRDL = g.get_parameter(f"{arg1}PAR_COMPRDL")
-    PAR_COMPRDM = g.get_parameter(f"{arg1}PAR_COMPRDM")
-    PAR_COMNETL = g.get_parameter(f"{arg1}PAR_COMNETL")
-    PAR_COMNETM = g.get_parameter(f"{arg1}PAR_COMNETM")
-    AGG_OUT = g.get_parameter(f"{arg1}AGG_OUT")
-    PAR_COMBALEM = g.get_parameter(f"{arg1}PAR_COMBALEM")
-    PAR_PEAKM = g.get_parameter(f"{arg1}PAR_PEAKM")
-    PAR_COMBALGM = g.get_parameter(f"{arg1}PAR_COMBALGM")
-    F_IN = g.get_parameter(f"{arg1}F_IN")
-    F_OUT = g.get_parameter(f"{arg1}F_OUT")
-    P_OUT = g.get_parameter(f"{arg1}P_OUT")
-    PAR_UCRTP = g.get_parameter(f"{arg1}PAR_UCRTP")
-    PAR_UCMRK = g.get_parameter(f"{arg1}PAR_UCMRK")
-    PAR_EOUT = g.get_parameter(f"{arg1}PAR_EOUT")
-    PAR_NCAPR = g.get_parameter(f"{arg1}PAR_NCAPR")
-    CST_ACTC = g.get_parameter(f"{arg1}CST_ACTC")
-    CST_FLOC = g.get_parameter(f"{arg1}CST_FLOC")
-    CST_FLOX = g.get_parameter(f"{arg1}CST_FLOX")
-    PAR_CUMFLOL = g.get_parameter(f"{arg1}PAR_CUMFLOL")
-    PAR_CUMFLOM = g.get_parameter(f"{arg1}PAR_CUMFLOM")
-    PAR_CUMCST = g.get_parameter(f"{arg1}PAR_CUMCST")
+    par_actl = g.get_parameter(f"{arg1}PAR_ACTL")
+    par_actm = g.get_parameter(f"{arg1}PAR_ACTM")
+    par_capl = g.get_parameter(f"{arg1}PAR_CAPL")
+    par_pasti = g.get_parameter(f"{arg1}PAR_PASTI")
+    par_cumret = g.get_parameter(f"{arg1}PAR_CUMRET")
+    par_capm = g.get_parameter(f"{arg1}PAR_CAPM")
+    par_capbd = g.get_parameter(f"{arg1}PAR_CAPBD")
+    par_ncapl = g.get_parameter(f"{arg1}PAR_NCAPL")
+    par_ncapm = g.get_parameter(f"{arg1}PAR_NCAPM")
+    par_comprdl = g.get_parameter(f"{arg1}PAR_COMPRDL")
+    par_comprdm = g.get_parameter(f"{arg1}PAR_COMPRDM")
+    par_comnetl = g.get_parameter(f"{arg1}PAR_COMNETL")
+    par_comnetm = g.get_parameter(f"{arg1}PAR_COMNETM")
+    agg_out = g.get_parameter(f"{arg1}AGG_OUT")
+    par_combalem = g.get_parameter(f"{arg1}PAR_COMBALEM")
+    par_peakm = g.get_parameter(f"{arg1}PAR_PEAKM")
+    par_combalgm = g.get_parameter(f"{arg1}PAR_COMBALGM")
+    f_in = g.get_parameter(f"{arg1}F_IN")
+    f_out = g.get_parameter(f"{arg1}F_OUT")
+    p_out = g.get_parameter(f"{arg1}P_OUT")
+    par_ucrtp = g.get_parameter(f"{arg1}PAR_UCRTP")
+    par_ucmrk = g.get_parameter(f"{arg1}PAR_UCMRK")
+    par_eout = g.get_parameter(f"{arg1}PAR_EOUT")
+    par_ncapr = g.get_parameter(f"{arg1}PAR_NCAPR")
+    cst_actc = g.get_parameter(f"{arg1}CST_ACTC")
+    cst_floc = g.get_parameter(f"{arg1}CST_FLOC")
+    cst_flox = g.get_parameter(f"{arg1}CST_FLOX")
+    par_cumflol = g.get_parameter(f"{arg1}PAR_CUMFLOL")
+    par_cumflom = g.get_parameter(f"{arg1}PAR_CUMFLOM")
+    par_cumcst = g.get_parameter(f"{arg1}PAR_CUMCST")
     VAR_COMNET = g.get_variable(f"{var}_COMNET")
     VAR_CUMFLO = g.get_variable(f"{var}_CUMFLO")
     VAR_CUMCST = g.get_variable(f"{var}_CUMCST")
@@ -228,7 +229,7 @@ def rptmisc_rpt_GP(
     # -------------------------------------------------------------------
     # Activity levels & marginals
     # -------------------------------------------------------------------
-    PAR_ACTL[*arg2, g.RtpVintyr[*rvtp], g.s].where[g.PrcTs[g.r, g.p, g.s]] = sparse(
+    par_actl[*arg2, g.RtpVintyr[*rvtp], g.s].where[g.PrcTs[g.r, g.p, g.s]] = sparse(
         g.VAR_ACT.l[*rvtp, g.s]
     )
     # * Shift up STS activity levels
@@ -241,22 +242,22 @@ def rptmisc_rpt_GP(
         g.ykval[g.Vnt[g.v, g.t]] = Smin(
             g.RsBelow[g.r, g.ts, g.s], g.VAR_ACT.l[g.r, g.Vnt, g.p, g.s] / g.z
         ).where[g.NcapYes[g.r, g.v, g.p]]
-        PAR_ACTL[*arg2, g.r, g.Vnt, g.p, g.s].where[
+        par_actl[*arg2, g.r, g.Vnt, g.p, g.s].where[
             (g.TsMap[g.r, g.ts, g.s].where[g.ykval[g.Vnt]])
         ] = g.VAR_ACT.l[g.r, g.Vnt, g.p, g.s] + g.ykval[g.Vnt] * (
             1.0 - (1.0 + g.z).where[g.RsBelow[g.r, g.ts, g.s]]
         )
     g.z[...] = g.rpt_opt["ACT", "2"] >= 0.0
-    PAR_ACTM[*arg2, *rvtp, g.s].where[g.VAR_ACT.m[*rvtp, g.s]] = Round(
+    par_actm[*arg2, *rvtp, g.s].where[g.VAR_ACT.m[*rvtp, g.s]] = Round(
         g.VAR_ACT.m[*rvtp, g.s] * g.r_df[g.r, g.t], 7
     ).where[g.z]
-    PAR_ACTM[*arg2, g.r, "0", g.t, g.p, g.s] = sparse(
+    par_actm[*arg2, g.r, "0", g.t, g.p, g.s] = sparse(
         g.eql_actbnd.m[g.r, g.t, g.p, g.s] * g.r_df[g.r, g.t]
     )
-    PAR_ACTM[*arg2, g.r, "0", g.t, g.p, g.s] = sparse(
+    par_actm[*arg2, g.r, "0", g.t, g.p, g.s] = sparse(
         g.eqg_actbnd.m[g.r, g.t, g.p, g.s] * g.r_df[g.r, g.t]
     )
-    PAR_ACTM[*arg2, g.r, "0", g.t, g.p, g.s] = sparse(
+    par_actm[*arg2, g.r, "0", g.t, g.p, g.s] = sparse(
         g.eqe_actbnd.m[g.r, g.t, g.p, g.s] * g.r_df[g.r, g.t]
     )
 
@@ -269,35 +270,35 @@ def rptmisc_rpt_GP(
         True
     )
     g.VAR_CAP.m[g.Rtp].where[(~(g.VAR_CAP.m[g.Rtp]))] = sparse(g.eqe_cpt.m[g.Rtp])
-    PAR_CAPL[*arg2, g.Rtp[g.r, g.t, g.p]] = Sum(
+    par_capl[*arg2, g.Rtp[g.r, g.t, g.p]] = Sum(
         g.RtpCapyr[g.r, g.tt, g.t, g.p],
         g.coef_cpt[g.r, g.tt, g.t, g.p] * g.VAR_NCAP.l[g.r, g.tt, g.p],
     )
-    PAR_PASTI[*arg2, g.Rtp[g.r, g.t, g.p], "0"] = Sum(
+    par_pasti[*arg2, g.Rtp[g.r, g.t, g.p], "0"] = Sum(
         g.pyr[g.k].where[g.coef_cpt[g.r, g.k, g.t, g.p]],
         g.coef_cpt[g.r, g.k, g.t, g.p] * g.ncap_pasti[g.r, g.k, g.p]
         - g.rtforc[g.r, g.k, g.t, g.p].where[g.PyrS[g.k]],
     )
     if if_defined_vnret:
         g.coef_cap[*rvtp] = sparse(g.VAR_SCAP.l[*rvtp])
-        PAR_PASTI[*arg2, g.Rtp[g.r, g.t, g.p], "€"].where[g.PrcRcap[g.r, g.p]] = -Sum(
+        par_pasti[*arg2, g.Rtp[g.r, g.t, g.p], "€"].where[g.PrcRcap[g.r, g.p]] = -Sum(
             g.Vnret[g.v, g.t],
             g.coef_cap[*rvtp] * g.coef_cpt[*rvtp] - g.rtforc[*rvtp],
         )
     with If(g.rpt_opt["CAP", "5"] > 0.0):
-        PAR_CUMRET[*arg2, g.RtpCptyr] = sparse(g.coef_cap[g.RtpCptyr])
-    PAR_CAPM[*arg2, g.Rtp[g.r, g.t, g.p]] = sparse(
+        par_cumret[*arg2, g.RtpCptyr] = sparse(g.coef_cap[g.RtpCptyr])
+    par_capm[*arg2, g.Rtp[g.r, g.t, g.p]] = sparse(
         g.VAR_CAP.m[g.Rtp] * g.r_df[g.r, g.t]
     )
-    PAR_CAPBD[*arg2, g.Rtp, "LO"] = sparse(g.cap_bnd[g.Rtp, "LO"])
-    PAR_CAPBD[*arg2, g.RtpOff[g.Rtp], "UP"].where[g.rcap_bnd[g.Rtp, "N"]] = sparse(
+    par_capbd[*arg2, g.Rtp, "LO"] = sparse(g.cap_bnd[g.Rtp, "LO"])
+    par_capbd[*arg2, g.RtpOff[g.Rtp], "UP"].where[g.rcap_bnd[g.Rtp, "N"]] = sparse(
         g.prc_resid[g.Rtp]
     )
-    PAR_CAPBD[*arg2, g.Rtp, "UP"].where[
+    par_capbd[*arg2, g.Rtp, "UP"].where[
         (g.cap_bnd[g.Rtp, "UP"] != SpecialValues.POSINF)
     ] = sparse(g.cap_bnd[g.Rtp, "UP"])
-    PAR_NCAPL[*arg2, g.Rtp[g.r, g.v, g.p]] = sparse(g.VAR_NCAP.l[g.Rtp])
-    PAR_NCAPM[*arg2, g.Rtp].where[(g.VAR_NCAP.m[g.Rtp] * g.coef_objinv[g.Rtp])] = (
+    par_ncapl[*arg2, g.Rtp[g.r, g.v, g.p]] = sparse(g.VAR_NCAP.l[g.Rtp])
+    par_ncapm[*arg2, g.Rtp].where[(g.VAR_NCAP.m[g.Rtp] * g.coef_objinv[g.Rtp])] = (
         g.VAR_NCAP.m[g.Rtp] / g.coef_objinv[g.Rtp]
     )
 
@@ -305,12 +306,12 @@ def rptmisc_rpt_GP(
     # Commodities
     # -------------------------------------------------------------------
     # Variables
-    PAR_COMPRDL[*arg2, *rtcs] = sparse(g.VAR_COMPRD.l[*rtcs])
-    PAR_COMPRDM[*arg2, *rtcs] = sparse(g.VAR_COMPRD.m[*rtcs] * g.r_df[g.r, g.t])
-    PAR_COMNETL[*arg2, *rtcs] = sparse(g.VAR_COMNET.l[*rtcs])
-    PAR_COMNETM[*arg2, *rtcs] = sparse(g.VAR_COMNET.m[*rtcs] * g.r_df[g.r, g.t])
+    par_comprdl[*arg2, *rtcs] = sparse(g.VAR_COMPRD.l[*rtcs])
+    par_comprdm[*arg2, *rtcs] = sparse(g.VAR_COMPRD.m[*rtcs] * g.r_df[g.r, g.t])
+    par_comnetl[*arg2, *rtcs] = sparse(g.VAR_COMNET.l[*rtcs])
+    par_comnetm[*arg2, *rtcs] = sparse(g.VAR_COMNET.m[*rtcs] * g.r_df[g.r, g.t])
     project(source=g.com_agg, target=g.Agr)
-    AGG_OUT[*arg2, *rtcs].where[(g.RtcsVarc[*rtcs].where[g.Agr[g.r, g.c]])] = Sum(
+    agg_out[*arg2, *rtcs].where[(g.RtcsVarc[*rtcs].where[g.Agr[g.r, g.c]])] = Sum(
         g.Rtc[g.r, g.t, g.Com].where[g.com_agg[g.Rtc, g.c]],
         g.com_agg[g.Rtc, g.c]
         * Sum(
@@ -325,13 +326,13 @@ def rptmisc_rpt_GP(
     )
     g.Agr.setRecords(None)
     # Equations
-    PAR_COMBALEM[*arg2, *rtcs] = sparse(g.eqg_combal.m[*rtcs] * g.r_df[g.r, g.t])
-    PAR_COMBALEM[*arg2, *rtcs] = sparse(g.eqe_combal.m[*rtcs] * g.r_df[g.r, g.t])
-    PAR_PEAKM[*arg2, g.r, g.t, g.cg, g.s] = sparse(
+    par_combalem[*arg2, *rtcs] = sparse(g.eqg_combal.m[*rtcs] * g.r_df[g.r, g.t])
+    par_combalem[*arg2, *rtcs] = sparse(g.eqe_combal.m[*rtcs] * g.r_df[g.r, g.t])
+    par_peakm[*arg2, g.r, g.t, g.cg, g.s] = sparse(
         g.eq_peak.m[g.r, g.t, g.cg, g.s] * g.r_df[g.r, g.t]
     )
     if arg1 == "S":
-        PAR_COMBALGM[*arg2, g.Rtc, g.s] = sparse(g.eqg_combal.l[g.Rtc, g.s])
+        par_combalgm[*arg2, g.Rtc, g.s] = sparse(g.eqg_combal.l[g.Rtc, g.s])
 
     # -------------------------------------------------------------------
     # Process flows
@@ -356,26 +357,26 @@ def rptmisc_rpt_GP(
         g.f_inouts[*rvtp, g.c, g.s, g.io] + g.f_inout[*rvtp, g.c, g.io]
     )
     # inputs: main flows & emissions, aux flows & emissions
-    F_IN[*arg2, *rvtp, g.c, g.s].where[g.Top[g.r, g.p, g.c, "IN"]] = sparse(
+    f_in[*arg2, *rvtp, g.c, g.s].where[g.Top[g.r, g.p, g.c, "IN"]] = sparse(
         g.par_flo[*rvtp, g.c, g.s]
     )
-    F_IN[*arg2, *rvtp, g.c, g.s] = sparse(g.par_ire[*rvtp, g.c, g.s, "EXP"])
-    F_IN[*arg2, *rvtp, g.c, g.s].where[g.RpcsVar[g.r, g.p, g.c, g.s]] = sparse(
+    f_in[*arg2, *rvtp, g.c, g.s] = sparse(g.par_ire[*rvtp, g.c, g.s, "EXP"])
+    f_in[*arg2, *rvtp, g.c, g.s].where[g.RpcsVar[g.r, g.p, g.c, g.s]] = sparse(
         g.VAR_SIN.l[*rvtp, g.c, g.s]
     )
-    F_IN[*arg2, *rvtp, g.c, g.s].where[g.f_inouts[*rvtp, g.c, g.s, "IN"]] = (
-        F_IN[*arg2, *rvtp, g.c, g.s] + g.f_inouts[*rvtp, g.c, g.s, "IN"]
+    f_in[*arg2, *rvtp, g.c, g.s].where[g.f_inouts[*rvtp, g.c, g.s, "IN"]] = (
+        f_in[*arg2, *rvtp, g.c, g.s] + g.f_inouts[*rvtp, g.c, g.s, "IN"]
     )
     # outputs: main flows & emissions, aux flows & emissions
     g.par_flo[*rvtp, g.c, g.s].where[g.RpcsVar[g.r, g.p, g.c, g.s]] = sparse(
         g.VAR_SOUT.l[*rvtp, g.c, g.s] * g.stg_eff[g.r, g.v, g.p]
     )
-    F_OUT[*arg2, *rvtp, g.c, g.s].where[g.Top[g.r, g.p, g.c, "OUT"]] = sparse(
+    f_out[*arg2, *rvtp, g.c, g.s].where[g.Top[g.r, g.p, g.c, "OUT"]] = sparse(
         g.par_flo[*rvtp, g.c, g.s]
     )
-    F_OUT[*arg2, *rvtp, g.c, g.s] = sparse(g.par_ire[*rvtp, g.c, g.s, "IMP"])
-    F_OUT[*arg2, *rvtp, g.c, g.s].where[g.f_inouts[*rvtp, g.c, g.s, "OUT"]] = (
-        F_OUT[*arg2, *rvtp, g.c, g.s] + g.f_inouts[*rvtp, g.c, g.s, "OUT"]
+    f_out[*arg2, *rvtp, g.c, g.s] = sparse(g.par_ire[*rvtp, g.c, g.s, "IMP"])
+    f_out[*arg2, *rvtp, g.c, g.s].where[g.f_inouts[*rvtp, g.c, g.s, "OUT"]] = (
+        f_out[*arg2, *rvtp, g.c, g.s] + g.f_inouts[*rvtp, g.c, g.s, "OUT"]
     )
     # -------------------------------------------------------------------
     # Filter out small values if requested
@@ -383,39 +384,39 @@ def rptmisc_rpt_GP(
         g.rpt_opt[g.ucgrptype, "9"].where[(g.rpt_opt[g.ucgrptype, "9"] > 0.1)] = 0.0
         g.z[...] = g.rpt_opt["ACT", "9"]
         with If(g.z > 0.0):
-            PAR_ACTL[*arg2, *rvtp, g.s].where[
-                ((PAR_ACTL[*arg2, *rvtp, g.s] < g.z).where[PAR_ACTL[*arg2, *rvtp, g.s]])
+            par_actl[*arg2, *rvtp, g.s].where[
+                ((par_actl[*arg2, *rvtp, g.s] < g.z).where[par_actl[*arg2, *rvtp, g.s]])
             ] = 0.0
         g.z[...] = g.rpt_opt["CAP", "9"]
         with If(g.z > 0.0):
-            PAR_CAPL[*arg2, g.Rtp].where[
-                ((PAR_CAPL[*arg2, g.Rtp] < g.z).where[PAR_CAPL[*arg2, g.Rtp]])
+            par_capl[*arg2, g.Rtp].where[
+                ((par_capl[*arg2, g.Rtp] < g.z).where[par_capl[*arg2, g.Rtp]])
             ] = 0.0
-            PAR_PASTI[*arg2, g.Rtp[g.r, g.t, g.p], "€"].where[
+            par_pasti[*arg2, g.Rtp[g.r, g.t, g.p], "€"].where[
                 (
-                    (abs(PAR_PASTI[*arg2, g.Rtp, "€"]) < g.z).where[
-                        PAR_PASTI[*arg2, g.Rtp, "€"]
+                    (abs(par_pasti[*arg2, g.Rtp, "€"]) < g.z).where[
+                        par_pasti[*arg2, g.Rtp, "€"]
                     ]
                 )
             ] = 0.0
         g.z[...] = g.rpt_opt["NCAP", "9"]
         with If(g.z > 0.0):
-            PAR_NCAPL[*arg2, g.Rtp].where[
-                ((PAR_NCAPL[*arg2, g.Rtp] < g.z).where[PAR_NCAPL[*arg2, g.Rtp]])
+            par_ncapl[*arg2, g.Rtp].where[
+                ((par_ncapl[*arg2, g.Rtp] < g.z).where[par_ncapl[*arg2, g.Rtp]])
             ] = 0.0
         g.z[...] = g.rpt_opt["FLO", "9"]
         with If(g.z > 0.0):
-            F_OUT[*arg2, *rvtp, g.c, g.s].where[
+            f_out[*arg2, *rvtp, g.c, g.s].where[
                 (
-                    (abs(F_OUT[*arg2, *rvtp, g.c, g.s]) < g.z).where[
-                        F_OUT[*arg2, *rvtp, g.c, g.s]
+                    (abs(f_out[*arg2, *rvtp, g.c, g.s]) < g.z).where[
+                        f_out[*arg2, *rvtp, g.c, g.s]
                     ]
                 )
             ] = 0.0
-            F_IN[*arg2, *rvtp, g.c, g.s].where[
+            f_in[*arg2, *rvtp, g.c, g.s].where[
                 (
-                    (abs(F_IN[*arg2, *rvtp, g.c, g.s]) < g.z).where[
-                        F_IN[*arg2, *rvtp, g.c, g.s]
+                    (abs(f_in[*arg2, *rvtp, g.c, g.s]) < g.z).where[
+                        f_in[*arg2, *rvtp, g.c, g.s]
                     ]
                 )
             ] = 0.0
@@ -448,11 +449,11 @@ def rptmisc_rpt_GP(
     with If(Card(g.Rcs)):
         # Represent all process flows at requested timeslices
         g.f_ios[*rvtp, g.c, g.s].where[(~(g.Rcs[g.r, g.c, g.s]))] = sparse(
-            F_IN[*arg2, *rvtp, g.c, g.s]
+            f_in[*arg2, *rvtp, g.c, g.s]
         )
         project(source=g.f_ios, target=g.Rvtpc)
-        F_IN[*arg2, g.Rvtpc, g.s].where[g.f_ios[g.Rvtpc, g.s]] = 0.0
-        F_IN[*arg2, g.Rvtpc[*rvtp, g.c], g.ts].where[g.Rcs[g.r, g.c, g.ts]] = F_IN[
+        f_in[*arg2, g.Rvtpc, g.s].where[g.f_ios[g.Rvtpc, g.s]] = 0.0
+        f_in[*arg2, g.Rvtpc[*rvtp, g.c], g.ts].where[g.Rcs[g.r, g.c, g.ts]] = f_in[
             *arg2, g.Rvtpc, g.ts
         ] + Sum(
             g.RsTree[g.r, g.ts, g.s].where[g.f_ios[g.Rvtpc, g.s]],
@@ -463,11 +464,11 @@ def rptmisc_rpt_GP(
         g.Rvtpc.setRecords(None)
         g.f_ios.setRecords(None)
         g.f_ios[*rvtp, g.c, g.s].where[(~(g.Rcs[g.r, g.c, g.s]))] = sparse(
-            F_OUT[*arg2, *rvtp, g.c, g.s]
+            f_out[*arg2, *rvtp, g.c, g.s]
         )
         project(source=g.f_ios, target=g.Rvtpc)
-        F_OUT[*arg2, g.Rvtpc, g.s].where[g.f_ios[g.Rvtpc, g.s]] = 0.0
-        F_OUT[*arg2, g.Rvtpc[*rvtp, g.c], g.ts].where[g.Rcs[g.r, g.c, g.ts]] = F_OUT[
+        f_out[*arg2, g.Rvtpc, g.s].where[g.f_ios[g.Rvtpc, g.s]] = 0.0
+        f_out[*arg2, g.Rvtpc[*rvtp, g.c], g.ts].where[g.Rcs[g.r, g.c, g.ts]] = f_out[
             *arg2, g.Rvtpc, g.ts
         ] + Sum(
             g.RsTree[g.r, g.ts, g.s].where[g.f_ios[g.Rvtpc, g.s]],
@@ -478,33 +479,33 @@ def rptmisc_rpt_GP(
         g.Rcs.setRecords(None)
         g.Rvtpc.setRecords(None)
         g.f_ios.setRecords(None)
-        PAR_COMPRDL[*arg2, g.RtcsVarc[g.Rttc[g.r, g.t, g.c], g.s]] = Sum(
-            Domain(g.Vnt[g.v, g.t], g.p).where[F_OUT[*arg2, *rvtp, g.c, g.s]],
-            F_OUT[*arg2, *rvtp, g.c, g.s],
+        par_comprdl[*arg2, g.RtcsVarc[g.Rttc[g.r, g.t, g.c], g.s]] = Sum(
+            Domain(g.Vnt[g.v, g.t], g.p).where[f_out[*arg2, *rvtp, g.c, g.s]],
+            f_out[*arg2, *rvtp, g.c, g.s],
         )
         # ...optional power levels
         with Loop(g.nrgtype[g.u2].where[g.rpt_opt[g.u2, "1"]]):
             g.f[...] = Round(g.rpt_opt[g.u2, "3"]) == 2.0
-            P_OUT[*arg2, g.Rtpc[g.r, g.t, g.p, g.c], g.s].where[
+            p_out[*arg2, g.Rtpc[g.r, g.t, g.p, g.c], g.s].where[
                 (g.ComTs[g.r, g.c, g.s].where[g.NrgTmap[g.r, g.nrgtype, g.c]])
             ] = (
                 Sum(
-                    g.Vnt[g.v, g.t].where[F_OUT[*arg2, *rvtp, g.c, g.s]],
-                    F_OUT[*arg2, *rvtp, g.c, g.s]
+                    g.Vnt[g.v, g.t].where[f_out[*arg2, *rvtp, g.c, g.s]],
+                    f_out[*arg2, *rvtp, g.c, g.s]
                     / g.g_yrfr[g.r, g.s]
                     / g.rpt_opt[g.u2, "1"],
                 )
                 - Sum(
-                    g.Vnt[g.v, g.t].where[F_IN[*arg2, *rvtp, g.c, g.s]],
-                    F_IN[*arg2, *rvtp, g.c, g.s]
+                    g.Vnt[g.v, g.t].where[f_in[*arg2, *rvtp, g.c, g.s]],
+                    f_in[*arg2, *rvtp, g.c, g.s]
                     / g.g_yrfr[g.r, g.s]
                     / g.rpt_opt[g.u2, "1"],
                 ).where[g.f]
             )
     with Else():
-        PAR_COMPRDL[*arg2, g.Rttc[g.r, g.t, g.c], g.Annual] = Sum(
-            Domain(g.Vnt[g.v, g.t], g.p, g.s).where[F_OUT[*arg2, *rvtp, g.c, g.s]],
-            F_OUT[*arg2, *rvtp, g.c, g.s],
+        par_comprdl[*arg2, g.Rttc[g.r, g.t, g.c], g.Annual] = Sum(
+            Domain(g.Vnt[g.v, g.t], g.p, g.s).where[f_out[*arg2, *rvtp, g.c, g.s]],
+            f_out[*arg2, *rvtp, g.c, g.s],
         )
 
     if stages.upper() == "YES":
@@ -512,14 +513,14 @@ def rptmisc_rpt_GP(
     with If(g.rpt_opt["FLO", "3"]):
         g.val_flo[*rvtp, g.c] = sparse(
             Sum(
-                g.s.where[F_IN[*arg2, *rvtp, g.c, g.s]],
-                F_IN[*arg2, *rvtp, g.c, g.s] * PAR_COMBALEM[*arg2, *rtcs],
+                g.s.where[f_in[*arg2, *rvtp, g.c, g.s]],
+                f_in[*arg2, *rvtp, g.c, g.s] * par_combalem[*arg2, *rtcs],
             )
         )
         g.f_inouts[*rvtp, g.c, g.Annual, "OUT"] = sparse(
             Sum(
-                g.s.where[F_OUT[*arg2, *rvtp, g.c, g.s]],
-                F_OUT[*arg2, *rvtp, g.c, g.s] * PAR_COMBALEM[*arg2, *rtcs],
+                g.s.where[f_out[*arg2, *rvtp, g.c, g.s]],
+                f_out[*arg2, *rvtp, g.c, g.s] * par_combalem[*arg2, *rtcs],
             )
         )
         g.val_flo[*rvtp, g.c].where[g.f_inouts[*rvtp, g.c, "ANNUAL", "OUT"]] = (
@@ -528,31 +529,31 @@ def rptmisc_rpt_GP(
         g.f_inouts.setRecords(None)
 
     # Complete COMPRDL & COMNETL reporting
-    PAR_COMPRDL[*arg2, g.Rttc[g.r, g.t, g.c], g.s].where[
-        AGG_OUT[*arg2, g.Rttc, g.s]
-    ] = PAR_COMPRDL[*arg2, g.Rttc, g.s] + AGG_OUT[*arg2, g.Rttc, g.s]
-    PAR_COMNETL[*arg2, g.Rtc[g.Rxx[g.r, g.t, g.c]], g.s] = sparse(
-        PAR_COMPRDL[*arg2, g.Rtc, g.s]
+    par_comprdl[*arg2, g.Rttc[g.r, g.t, g.c], g.s].where[
+        agg_out[*arg2, g.Rttc, g.s]
+    ] = par_comprdl[*arg2, g.Rttc, g.s] + agg_out[*arg2, g.Rttc, g.s]
+    par_comnetl[*arg2, g.Rtc[g.Rxx[g.r, g.t, g.c]], g.s] = sparse(
+        par_comprdl[*arg2, g.Rtc, g.s]
     )
-    PAR_COMNETL[*arg2, g.RtcsVarc[g.Rxx[g.r, g.t, g.c], g.Annual[g.s]]] = PAR_COMPRDL[
+    par_comnetl[*arg2, g.RtcsVarc[g.Rxx[g.r, g.t, g.c], g.Annual[g.s]]] = par_comprdl[
         *arg2, *rtcs
     ] * Product(g.Rttc[g.r, g.t, g.c], g.com_ie[g.Rttc, g.s]) - Sum(
         g.RpcCapflo[g.r, g.v, g.p, g.c].where[g.Vnt[g.v, g.t]],
         g.f_inout[*rvtp, g.c, "IN"],
     )
-    PAR_COMPRDL[*arg2, g.Rxx[g.Rttc[g.r, g.t, g.c]], g.s] = 0.0
+    par_comprdl[*arg2, g.Rxx[g.Rttc[g.r, g.t, g.c]], g.s] = 0.0
     VAR_COMNET.l[g.Rtc[g.Rxx[g.r, g.t, g.c]], g.s, *arg3] = sparse(
-        PAR_COMNETL[*arg2, g.Rtc, g.s]
+        par_comnetl[*arg2, g.Rtc, g.s]
     )
     # -------------------------------------------------------------------
     # Cumflo results (unscaling)
-    PAR_CUMFLOL[*arg2, g.r, g.p, g.c, g.year, g.ll] = sparse(
+    par_cumflol[*arg2, g.r, g.p, g.c, g.year, g.ll] = sparse(
         VAR_CUMFLO.l[g.r, g.p, g.c, g.year, g.ll, *arg3] * cufscal
     )
-    PAR_CUMFLOM[*arg2, g.r, g.p, g.c, g.year, g.ll] = sparse(
+    par_cumflom[*arg2, g.r, g.p, g.c, g.year, g.ll] = sparse(
         VAR_CUMFLO.m[g.r, g.p, g.c, g.year, g.ll, *arg5] * (1.0 / cufscal)
     )
-    PAR_CUMCST[*arg2, g.r, g.year, g.ll, g.costagg, g.cur] = sparse(
+    par_cumcst[*arg2, g.r, g.year, g.ll, g.costagg, g.cur] = sparse(
         VAR_CUMCST.l[g.r, g.year, g.ll, g.costagg, g.cur, *arg3]
     )
     # Marginals of Dynamic process bounds
@@ -560,32 +561,32 @@ def rptmisc_rpt_GP(
         g.eqn_ucrtp.m[g.ucn, g.r, g.t, g.p, g.ucgrptype, g.bd["FX"]] = sparse(
             g.eqe_ucrtp.m[g.ucn, g.r, g.t, g.p, g.ucgrptype, g.bd]
         )
-    PAR_UCRTP[*arg2, g.ucn, g.r, g.t, g.p, g.ucgrptype] = sparse(
+    par_ucrtp[*arg2, g.ucn, g.r, g.t, g.p, g.ucgrptype] = sparse(
         Sum(
             g.bd.where[g.prc_dynuc[g.ucn, "RHS", g.r, g.t, g.p, g.ucgrptype, g.bd]],
             g.eqn_ucrtp.m[g.ucn, g.r, g.t, g.p, g.ucgrptype, g.bd]
             * (1.0 / g.coef_objinv[g.r, g.t, g.p]).where[g.coef_objinv[g.r, g.t, g.p]],
         )
     )
-    PAR_UCRTP[*arg2, g.ucn, g.r, g.t, g.p, "ACT"] = sparse(
+    par_ucrtp[*arg2, g.ucn, g.r, g.t, g.p, "ACT"] = sparse(
         Sum(
             g.bd.where[g.prc_dynuc[g.ucn, "RHS", g.r, g.t, g.p, "ACT", g.bd]],
             g.eqn_ucrtp.m[g.ucn, g.r, g.t, g.p, "ACT", g.bd] * g.r_df[g.r, g.t],
         )
     )
     with If(g.rpt_opt["COMPRD", "4"]):
-        PAR_UCMRK[*arg2, g.r, g.t, g.item, g.c, g.s] = sparse(
+        par_ucmrk[*arg2, g.r, g.t, g.item, g.c, g.s] = sparse(
             g.eql_flomrk.m[g.r, g.t, g.item, g.c, g.s]
         )
-        PAR_UCMRK[*arg2, g.r, g.t, g.item, g.c, g.s] = sparse(
+        par_ucmrk[*arg2, g.r, g.t, g.item, g.c, g.s] = sparse(
             g.eqg_flomrk.m[g.r, g.t, g.item, g.c, g.s]
         )
-        PAR_UCMRK[*arg2, g.r, g.t, g.item, g.c, g.s] = sparse(
+        par_ucmrk[*arg2, g.r, g.t, g.item, g.c, g.s] = sparse(
             g.eqe_flomrk.m[g.r, g.t, g.item, g.c, g.s]
         )
-        PAR_UCMRK[*arg2, g.r, g.t, g.item, g.c, g.s].where[
-            PAR_UCMRK[*arg2, g.r, g.t, g.item, g.c, g.s]
-        ] = (PAR_UCMRK[*arg2, g.r, g.t, g.item, g.c, g.s] / g.coef_pvt[g.r, g.t]).where[
+        par_ucmrk[*arg2, g.r, g.t, g.item, g.c, g.s].where[
+            par_ucmrk[*arg2, g.r, g.t, g.item, g.c, g.s]
+        ] = (par_ucmrk[*arg2, g.r, g.t, g.item, g.c, g.s] / g.coef_pvt[g.r, g.t]).where[
             (~(Sum(g.RxMark[g.r, g.ll, g.item, g.c, g.bd], 1.0)))
         ]
 
@@ -600,52 +601,52 @@ def rptmisc_rpt_GP(
         VART_UCRT = g.get_variable(f"{vart_id}_UCRT")
         VART_UCTS = g.get_variable(f"{vart_id}_UCTS")
         VART_UCRTS = g.get_variable(f"{vart_id}_UCRTS")
-        PAR_UCSL = g.get_parameter(f"{arg1}PAR_UCSL")
-        PAR_UCSM = g.get_parameter(f"{arg1}PAR_UCSM")
+        par_ucsl = g.get_parameter(f"{arg1}PAR_UCSL")
+        par_ucsm = g.get_parameter(f"{arg1}PAR_UCSM")
 
         # Levels
         ms = g.model_status_GP
         VAR_UC.l[f"{sysprefix}SOLVE_STATUS", *arg3].where[ms] = ms
-        PAR_UCSL[*arg2, g.ucn, "NONE", "NONE", "NONE"] = sparse(VAR_UC.l[g.ucn, *arg3])
-        PAR_UCSL[*arg2, g.ucn, g.r, "NONE", "NONE"] = sparse(
+        par_ucsl[*arg2, g.ucn, "NONE", "NONE", "NONE"] = sparse(VAR_UC.l[g.ucn, *arg3])
+        par_ucsl[*arg2, g.ucn, g.r, "NONE", "NONE"] = sparse(
             VAR_UCR.l[g.ucn, g.r, *arg3]
         )
-        PAR_UCSL[*arg2, g.ucn, "NONE", g.t, "NONE"] = sparse(
+        par_ucsl[*arg2, g.ucn, "NONE", g.t, "NONE"] = sparse(
             wrap_in_sum(target=VART_UCT.l[g.ucn, g.t, *sws], domain=vart_domain)
         )
-        PAR_UCSL[*arg2, g.ucn, g.r, g.t, "NONE"] = sparse(
+        par_ucsl[*arg2, g.ucn, g.r, g.t, "NONE"] = sparse(
             wrap_in_sum(target=VART_UCRT.l[g.ucn, g.r, g.t, *sws], domain=vart_domain)
         )
-        PAR_UCSL[*arg2, g.ucn, "NONE", g.t, g.s] = sparse(
+        par_ucsl[*arg2, g.ucn, "NONE", g.t, g.s] = sparse(
             wrap_in_sum(target=VART_UCTS.l[g.ucn, g.t, g.s, *sws], domain=vart_domain)
         )
-        PAR_UCSL[*arg2, g.ucn, g.r, g.t, g.s] = sparse(
+        par_ucsl[*arg2, g.ucn, g.r, g.t, g.s] = sparse(
             wrap_in_sum(
                 target=VART_UCRTS.l[g.ucn, g.r, g.t, g.s, *sws],
                 domain=vart_domain,
             )
         )
         # Marginals
-        PAR_UCSM[*arg2, g.ucn, g.r, g.t, g.Annual].where[g.UcRSum[g.r, g.ucn]] = sparse(
+        par_ucsm[*arg2, g.ucn, g.r, g.t, g.Annual].where[g.UcRSum[g.r, g.ucn]] = sparse(
             VART_UCT.m[g.ucn, g.t, *arg4] * g.r_df[g.r, g.t]
         )
-        PAR_UCSM[*arg2, g.ucn, g.r, g.t, g.s].where[g.UcTsEach[g.r, g.ucn, g.s]] = (
+        par_ucsm[*arg2, g.ucn, g.r, g.t, g.s].where[g.UcTsEach[g.r, g.ucn, g.s]] = (
             sparse(VART_UCTS.m[g.ucn, g.t, g.s, *arg4] * g.r_df[g.r, g.t])
         )
-        PAR_UCSM[*arg2, g.ucn, "NONE", "NONE", "NONE"] = sparse(VAR_UC.m[g.ucn, *arg5])
-        PAR_UCSM[*arg2, g.ucn, g.r, "NONE", "NONE"] = sparse(
+        par_ucsm[*arg2, g.ucn, "NONE", "NONE", "NONE"] = sparse(VAR_UC.m[g.ucn, *arg5])
+        par_ucsm[*arg2, g.ucn, g.r, "NONE", "NONE"] = sparse(
             VAR_UCR.m[g.ucn, g.r, *arg5]
         )
-        PAR_UCSM[*arg2, g.ucn, "NONE", g.t, "NONE"] = sparse(
+        par_ucsm[*arg2, g.ucn, "NONE", g.t, "NONE"] = sparse(
             VART_UCT.m[g.ucn, g.t, *arg4]
         )
-        PAR_UCSM[*arg2, g.ucn, g.r, g.t, "NONE"] = sparse(
+        par_ucsm[*arg2, g.ucn, g.r, g.t, "NONE"] = sparse(
             VART_UCRT.m[g.ucn, g.r, g.t, *arg4] * g.r_df[g.r, g.t]
         )
-        PAR_UCSM[*arg2, g.ucn, "NONE", g.t, g.s] = sparse(
+        par_ucsm[*arg2, g.ucn, "NONE", g.t, g.s] = sparse(
             VART_UCTS.m[g.ucn, g.t, g.s, *arg4]
         )
-        PAR_UCSM[*arg2, g.ucn, g.r, g.t, g.s] = sparse(
+        par_ucsm[*arg2, g.ucn, g.r, g.t, g.s] = sparse(
             VART_UCRTS.m[g.ucn, g.r, g.t, g.s, *arg4] * g.r_df[g.r, g.t]
         )
 
@@ -653,26 +654,26 @@ def rptmisc_rpt_GP(
         if not if_not_defined_eq_g_ucmax:
             UcGmax = g.get_set("UC_GMAX")
             EQ_G_UCMAX = g.get_equation(f"{eq}G_UCMAX")
-            PAR_UCMAX = g.get_parameter(f"{arg1}PAR_UCMAX")
-            PAR_UCMAX[*arg2, g.ucn, g.allr, "-", g.c].where[
+            par_ucmax = g.get_parameter(f"{arg1}PAR_UCMAX")
+            par_ucmax[*arg2, g.ucn, g.allr, "-", g.c].where[
                 UcGmax[g.ucn, g.allr, "N", g.c, "N"]
             ] = (
                 VAR_UC.l[g.ucn, *arg3]
                 - EQ_G_UCMAX.l[g.ucn, g.allr, "N", g.c, "N", *arg3]
             )
-            PAR_UCMAX[*arg2, g.ucn, g.allr, g.p, g.c].where[
+            par_ucmax[*arg2, g.ucn, g.allr, g.p, g.c].where[
                 UcGmax[g.ucn, g.allr, g.p, g.c, "EACH"]
             ] = (
                 VAR_UC.l[g.ucn, *arg3]
                 - EQ_G_UCMAX.l[g.ucn, g.allr, g.p, g.c, "EACH", *arg3]
             )
-            PAR_UCMAX[*arg2, g.ucn, g.r, "-", g.c].where[
+            par_ucmax[*arg2, g.ucn, g.r, "-", g.c].where[
                 (g.UcREach[g.r, g.ucn].where[UcGmax[g.ucn, g.r, "N", g.c, "N"]])
             ] = (
                 VAR_UCR.l[g.ucn, g.r, *arg3]
                 - EQ_G_UCMAX.l[g.ucn, g.r, "N", g.c, "N", *arg3]
             )
-            PAR_UCMAX[*arg2, g.ucn, g.r, g.p, g.c].where[
+            par_ucmax[*arg2, g.ucn, g.r, g.p, g.c].where[
                 (g.UcREach[g.r, g.ucn].where[UcGmax[g.ucn, g.r, g.p, g.c, "EACH"]])
             ] = (
                 VAR_UCR.l[g.ucn, g.r, *arg3]
@@ -699,23 +700,23 @@ def rptmisc_rpt_GP(
         g.f_vio[g.RtpVintyr[*rvtp], g.io].where[g.Trackp[g.r, g.p]] = (
             Sum(
                 Domain(g.Trackpc[g.r, g.p, g.c], g.s).where[(~(g.ips[g.io]))],
-                F_OUT[*arg2, *rvtp, g.c, g.s],
+                f_out[*arg2, *rvtp, g.c, g.s],
             )
             + Sum(
                 [g.Trackpg[g.r, g.p, g.c], g.ips[g.io], g.s],
-                F_IN[*arg2, *rvtp, g.c, g.s],
+                f_in[*arg2, *rvtp, g.c, g.s],
             )
             + 1.0
             - 1.0
         )
-        PAR_EOUT[*arg2, g.RtpVintyr[*rvtp], g.c].where[
+        par_eout[*arg2, g.RtpVintyr[*rvtp], g.c].where[
             (g.f_vio[*rvtp, "IN"].where[g.Trackpg[g.r, g.p, g.c]])
         ] = (
             g.f_vio[*rvtp, "OUT"]
             / g.f_vio[*rvtp, "IN"]
             * Sum(
-                g.s.where[F_IN[*arg2, *rvtp, g.c, g.s]],
-                F_IN[*arg2, *rvtp, g.c, g.s],
+                g.s.where[f_in[*arg2, *rvtp, g.c, g.s]],
+                f_in[*arg2, *rvtp, g.c, g.s],
             )
         )
         g.Trackpc.setRecords(None)
@@ -725,16 +726,16 @@ def rptmisc_rpt_GP(
         g.KeepFlof[g.Rpc[g.r, g.p, g.c]].where[(~(g.Trackpc[g.Rpc]))] = sparse(
             Sum(g.RpcIre[g.Rpc, g.ie], 1.0).where[g.Nrgelc[g.r, g.c]]
         )
-        PAR_EOUT[*arg2, g.RtpVintyr[*rvtp], g.c].where[
+        par_eout[*arg2, g.RtpVintyr[*rvtp], g.c].where[
             (g.KeepFlof[g.r, g.p, g.c].where[g.RpIre[g.r, g.p]])
         ] = (
             Sum(
-                g.s.where[F_OUT[*arg2, *rvtp, g.c, g.s]],
-                F_OUT[*arg2, *rvtp, g.c, g.s],
+                g.s.where[f_out[*arg2, *rvtp, g.c, g.s]],
+                f_out[*arg2, *rvtp, g.c, g.s],
             ).where[g.RpcIre[g.r, g.p, g.c, "IMP"]]
             - Sum(
-                g.s.where[F_IN[*arg2, *rvtp, g.c, g.s]],
-                F_IN[*arg2, *rvtp, g.c, g.s],
+                g.s.where[f_in[*arg2, *rvtp, g.c, g.s]],
+                f_in[*arg2, *rvtp, g.c, g.s],
             ).where[g.RpcIre[g.r, g.p, g.c, "EXP"]]
         )
         g.KeepFlof[g.RpcSpg[g.Trackp, g.c]] = True
@@ -758,9 +759,9 @@ def rptmisc_rpt_GP(
                 == 0.0
             )
         ] = False
-        g.pastsum[g.r, g.t, g.p].where[PAR_CAPL[*arg2, g.r, g.t, g.p]] = (
-            PAR_CAPL[*arg2, g.r, g.t, g.p]
-            + Sum(g.pastcv, PAR_PASTI[*arg2, g.r, g.t, g.p, g.pastcv])
+        g.pastsum[g.r, g.t, g.p].where[par_capl[*arg2, g.r, g.t, g.p]] = (
+            par_capl[*arg2, g.r, g.t, g.p]
+            + Sum(g.pastcv, par_pasti[*arg2, g.r, g.t, g.p, g.pastcv])
             + 1.0
             - 1.0
         )
@@ -782,43 +783,43 @@ def rptmisc_rpt_GP(
                 Min(
                     0.0,
                     g.com_agg[g.r, g.t, g.c, g.Com]
-                    * PAR_COMBALEM[*arg2, g.r, g.t, g.Com, g.sl],
+                    * par_combalem[*arg2, g.r, g.t, g.Com, g.sl],
                 ),
             ),
             Sum(
                 g.p.where[g.Trackpc[g.r, g.p, g.c]],
                 Sum(
-                    Domain(g.Vnt[g.v, g.t], g.s).where[F_OUT[*arg2, *rvtp, g.c, g.s]],
-                    F_OUT[*arg2, *rvtp, g.c, g.s],
+                    Domain(g.Vnt[g.v, g.t], g.s).where[f_out[*arg2, *rvtp, g.c, g.s]],
+                    f_out[*arg2, *rvtp, g.c, g.s],
                 )
                 / Max(
                     g.micro,
                     Sum(
                         Domain(g.Trackpc[g.r, g.p, g.com2], g.Vnt[g.v, g.t], g.s).where[
-                            F_OUT[*arg2, *rvtp, g.com2, g.s]
+                            f_out[*arg2, *rvtp, g.com2, g.s]
                         ],
-                        F_OUT[*arg2, *rvtp, g.com2, g.s],
+                        f_out[*arg2, *rvtp, g.com2, g.s],
                     ),
                 )
                 * Sum(
                     Domain(g.Vnt[g.v, g.t], g.Trackc[g.Env[g.r, g.Com]]).where[
-                        F_OUT[*arg2, *rvtp, g.Com, g.sl]
+                        f_out[*arg2, *rvtp, g.Com, g.sl]
                     ],
-                    F_OUT[*arg2, *rvtp, g.Com, g.sl]
-                    * Min(0.0, PAR_COMBALEM[*arg2, g.r, g.t, g.Com, g.sl]),
+                    f_out[*arg2, *rvtp, g.Com, g.sl]
+                    * Min(0.0, par_combalem[*arg2, g.r, g.t, g.Com, g.sl]),
                 ),
             )
             / Max(
                 g.micro,
                 Sum(
                     Domain(g.Vnt[g.v, g.t], g.p, g.s).where[
-                        F_OUT[*arg2, *rvtp, g.c, g.s]
+                        f_out[*arg2, *rvtp, g.c, g.s]
                     ],
-                    F_OUT[*arg2, *rvtp, g.c, g.s],
+                    f_out[*arg2, *rvtp, g.c, g.s],
                 )
                 + Sum(
-                    g.s.where[AGG_OUT[*arg2, *rtcs]],
-                    AGG_OUT[*arg2, *rtcs],
+                    g.s.where[agg_out[*arg2, *rtcs]],
+                    agg_out[*arg2, *rtcs],
                 ),
             ),
         )
@@ -866,7 +867,7 @@ def rptmisc_rpt_GP(
             g.par_rtcs[g.RtcsVarc[*rtcs]] = (
                 Sum(
                     g.ComPkts[g.r, g.cg, g.ts].where[g.RsTree[g.r, g.s, g.ts]],
-                    PAR_PEAKM[*arg2, g.r, g.t, g.cg, g.ts]
+                    par_peakm[*arg2, g.r, g.t, g.cg, g.ts]
                     / (
                         1.0
                         + Max(
@@ -882,7 +883,7 @@ def rptmisc_rpt_GP(
         g.RpPrc[g.Rp].where[(g.f < 2.0)] = False
         g.Trackpg[g.RpcPg[g.RpPrc, g.c]] = False
         # Cost ratio for vintaged
-        PAR_NCAPR[*arg2, g.NcapYes[g.r, g.tt[g.v], g.p], g.sysuc].where[
+        par_ncapr[*arg2, g.NcapYes[g.r, g.tt[g.v], g.p], g.sysuc].where[
             g.PrcVint[g.r, g.p]
         ] = (
             g.coef_rtp[g.r, g.v, g.p] * g.VAR_NCAP.l[g.r, g.v, g.p]
@@ -890,22 +891,22 @@ def rptmisc_rpt_GP(
                 g.RtpVintyr[*rvtp],
                 g.coef_pvt[g.r, g.t]
                 * (
-                    Sum(g.rpm, CST_ACTC[*arg2, *rvtp, g.rpm])
+                    Sum(g.rpm, cst_actc[*arg2, *rvtp, g.rpm])
                     + Sum(
                         g.Top[g.r, g.p, g.c, "IN"],
                         (1.0 - g.coef_cap[*rvtp])
                         * (
-                            CST_FLOC[*arg2, *rvtp, g.c]
-                            + CST_FLOX[*arg2, *rvtp, g.c]
+                            cst_floc[*arg2, *rvtp, g.c]
+                            + cst_flox[*arg2, *rvtp, g.c]
                             + Sum(
                                 Domain(
                                     g.ComTs[g.r, g.c, g.s], g.RsTree[g.r, g.s, g.ts]
-                                ).where[F_IN[*arg2, *rvtp, g.c, g.ts]],
+                                ).where[f_in[*arg2, *rvtp, g.c, g.ts]],
                                 (
-                                    PAR_COMBALEM[*arg2, *rtcs]
+                                    par_combalem[*arg2, *rtcs]
                                     + g.vda_emcb[g.r, g.t, g.c, g.c]
                                 )
-                                * F_IN[*arg2, *rvtp, g.c, g.ts]
+                                * f_in[*arg2, *rvtp, g.c, g.ts]
                                 * g.rs_fr[g.r, g.s, g.ts],
                             ).where[(~(g.Trackc[g.r, g.c]))]
                         ),
@@ -914,21 +915,21 @@ def rptmisc_rpt_GP(
                         g.Top[g.r, g.p, g.c, "OUT"].where[
                             (~(g.Trackpc[g.r, g.p, g.c].where[g.z]))
                         ],
-                        CST_FLOC[*arg2, *rvtp, g.c]
-                        + CST_FLOX[*arg2, *rvtp, g.c]
+                        cst_floc[*arg2, *rvtp, g.c]
+                        + cst_flox[*arg2, *rvtp, g.c]
                         - Sum(
                             Domain(
                                 g.ComTs[g.r, g.c, g.s], g.RsTree[g.r, g.s, g.ts]
-                            ).where[F_OUT[*arg2, *rvtp, g.c, g.ts]],
+                            ).where[f_out[*arg2, *rvtp, g.c, g.ts]],
                             (
-                                PAR_COMBALEM[*arg2, *rtcs] * g.com_ie[*rtcs]
+                                par_combalem[*arg2, *rtcs] * g.com_ie[*rtcs]
                                 + (
                                     g.ncap_pkcnt[g.r, g.v, g.p, g.s]
                                     ** g.rpc_pkf[g.r, g.p, g.c]
                                 )
                                 * g.par_rtcs[*rtcs].where[g.Trackpg[g.r, g.p, g.c]]
                             )
-                            * F_OUT[*arg2, *rvtp, g.c, g.ts]
+                            * f_out[*arg2, *rvtp, g.c, g.ts]
                             * g.rs_fr[g.r, g.s, g.ts],
                         ).where[(~(g.RpGrp[g.r, g.p, g.c])) & g.f],
                     )
@@ -957,7 +958,7 @@ def rptmisc_rpt_GP(
             ),
         )
         # Cost ratio for non-vintaged
-        PAR_NCAPR[*arg2, g.NcapYes[g.r, g.tt[g.v], g.p], g.sysuc].where[
+        par_ncapr[*arg2, g.NcapYes[g.r, g.tt[g.v], g.p], g.sysuc].where[
             (~(g.PrcVint[g.r, g.p]))
         ] = (
             g.coef_rtp[g.r, g.v, g.p]
@@ -967,22 +968,22 @@ def rptmisc_rpt_GP(
                 * g.coef_cpt[*rvtp]
                 / g.pastsum[g.r, g.t, g.p]
                 * (
-                    Sum(g.rpm, CST_ACTC[*arg2, g.r, g.t, g.t, g.p, g.rpm])
+                    Sum(g.rpm, cst_actc[*arg2, g.r, g.t, g.t, g.p, g.rpm])
                     + Sum(
                         g.Top[g.r, g.p, g.c, "IN"],
                         (1.0 - g.coef_cap[g.r, g.t, g.t, g.p])
                         * (
-                            CST_FLOC[*arg2, g.r, g.t, g.t, g.p, g.c]
-                            + CST_FLOX[*arg2, g.r, g.t, g.t, g.p, g.c]
+                            cst_floc[*arg2, g.r, g.t, g.t, g.p, g.c]
+                            + cst_flox[*arg2, g.r, g.t, g.t, g.p, g.c]
                             + Sum(
                                 Domain(
                                     g.ComTs[g.r, g.c, g.s], g.RsTree[g.r, g.s, g.ts]
-                                ).where[F_IN[*arg2, g.r, g.t, g.t, g.p, g.c, g.ts]],
+                                ).where[f_in[*arg2, g.r, g.t, g.t, g.p, g.c, g.ts]],
                                 (
-                                    PAR_COMBALEM[*arg2, *rtcs]
+                                    par_combalem[*arg2, *rtcs]
                                     + g.vda_emcb[g.r, g.t, g.c, g.c]
                                 )
-                                * F_IN[*arg2, g.r, g.t, g.t, g.p, g.c, g.ts]
+                                * f_in[*arg2, g.r, g.t, g.t, g.p, g.c, g.ts]
                                 * g.rs_fr[g.r, g.s, g.ts],
                             ).where[(~(g.Trackc[g.r, g.c]))]
                         ),
@@ -991,21 +992,21 @@ def rptmisc_rpt_GP(
                         g.Top[g.r, g.p, g.c, "OUT"].where[
                             (~(g.Trackpc[g.r, g.p, g.c].where[g.z]))
                         ],
-                        CST_FLOC[*arg2, g.r, g.t, g.t, g.p, g.c]
-                        + CST_FLOX[*arg2, g.r, g.t, g.t, g.p, g.c]
+                        cst_floc[*arg2, g.r, g.t, g.t, g.p, g.c]
+                        + cst_flox[*arg2, g.r, g.t, g.t, g.p, g.c]
                         - Sum(
                             Domain(
                                 g.ComTs[g.r, g.c, g.s], g.RsTree[g.r, g.s, g.ts]
-                            ).where[F_OUT[*arg2, g.r, g.t, g.t, g.p, g.c, g.ts]],
+                            ).where[f_out[*arg2, g.r, g.t, g.t, g.p, g.c, g.ts]],
                             (
-                                PAR_COMBALEM[*arg2, *rtcs] * g.com_ie[*rtcs]
+                                par_combalem[*arg2, *rtcs] * g.com_ie[*rtcs]
                                 + (
                                     g.ncap_pkcnt[g.r, g.v, g.p, g.s]
                                     ** g.rpc_pkf[g.r, g.p, g.c]
                                 )
                                 * g.par_rtcs[*rtcs].where[g.Trackpg[g.r, g.p, g.c]]
                             )
-                            * F_OUT[*arg2, g.r, g.t, g.t, g.p, g.c, g.ts]
+                            * f_out[*arg2, g.r, g.t, g.t, g.p, g.c, g.ts]
                             * g.rs_fr[g.r, g.s, g.ts],
                         ).where[(~(g.RpGrp[g.r, g.p, g.c])) & g.f],
                     )
@@ -1056,30 +1057,30 @@ def rptmisc_rpt_GP(
             )
         g.Rvtpc[*rvtp, g.c].where[g.Trackc[g.r, g.c]] = sparse(
             Sum(
-                g.s.where[F_IN[*arg2, *rvtp, g.c, g.s]],
+                g.s.where[f_in[*arg2, *rvtp, g.c, g.s]],
                 g.stoa[g.s],
             )
         )
         g.f_ios[g.Rvtpc, g.ts] = Sum(
-            g.s.where[F_IN[*arg2, g.Rvtpc, g.s]],
-            F_IN[*arg2, g.Rvtpc, g.s],
+            g.s.where[f_in[*arg2, g.Rvtpc, g.s]],
+            f_in[*arg2, g.Rvtpc, g.s],
         )
-        F_IN[*arg2, g.Rvtpc, g.s] = 0.0
-        F_IN[*arg2, g.Rvtpc, g.s] = sparse(g.f_ios[g.Rvtpc, g.s])
+        f_in[*arg2, g.Rvtpc, g.s] = 0.0
+        f_in[*arg2, g.Rvtpc, g.s] = sparse(g.f_ios[g.Rvtpc, g.s])
         g.Rvtpc.setRecords(None)
         g.f_ios.setRecords(None)
         g.Rvtpc[*rvtp, g.c].where[g.Trackc[g.r, g.c]] = sparse(
             Sum(
-                g.s.where[F_OUT[*arg2, *rvtp, g.c, g.s]],
+                g.s.where[f_out[*arg2, *rvtp, g.c, g.s]],
                 g.stoa[g.s],
             )
         )
         g.f_ios[g.Rvtpc, g.ts] = Sum(
-            g.s.where[F_OUT[*arg2, g.Rvtpc, g.s]],
-            F_OUT[*arg2, g.Rvtpc, g.s],
+            g.s.where[f_out[*arg2, g.Rvtpc, g.s]],
+            f_out[*arg2, g.Rvtpc, g.s],
         )
-        F_OUT[*arg2, g.Rvtpc, g.s] = 0.0
-        F_OUT[*arg2, g.Rvtpc, g.s] = sparse(g.f_ios[g.Rvtpc, g.s])
+        f_out[*arg2, g.Rvtpc, g.s] = 0.0
+        f_out[*arg2, g.Rvtpc, g.s] = sparse(g.f_ios[g.Rvtpc, g.s])
         g.Trackc.setRecords(None)
         g.Rvtpc.setRecords(None)
         g.f_ios.setRecords(None)

@@ -77,7 +77,7 @@ class RptExtEcb(GamsClass):
             RptliteRpt(
                 self.tc,
                 self.env,
-                config=RptliteRptConfig(arg4=("NO",)),
+                config=RptliteRptConfig(arg4="NO"),
             )
         )
         self.tc.enqueue(self.exec2)

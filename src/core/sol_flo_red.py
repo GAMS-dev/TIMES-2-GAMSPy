@@ -19,11 +19,11 @@ from typing import TYPE_CHECKING, Literal
 from gamspy import Domain, Number, Sum, sparse
 
 from core.base_class import GamsClass
-from core.utils import SET_OR_ALIAS, apply_v_scope
+from core.utils import SET_OR_ALIAS, SowGPType, apply_v_scope
 from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
-    from gamspy import Alias, Parameter, Set
+    from gamspy import Parameter
     from gamspy._symbols.implicits import ImplicitParameter
 
     from utils.compile_environment import CompileEnvironment
@@ -86,7 +86,7 @@ class SolFloRed(GamsClass):
         config: SolFloRedConfig,
         v: str,
         pgprim: str,
-        sow: tuple[Set | Alias, ...] | tuple[()],
+        sow: SowGPType,
         rtp_ffcs_defined: bool,
     ) -> None:
         sol_flo_red_GP(
@@ -214,7 +214,7 @@ def sol_flo_red_GP(
     arg4: Literal["", "LOCAL", "GLOBAL"] = "",
     v: str,
     pgprim: str,
-    sow: tuple[Set | Alias, ...] | tuple[()] = (),
+    sow: SowGPType = (),
     rtp_ffcs_defined: bool,
 ) -> None:
     """Native GAMSPy counterpart of sol_flo_red().

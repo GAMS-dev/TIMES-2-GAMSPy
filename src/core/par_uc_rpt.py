@@ -55,7 +55,7 @@ class ParUcRptConfig:
     arg2: Literal["", "EQE", "EQG", "EQL"] = ""
     # %3 - prefix on the PAR_UC%1 symbol name (e.g. "S" for rptlite.rpt's
     #      STAGES variant, giving SPAR_UCSM/SPAR_UCSL)
-    arg3: Literal["", "S"] = ""
+    arg3: Literal["", "S", "NO"] = ""
     # %4 - extra leading domain element ahead of UC_N (e.g. the SOW alias
     #      that variant reports on)
     arg4: tuple[Alias | Set | Literal["1"], ...] = ()
@@ -89,15 +89,11 @@ class ParUcRpt(GamsClass):
         arg4 = config.arg4
         if arg3 or arg4:
             # rptlite.rpt is the only caller that ever passes a non-empty
-            # arg3/arg4 (its STAGES variant reporting into
-            # S{arg1}PAR_UC{arg2} with an extra leading SOW-like dimension),
-            # and rptlite_rpt.py hasn't been translated to GAMSPy yet -- so
-            # there is no real caller to derive/verify the native domain
-            # threading against.
+            # arg3/arg4, and rptlite_rpt_GP calls par_uc_rpt_GP directly
+            # rather than through this class.
             raise NotImplementedError(
                 "par_uc.rpt: a non-empty arg3/arg4 is only reachable through "
-                "rptlite.rpt's STAGES variant, and rptlite_rpt.py is not yet "
-                "translated to GAMSPy."
+                "rptlite_rpt_GP, which calls par_uc_rpt_GP directly."
             )
         par_uc_rpt_GP(self.tc, config)
 
@@ -139,11 +135,8 @@ def par_uc_rpt_GP(g: TimesModelClass, config: ParUcRptConfig) -> None:
     rptlite.rpt's STAGES variant, giving ``SPAR_UCSM``/``SPAR_UCSL``) and
     ``arg4`` is an extra leading domain element prepended ahead of ``UC_N``
     (e.g. the SOW alias that variant reports on). Every currently-reachable
-    caller (rptmain.rpt, rptmain.tm, rpt_ext.mlf) passes neither, so callers
-    should pass the defaults; ``ParUcRpt`` raises ``NotImplementedError``
-    rather than calling this with a non-empty arg3/arg4, since
-    rptlite_rpt.py (the only caller that needs them) is not yet translated
-    to GAMSPy.
+    class caller (rptmain.rpt, rptmain.tm, rpt_ext.mlf) passes neither;
+    only :func:`~core.rptlite_rpt.rptlite_rpt_GP` passes them.
     """
     arg1 = config.arg1
     arg2 = config.arg2

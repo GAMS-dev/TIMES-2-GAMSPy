@@ -108,7 +108,7 @@ class RptmainMod(GamsClass):
                                 self.tc,
                                 self.env,
                                 config=RptliteRptConfig(
-                                    arg1="S", arg2=(self.tc.ww,), arg3=("'1',",)
+                                    arg1="S", arg2=(self.tc.ww,), arg3=("1",)
                                 ),
                             )
                         )

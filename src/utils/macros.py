@@ -584,14 +584,19 @@ class RtcsFrContext:
         """SOW is not one of RTCS_FR's formal params: GAMS's textual $macro
         expansion makes it refer to whichever SOW is already bound by the
         calling equation's own domain, so callers pass their own current
-        `sow` (e.g. self.env.sow_GP or cc.sow).
+        `sow` (e.g. self.env.sow_GP or cc.sow). An empty `sow` means SOW is
+        uncontrolled there (e.g. rptmain.stc's final rptlite.rpt call), and
+        GAMS then sums over it as well, like over W and T0.
         """
         g = self.g
         if not self.active:
             return g.rtcs_fr[r, t, c, s, ts]
-        sow_scalar = sow[0] if sow else None
+        if sow:
+            sw_t2w = Domain(g.w, g.T0).where[g.SwT2w[sow[0], t, g.w, g.T0]]
+        else:
+            sw_t2w = Domain(g.Sow, g.w, g.T0).where[g.SwT2w[g.Sow, t, g.w, g.T0]]
         return self.rtcs_frmx_GP(r, t, c, s, ts) + Sum(
-            Domain(g.w, g.T0).where[g.SwT2w[sow_scalar, t, g.w, g.T0]],
+            sw_t2w,
             g.rcs_ssfr[r, c, s, ts, g.w, g.T0],
         )
 
