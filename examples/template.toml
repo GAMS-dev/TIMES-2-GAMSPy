@@ -45,6 +45,7 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # var_uc     = "YES"       # slack variables for user constraints
 # botime     = 1960        # first year the data may refer to   default: 1980
 # eotime     = 2200        # last year the data may refer to   default: 2200
+# dynts      = "YES"       # dynamic timeslice trees: turn off the TS_OFF timeslices
 
 # --- Extensions -------------------------------------------------------------
 # vda        = "YES"       # VDA extension (the *.vda attributes VEDA models use)

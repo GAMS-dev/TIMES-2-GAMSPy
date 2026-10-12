@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from gamspy import Number, Sum
+from gamspy import Number
+from gamspy.math import project
 
 from core.base_class import GamsClass
 from core.fillparm_gms import FillparmGmsConfig, fillparm
@@ -14,7 +16,6 @@ from core.pp_qaput_mod import pp_qaput
 if TYPE_CHECKING:
     from gamspy import Alias, Expression, Set
     from gamspy._algebra.condition import Condition
-    from gamspy._symbols.implicits import ImplicitParameter
 
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
@@ -57,12 +58,7 @@ class DynsliteVda(GamsClass):
         elif self.arg1.upper() == "POSTLEV":
             self.env.set_scoped("reset", 0)
             self.tc.enqueue(
-                self.postlev_exec,
-                dflbl=self.env.dflbl,
-                item=self.env.item,
-                data=self.env.data,
-                add=self.env.add,
-                reset=self.env.reset,
+                self.postlev_exec, dflbl=self.env.dflbl, reset=self.env.reset
             )
             rts = "$(NORTS(R,V,S)+NORTS(R,T,S)$PASTMILE(V))"
             self.tc.enqueue(self.clear_exec, tmp=self.env.tmp, rts=rts)
@@ -168,32 +164,25 @@ class DynsliteVda(GamsClass):
             )
 
     def run_fillparm(
-        self: DynsliteVda,
-        config: FillparmGmsConfig,
-        dflbl: str,
-        item: ImplicitParameter,
-        data: ImplicitParameter,
-        reset: str,
-        add: ImplicitParameter | None,
+        self: DynsliteVda, config: FillparmGmsConfig, dflbl: str, reset: str
     ) -> None:
+        """$BATINCLUDE fillparm with the work parameter %8 (== %9), set up as in
+        FillparmGms.compile; called directly since it runs inside IF(CARD(NORTS))."""
+        g = self.tc
+        cc = config
+        assert isinstance(cc.arg8, str)
+        work = g.get_parameter(cc.arg8)
         fillparm(
             module=self,
-            config=config,
             dflbl=dflbl,
-            item=item,
-            data=data,
-            add=add,
+            item=g.my_fil2[cc.arg5],
+            data=work[*cc.arg2, *cc.arg3, cc.arg5],
+            add=g.my_fil2[cc.arg5],
             reset=reset,
+            config=replace(cc, arg8=work, arg9=cc.arg8),
         )
 
-    def postlev_exec(
-        self: DynsliteVda,
-        dflbl: str,
-        item: ImplicitParameter,
-        data: ImplicitParameter,
-        add: ImplicitParameter | None,
-        reset: str,
-    ) -> None:
+    def postlev_exec(self: DynsliteVda, dflbl: str, reset: str) -> None:
         g = self.tc
 
         if self.tc.norts.number_records > 0:
@@ -214,15 +203,8 @@ class DynsliteVda(GamsClass):
                 FillparmGmsConfig(arg1=g.flo_sum,  arg2=(g.r,), arg3=(g.p, g.cg1, g.c, g.cg2, g.Annual), arg4=("",) * 1,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg8="X_RPGCGS",  arg9="X_RPGCGS" )
             ]
             # fmt: on
-            config = batincludes.pop()
-            self.run_fillparm(
-                config=config,
-                dflbl=dflbl,
-                item=item,
-                data=data,
-                add=add,
-                reset=reset,
-            )
+            # FLO_FUNC first, the others after RVP is reduced to ANNUAL processes
+            self.run_fillparm(batincludes.pop(0), dflbl=dflbl, reset=reset)
             self.tc.add_gams_code(
                 module=self,
                 phase="run",
@@ -234,14 +216,7 @@ class DynsliteVda(GamsClass):
 """,
             )
             for config in batincludes:
-                self.run_fillparm(
-                    config=config,
-                    dflbl=dflbl,
-                    item=item,
-                    data=data,
-                    add=add,
-                    reset=reset,
-                )
+                self.run_fillparm(config, dflbl=dflbl, reset=reset)
             self.tc.add_gams_code(
                 module=self,
                 phase="run",
@@ -255,17 +230,13 @@ def dynslite_vda_bounds_GP(
     module: GamsClass,
     swd_GP: tuple[Set | Alias] | tuple[()],
     stages: str,
-    model_name: str,
     var: str,
     var_uc_yes: bool,
 ) -> None:
     """Native translation of `$BATINCLUDE dynslite.vda BOUNDS`.
 
-    `{model_name}.HOLDFIXED=1;`/`{model_name}.SOLVEOPT=1;` are GAMS solve
-    options -- like the SOLVEOPT/BRATIO case in solve_stp.py's
-    exec_solve_stp, GAMSPy runs every statement as its own job so an
-    OPTION/model-attribute statement here cannot reach the next solve
-    natively; kept as the one raw fragment, emitted only for traceability.
+    The model attributes HOLDFIXED/SOLVEOPT go to the solve options
+    (`tc.solve_options`) used by the following solves of the model.
     """
     if g.norts.number_records == 0:
         return
@@ -290,14 +261,13 @@ def dynslite_vda_bounds_GP(
     if stages == "YES":
         swt = g.SwT[t, *swd_GP] * swt
 
-    g.RtcNet[r, t, c] = Sum(s, g.RhsCombal[r, t, c, s]) > 0
-    g.RtcPrd[r, t, c] = Sum(s, g.RhsComprd[r, t, c, s]) > 0
+    # OPTION RTC_NET<RHS_COMBAL,RTC_PRD<RHS_COMPRD;
+    project(source=g.RhsCombal, target=g.RtcNet)
+    project(source=g.RhsComprd, target=g.RtcPrd)
 
-    g.add_gams_code(
-        module=module,
-        phase="run",
-        code=f"{model_name}.HOLDFIXED=1;\n{model_name}.SOLVEOPT=1;",
-    )
+    # %MODEL_NAME%.HOLDFIXED=1; %MODEL_NAME%.SOLVEOPT=1;
+    g.solve_options.hold_fixed_variables = True
+    g.solve_options.merge_strategy = "merge"
 
     VAR_ACT = g.get_variable(f"{var}_ACT")
     VAR_FLO = g.get_variable(f"{var}_FLO")

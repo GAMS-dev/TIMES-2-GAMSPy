@@ -94,7 +94,6 @@ class BndmainMod(GamsClass):
             macro=self.env.macro,
             var_uc=self.env.var_uc,
             rts=self.env.rts(),
-            model_name=self.env.model_name,
             bnd_ucw_defined={
                 f"{var}_UC": self.tc.defined(f"{var}_UC"),
                 f"{var}_UCR": self.tc.defined(f"{var}_UCR"),
@@ -132,7 +131,6 @@ class BndmainMod(GamsClass):
         var_uc: str,
         dflbl: str,
         rts: str,
-        model_name: str,
         bnd_ucw_defined: dict[str, bool],
         stochastic_symbols_declared: dict[str, bool],
     ) -> None:
@@ -159,7 +157,6 @@ class BndmainMod(GamsClass):
             macro=macro,
             var_uc=var_uc,
             rts=rts,
-            model_name=model_name,
             bnd_ucw_defined=bnd_ucw_defined,
             stochastic_symbols_declared=stochastic_symbols_declared,
         )
@@ -188,7 +185,6 @@ def bndmain_mod_GP(
     var_uc: str,
     dflbl: str,
     rts: str,
-    model_name: str,
     bnd_ucw_defined: dict[str, bool],
     stochastic_symbols_declared: dict[str, bool],
 ) -> None:
@@ -396,7 +392,6 @@ def bndmain_mod_GP(
             module=module,
             swd_GP=swd_GP,
             stages=stages,
-            model_name=model_name,
             var=var,
             var_uc_yes=(var_uc == "YES"),
         )

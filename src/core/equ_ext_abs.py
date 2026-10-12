@@ -22,7 +22,7 @@ from gamspy.math import Max, Min, Round, abs, diag, exp, mod, project, sign, sqr
 from core.base_class import GamsClass
 from core.cal_nored_red import cal_nored_red_GP
 from core.cal_red_red import CalRedRedConfig, cal_red_red_GP
-from core.utils import apply_sw_stvars
+from core.utils import RTS_TYPE, apply_sw_stvars
 from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
@@ -270,7 +270,7 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         var: str,
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Demands for reserves"""
         g = self.tc
@@ -314,7 +314,7 @@ class EquExtAbs(GamsClass):
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
         swx: tuple[Literal["1"] | Set | Alias, ...] | tuple[()],
         swtx: Number | ImplicitSet,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Max and ABS(diff) and Share equations"""
         g = self.tc
@@ -385,7 +385,7 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         var: str,
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
         pgprim: str,
         def_rtp_ffcs: bool,
     ) -> None:
@@ -479,7 +479,7 @@ class EquExtAbs(GamsClass):
         swx: tuple[Literal["1"] | Set | Alias, ...] | tuple[()],
         var: str,
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Stochastic or combined demand with variances"""
         g = self.tc
@@ -523,7 +523,7 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         tmp: Expression | Sum | int,
         mx: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Deterministic demand"""
         g = self.tc
@@ -550,7 +550,7 @@ class EquExtAbs(GamsClass):
         r_v_t: tuple[SET_OR_ALIAS, ...],
         swx: tuple[Literal["1"] | Set | Alias, ...] | tuple[()],
         swtx: Number | ImplicitSet,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Minimum online and offline times (adjusted)"""
         g = self.tc
@@ -589,7 +589,7 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         var: str,
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Ramping rates (adjusted)"""
         g = self.tc
@@ -662,7 +662,7 @@ class EquExtAbs(GamsClass):
         mx: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
         var: str,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Capacity margin constraints - positive"""
         g = self.tc
@@ -711,7 +711,7 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
         var: str,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Capacity margin constraints - negative"""
         g = self.tc
@@ -748,7 +748,7 @@ class EquExtAbs(GamsClass):
         r_w_t: tuple[SET_OR_ALIAS, ...],
         swx: tuple[Literal["1"] | Set | Alias, ...] | tuple[()],
         swtx: Number | ImplicitSet,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Limit reserve by type and sign according to BS_RMAX"""
         g = self.tc
@@ -788,7 +788,7 @@ class EquExtAbs(GamsClass):
         r_w_t: tuple[SET_OR_ALIAS, ...],
         swx: tuple[Literal["1"] | Set | Alias, ...] | tuple[()],
         swtx: Number | ImplicitSet,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Limit the provision of TRT & RRR reserves according to quick start-up / shut-down capacity"""
         g = self.tc
@@ -816,7 +816,7 @@ class EquExtAbs(GamsClass):
         r_w_t: tuple[SET_OR_ALIAS, ...],
         swx: tuple[Literal["1"] | Set | Alias, ...] | tuple[()],
         swtx: Number | ImplicitSet,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Limit the provision of TRT & RRR reserves according to quick start-up / shut-down capacity"""
         g = self.tc
@@ -858,7 +858,7 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         var: str,
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Ensure sufficient storage level when contracted to reserve"""
         g = self.tc
@@ -903,7 +903,7 @@ class EquExtAbs(GamsClass):
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
         var: str,
         tmp: Expression | Sum | int,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Limit storage level by capacity and contracted reserve"""
         g = self.tc
@@ -951,7 +951,7 @@ class EquExtAbs(GamsClass):
         var: str,
         mx: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """End-use - negative"""
         g = self.tc
@@ -1021,7 +1021,7 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         var: str,
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
         pgprim: str,
         def_rtp_ffcs: bool,
     ) -> None:
@@ -1072,7 +1072,7 @@ class EquExtAbs(GamsClass):
         r_t: tuple[SET_OR_ALIAS, SET_OR_ALIAS],
         swx: tuple[Literal["1"] | Set | Alias, ...] | tuple[()],
         swtx: Number | ImplicitSet,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Bound on process reserve provision"""
         g = self.tc
@@ -1113,7 +1113,7 @@ class EquExtAbs(GamsClass):
         sws: tuple[Set | Alias | ImplicitSet, ...] | tuple[()],
         rcapsbm: Expression | Condition | Number,
         mx: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Maintenence 1 - entrance to maintenance"""
         g = self.tc
@@ -1164,7 +1164,7 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         tmp: Expression | Sum | int,
         mx: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Maintenence 2 - continuous duration"""
         g = self.tc

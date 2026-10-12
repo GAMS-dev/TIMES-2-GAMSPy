@@ -93,7 +93,7 @@ class PpActefVda(GamsClass):
         shp1: Expression,
     ) -> None:
         g = self.tc
-        rts = macro.rts(s=g.s, g=self.tc, env=self.env)
+        rts = macro.rts_GP(s=g.s, g=self.tc, env=self.env)
         (
             RtpVintyr,
             p,

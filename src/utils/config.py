@@ -42,6 +42,9 @@ class EnvironmentVariableSchema(BaseModel):
     duc: Literal["YES", "NO"] = Field(
         description="Option to use the discrete (lumpy) unit commitment formulation."
     )
+    dynts: Literal["YES", "%dynts%"] = Field(
+        description="Enables dynamic timeslice trees: timeslices listed in TS_OFF are turned off in the given periods."
+    )
     etl: Literal["YES", "NO"] = Field(
         description="Option to use endogenous technology learning formulation. Alters the solve statement to Mixed-Integer Programming (MIP)."
     )
@@ -763,6 +766,7 @@ class UserConfig(BaseModel):
     cli: Literal["YES", "%cli%"] = "%cli%"
     etl: Literal["YES", "NO", "%etl%"] = "%etl%"
     waver: Literal["YES", "%waver%"] = "%waver%"
+    dynts: Literal["YES", "%dynts%"] = "%dynts%"
     fixboh: int | Literal["%fixboh%"] = "%fixboh%"
     lpoint: str = "%lpoint%"
     dsc: str = "%dsc%"

@@ -19,6 +19,7 @@ from gamspy import (
     Variable,
 )
 from gamspy._algebra.condition import Condition
+from gamspy._algebra.expression import ShiftExpression
 from gamspy._internals import MODEL_ATTRIBUTE_MAP
 from gamspy._symbols.implicits import ImplicitParameter, ImplicitSet, ImplicitVariable
 from gamspy.math import MathOp
@@ -38,6 +39,8 @@ TpulseType = tuple[
 ]
 
 SET_OR_ALIAS = Set | ImplicitSet | Alias
+# %RTS%(S): S, or the lead S+NORTS(R,T,S) with dynamic timeslice trees (timslice.mod)
+RTS_TYPE = SET_OR_ALIAS | ShiftExpression
 EquationSenseTypes = Literal["E", "N", "L", "G"]
 TargetType = (
     Expression
