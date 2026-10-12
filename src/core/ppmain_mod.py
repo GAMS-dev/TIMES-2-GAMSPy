@@ -61,7 +61,7 @@ from core.filshape_gms import FilshapeGms
 from core.main_ext_mod import include_extension
 from core.pp_chp_ier import PpChpIer
 from core.pp_chp_mod import PpChpMod
-from core.pp_lvlbd_mod import PpLvlbdMod
+from core.pp_lvlbd_mod import PpLvlbdMod, PpLvlbdModConfig
 from core.pp_lvlbr_mod import PpLvlbrMod, PpLvlbrModConfig
 from core.pp_lvlfc_mod import PpLvlfcMod, PpLvlfcModConfig
 from core.pp_lvlff_mod import PpLvlffMod
@@ -697,32 +697,53 @@ class PpmainMod(GamsClass):
         )
 
         # process bounds to see if aggregation is necessary
-        # fmt: off
-        pplvlbd_batincludes = [
-            ("ACT_BND",    "P", '', '', '',          "PRC_TS", "RPS_PRCTS", "RTPS_BD", "EPS"),
-            ("FLO_FR",     "P", "C,", '', ",''",     "RPCS_VAR", "RPCS_VAR", "UNCD7", "0"),
-            ("COM_BNDNET", "C", '', '', ",'',''",    "COM_TS", "RCS_COMTS", "UNCD7"),
-            ("COM_BNDPRD", "C", '', '', ",'',''",    "COM_TS", "RCS_COMTS", "UNCD7"),
-            ("IRE_BND",    "C", '', 'ALL_R,IE,', '', "COM_TS", "RCS_COMTS", "UNCD7", "EPS"),
-
+        pplvlbd_batincludes: list[PpLvlbdModConfig] = [
+            PpLvlbdModConfig(
+                arg1=g.act_bnd,
+                arg2=g.p,
+                arg6=g.PrcTs,
+                arg7=g.RpsPrcts,
+                arg8=g.RtpsBd,
+                arg9=SpecialValues.EPS,
+            ),
+            PpLvlbdModConfig(
+                arg1=g.flo_fr,
+                arg2=g.p,
+                arg3=(g.c,),
+                arg5=("",),
+                arg6=g.RpcsVar,
+                arg7=g.RpcsVar,
+                arg8=g.Uncd7,
+                arg9=0.0,
+            ),
+            PpLvlbdModConfig(
+                arg1=g.com_bndnet,
+                arg2=g.c,
+                arg5=("", ""),
+                arg6=g.ComTs,
+                arg7=g.RcsComts,
+                arg8=g.Uncd7,
+            ),
+            PpLvlbdModConfig(
+                arg1=g.com_bndprd,
+                arg2=g.c,
+                arg5=("", ""),
+                arg6=g.ComTs,
+                arg7=g.RcsComts,
+                arg8=g.Uncd7,
+            ),
+            PpLvlbdModConfig(
+                arg1=g.ire_bnd,
+                arg2=g.c,
+                arg4=(g.allr, g.ie),
+                arg6=g.ComTs,
+                arg7=g.RcsComts,
+                arg8=g.Uncd7,
+                arg9=SpecialValues.EPS,
+            ),
         ]
-        # fmt: on
-        for arg in pplvlbd_batincludes:
-            self.include(
-                PpLvlbdMod(
-                    tc=self.tc,
-                    env=self.env,
-                    arg1=arg[0],
-                    arg2=arg[1],
-                    arg3=arg[2],
-                    arg4=arg[3],
-                    arg5=arg[4],
-                    arg6=arg[5],
-                    arg7=arg[6],
-                    arg8=arg[7],
-                    arg9=arg[8] if len(arg) > 8 else "",
-                )
-            )
+        for lvlbd_config in pplvlbd_batincludes:
+            self.include(PpLvlbdMod(tc=self.tc, env=self.env, config=lvlbd_config))
 
         self.tc.enqueue(self.phase_nineteen, pgprim=self.env.pgprim)
 
