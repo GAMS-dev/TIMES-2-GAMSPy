@@ -8,7 +8,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from gamspy import Domain, Number, Sum
 from gamspy.math import Max, power, sqrt
 
-from core.utils import SET_OR_ALIAS, SowGPType, extract_var_domain, wrap_in_sum
+from core.utils import (
+    RTS_TYPE,
+    SET_OR_ALIAS,
+    SowGPType,
+    extract_var_domain,
+    wrap_in_sum,
+)
 
 if TYPE_CHECKING:
     from gamspy import Alias, Equation, Expression, Set
@@ -1168,13 +1174,11 @@ class Macros:
 
     def rts_GP(
         self, s: SET_OR_ALIAS, env: CompileEnvironment, g: TimesModelClass
-    ) -> SET_OR_ALIAS:
-        # Return environment variable
+    ) -> RTS_TYPE:
+        # Return environment variable: S, or S+NORTS(R,T,S) with dynamic timeslices
         if self.rts_active:
             rts = env.rts_GP(s)
-            assert isinstance(rts, (SET_OR_ALIAS)), (
-                f"rts returned an enexpected value {rts=}"
-            )
+            assert isinstance(rts, RTS_TYPE), f"rts returned an enexpected value {rts=}"
             return rts
         # Return the Alias
         return g.rts

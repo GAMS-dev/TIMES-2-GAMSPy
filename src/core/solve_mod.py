@@ -250,6 +250,11 @@ def solve_times_as_lp_mip(
             # "dict": "dict.txt"
         },
         output=sys.stdout,
+        # a model attribute in GAMS, so it also applies to the convert solve
+        # (set by dynslite.vda BOUNDS)
+        options=Options(
+            hold_fixed_variables=module.tc.solve_options.hold_fixed_variables
+        ),
     )
 
     # regular solve

@@ -1300,7 +1300,6 @@ OPTION SOLVEOPT=MERGE;
                 macro=macro,
                 var_uc=var_uc,
                 rts=rts,
-                model_name=self.model_name,
                 bnd_ucw_defined=bnd_ucw_defined,
                 stochastic_symbols_declared=stochastic_symbols_declared,
             )

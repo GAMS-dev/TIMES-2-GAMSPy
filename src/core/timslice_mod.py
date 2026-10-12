@@ -85,9 +85,16 @@ class TimsliceMod(GamsClass):
         ):
             self.env.set_scoped("mx", "")
             self.env.set_scoped("mx_GP", ())
+            self.env.set_global("rts", lambda s="S": f"{s}+NORTS(R,T,{s})")
             self.env.set_global("rts_GP", lambda s=g.s: s + g.norts[g.r, g.t, s])
 
-        self.tc.add_gams_code(module=self, phase="init", code="SET TS_OFF //;")
+        if not self.tc.declared(g.TsOff):
+            g.TsOff = Set(
+                m,
+                name="TS_OFF",
+                domain=[g.Reg, g.ts, g.bohyear, g.eohyear],
+                description="Timeslices turned off",
+            )
 
         self.tc.enqueue(
             self.prepare_dynamic_timeslice_tree,

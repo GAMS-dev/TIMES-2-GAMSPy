@@ -1329,7 +1329,7 @@ class InitmtyMod(GamsClass):
             g.reg_bdncap = Parameter(
                 m,
                 name="REG_BDNCAP",
-                domain=[g.allr, g.ll],
+                domain=[g.allr, g.lA],
                 description="Year up to which VAR_NCAPs are to be fixed",
             )
             g.g_curex = Parameter(

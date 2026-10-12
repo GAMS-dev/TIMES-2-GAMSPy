@@ -15,54 +15,16 @@ from typing import TYPE_CHECKING
 from gamspy import Number
 
 from core.base_class import GamsClass
+from core.cal_nored_red import cal_nored_red
+from core.cal_red_red import cal_red_red
 from core.fillparm_gms import FillparmGms, FillparmGmsConfig
 from utils.macros import macro_config as macro
-
-# from core.cal_nored_red import cal_nored_red
-# from core.cal_red_red import cal_red_red
 
 if TYPE_CHECKING:
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
 
 logger = logging.getLogger(__name__)
-
-
-# dummy functions
-def cal_nored_red(
-    arg1: str = "",
-    arg2: str = "",
-    arg3: str = "",
-    arg4: str = "",
-    arg5: str = "",
-    arg6: str = "",
-    arg7: str = "",
-    arg8: str = "",
-    arg9: str = "",
-    def_rtp_ffcs: bool = False,
-    sow: str = "",
-    var: str = "",
-) -> str:
-    return ""
-
-
-def cal_red_red(
-    arg1: str = "",
-    arg2: str = "",
-    arg3: str = "",
-    arg4: str = "",
-    arg5: str = "",
-    arg6: str = "",
-    arg7: str = "",
-    arg8: str = "",
-    arg9: str = "",
-    arg10: str = "",
-    pgprim: str = "",
-    def_rtp_ffcs: bool = False,
-    sow: str = "",
-    var: str = "",
-) -> str:
-    return ""
 
 
 class ResloadcVda(GamsClass):
@@ -126,6 +88,7 @@ class ResloadcVda(GamsClass):
                     arg3="TS",
                     arg4="P",
                     arg5="T",
+                    pgprim=self.env.pgprim,
                     def_rtp_ffcs=self.tc.defined("RTP_FFCS"),
                     sow=self.env.sow,
                     var=self.env.var,

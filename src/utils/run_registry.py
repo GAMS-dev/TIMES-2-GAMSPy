@@ -3088,6 +3088,48 @@ REGISTRY.update(
             run_name="demos_003_lpoint",
             lpoint="src/data/DemoS_003/times_p2_demos_003",
         ),
+        # reaches: spoint.mod's FINISH block (REG_BDNCAP defined and the LPOINT
+        # solution loaded), which fixes the new capacities up to 2010 to the
+        # loaded solution.
+        "demos_003_bdncap": derive_from(
+            "demos_003",
+            run_name="demos_003_bdncap",
+            lpoint="src/data/DemoS_003/times_p2_demos_003",
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_003"].data_modules,
+                    Path("demos_003_bdncap.dd"),
+                ]
+            }
+        ),
+        # reaches: dynslite.vda (PRELEV, REDUCE, BOUNDS, POSTLEV) via a dynamic
+        # timeslice tree: DYNTS=YES and TS_OFF replace the seasons S/W in REG1
+        # by a new year-round season A from 2015 on, so NORTS is non-empty.
+        "demos_007b_tsoff": derive_from(
+            "demos_007b", run_name="demos_007b_tsoff", dynts="YES"
+        ).model_copy(
+            update={
+                "time_slices": Path("demos_007b_tsoff_ts.dd"),
+                "data_modules": [
+                    *REGISTRY["demos_007b"].data_modules,
+                    Path("demos_007b_tsoff.dd"),
+                ],
+            }
+        ),
+        # reaches: resloadc.vda (prep, COEF and EQUA parts) -- GR_VARGEN is
+        # defined, so the residual load curve equations are generated for REG1,
+        # incl. a thermal minimum (GR_THMIN) on the new coal plants.
+        "demos_007b_rldc": derive_from(
+            "demos_007b", run_name="demos_007b_rldc"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_007b"].data_modules,
+                    Path("demos_007b_rldc.dd"),
+                ]
+            }
+        ),
         # reaches: stages.stc's FLO_FUNC preprocessing (S_FLO_FUNC defined), so
         # RTP_FFCS is defined and the %SHFF%S branches of cal_red.red,
         # cal_fflo.mod, eqptrans.mod, eqobjvar.mod, ... are compiled in.
