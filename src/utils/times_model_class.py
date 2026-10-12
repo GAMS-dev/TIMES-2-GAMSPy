@@ -1780,6 +1780,7 @@ class TimesModelClass:
     Dm: Set = None  # type: ignore[assignment] # [COM] DM:
     Mrtc: Set = None  # type: ignore[assignment] # [REG,YEAR,COM] MRTC:
     trd: Set = None  # type: ignore[assignment] # [*] TRD:
+    macst: Set = None  # type: ignore[assignment] # [*] MACST: MACRO cost items (VAR, IRE, DAM)
     TmDam: Set = None  # type: ignore[assignment] # [R,ITEM] TM_DAM:
     TmDm: Set = None  # type: ignore[assignment] # [REG,COM] TM_DM:
     tm_gr: Parameter = None  # type: ignore[assignment] # [REG,YEAR] TM_GR: 'Growth rate'
