@@ -374,6 +374,9 @@ class EnvironmentVariableSchema(BaseModel):
     sharetol: str = Field(
         description="Tolerance limits governing mathematical group allocation constraints."
     )
+    sharetol_GP: float = Field(
+        description="Tolerance limits governing mathematical group allocation constraints."
+    )
     var: str = Field(
         description="Primary model variable name indicator mapped to global execution structures."
     )
