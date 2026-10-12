@@ -42,6 +42,7 @@ from core.coef_alt_lin import CoefAltLin
 from core.eqobsalv_mod import eqobsalv_prepro_GP
 from core.pextlevs_stc import pextlevs_stc
 from core.solve_mod import solve_mod_GP
+from core.utils import scalar_value
 
 if TYPE_CHECKING:
     from gamspy import Alias
@@ -56,17 +57,6 @@ logger = logging.getLogger(__name__)
 # The queue entries a compile-time $BATINCLUDE left behind, replayed once per
 # pass of the stepped solution loop.
 DeferredQueue = list[tuple[Callable[..., Any], tuple[Any, ...], dict[str, Any]]]
-
-
-def scalar_value(param: Parameter) -> float:
-    """Read a GAMS scalar the way GAMS does.
-
-    ``Parameter.toValue()`` raises ``ValidationError`` while the scalar has never
-    been assigned; GAMS reads that state as ``0``.
-    """
-    if param.records is None:
-        return 0.0
-    return float(param.toValue())
 
 
 def capture_deferred(

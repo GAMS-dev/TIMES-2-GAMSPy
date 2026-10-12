@@ -14,17 +14,32 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from gamspy import Card, Loop, Number, Set, SpecialValues, Sum, sparse
+from gamspy.math import Min, project, sign
+
 from core.base_class import GamsClass
 from core.dynslite_vda import DynsliteVda
 from core.powerflo_vda import PowerfloVda, PowerfloVdaConfig
 from core.pp_lvlfc_mod import PpLvlfcMod, PpLvlfcModConfig
-from core.pp_qaput_mod import pp_qaput
+from core.utils import scalar_value
 
 if TYPE_CHECKING:
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
 
 logger = logging.getLogger(__name__)
+
+
+def flo_emis_source_group_violations(g: TimesModelClass) -> Set:
+    """FLO_EMIS with no members of source group in process - ignored."""
+    r, p, cg, Com = g.r, g.p, g.cg, g.Com
+
+    violations = Set(
+        g.container, name="violations_r_p_cg_com_flo_emis", domain=[r, p, cg, Com]
+    )
+    with Loop(g.RpCgc[r, p, cg, Com].where[g.RpcEmis[r, p, Com]]):
+        violations[r, p, cg, Com] = True
+    return violations
 
 
 class PpPrelvVda(GamsClass):
@@ -47,13 +62,8 @@ class PpPrelvVda(GamsClass):
     def compile(self: PpPrelvVda) -> None:
         g = self.tc
         self.tc.enqueue(self.restore_ncap_tlife, dflbl=self.env.dflbl)
-        self.tc.enqueue(self.filter_vda_flop, pgprim=self.env.pgprim)
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=rf"""
-{"PRC_ACTFLO(R,V,P,C)$((NOT KEEP_FLOF(R,P,C))$TRACKPC(R,P,C)) = 0;" if self.env.shell.upper() == "ANSWER" else ""}
-""",
+        self.tc.enqueue(
+            self.filter_vda_flop, pgprim=self.env.pgprim, shell=self.env.shell
         )
         self.tc.enqueue(self.exec1)
         self.tc.enqueue(self.preprocess_vda_flop)
@@ -66,12 +76,7 @@ class PpPrelvVda(GamsClass):
         self.tc.enqueue(self.distribute_ire_flosum, pgprim=self.env.pgprim)
         self.tc.enqueue(self.preprocess_flo_emis)
         self.tc.enqueue(self.update_src_commodities)
-        self.tc.enqueue(
-            self.add_activity_src,
-            pgprim=self.env.pgprim,
-            rl=self.env.rl,
-            pl=self.env.pl,
-        )
+        self.tc.enqueue(self.add_activity_src, pgprim=self.env.pgprim)
         self.tc.enqueue(self.add_single_src_commodity, pgprim=self.env.pgprim)
         self.tc.enqueue(self.preprocessing_for_veda_interface_before_include)
         self.include(
@@ -99,235 +104,302 @@ class PpPrelvVda(GamsClass):
             self.include(DynsliteVda(self.tc, self.env, arg1="PRELEV"))
 
     def restore_ncap_tlife(self: PpPrelvVda, dflbl: str) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Restore NCAP_TLIFE for RESID
-LOOP(PYR_S(V),NCAP_TLIFE(R,V,P)$PRC_RESID(R,'{dflbl}',P) = PRC_RESID(R,'{dflbl}',P));
-""",
-        )
+        g = self.tc
+        # * Restore NCAP_TLIFE for RESID
+        with Loop(g.PyrS[g.v]):
+            g.ncap_tlife[g.r, g.v, g.p].where[g.prc_resid[g.r, dflbl, g.p]] = (
+                g.prc_resid[g.r, dflbl, g.p]
+            )
 
-    def filter_vda_flop(self: PpPrelvVda, pgprim: str) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* For filtering VDA_FLOP, check ACT_EFF groups
-TRACKPC(RPC_SPG(R,P,C))$((NOT RPG_1ACE(R,P,C,C))$RPC_ACE(R,P,'{pgprim}')) = YES;
-  Z = CARD(VDA_FLOP);
-  VDA_FLOP(R,LL,P,C,S)$((NOT KEEP_FLOF(R,P,C))$TRACKPC(R,P,C)) = 0;
-""",
-        )
+    def filter_vda_flop(self: PpPrelvVda, pgprim: str, shell: str) -> None:
+        g = self.tc
+        r, p, c = g.r, g.p, g.c
+        # * For filtering VDA_FLOP, check ACT_EFF groups
+        g.Trackpc[g.RpcSpg[r, p, c]].where[
+            (~g.Rpg1ace[r, p, c, c]).where[g.RpcAce[r, p, pgprim]]
+        ] = True
+        g.z[...] = Card(g.vda_flop)
+        g.vda_flop[r, g.ll, p, c, g.s].where[
+            (~g.KeepFlof[r, p, c]).where[g.Trackpc[r, p, c]]
+        ] = 0.0
+        if shell.upper() == "ANSWER":
+            g.prc_actflo[r, g.v, p, c].where[
+                (~g.KeepFlof[r, p, c]).where[g.Trackpc[r, p, c]]
+            ] = 0.0
 
     def exec1(self: PpPrelvVda) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-Z = Z-CARD(VDA_FLOP); IF(Z, DISPLAY 'Deleted FLOPS for SPG:',Z);
-* Residual values
-  ACT_FLO(R,LL,P,C,S)$RPS_PRCTS(R,P,S) = 0;
-  OPTION RPC_AFLO < ACT_FLO, RP_GRP < VDA_FLOP, PRC_ACT < RP_GRP, CLEAR=ACT_FLO,CLEAR=KEEP_FLOF,CLEAR=TRACKPC;
-  TRACKPC(RP_GRP(RPC)) = YES; RP_GRP(TRACKPC) = NO;
-  RP_XRED(PRC_ACT(R,P)) = (NOT RP_PGFLO(R,P)+RP_PGACT(R,P)+RP_SGS(R,P))$(CHP(R,P)->RP_XRED(R,P));
-  RPC_AFLO(TRACKPC(RP_STD(RP_XRED),C)) = YES;
-  RPC_AFLO(R,P,C)$(TRACKPC(R,P,C)->RPC_PG(R,P,C)) = NO;
-  ACT_FLO(R,V,P,C,S)$RPC_AFLO(R,P,C) $= VDA_FLOP(R,V,P,C,S);
-  VDA_FLOP(RTP,C,S)$ACT_FLO(RTP,C,S) = 1;
-""",
+        g = self.tc
+        r, v, p, c, s = g.r, g.v, g.p, g.c, g.s
+        Trackpc, RpGrp, RpXred, RpcAflo, act_flo, vda_flop = (
+            g.Trackpc,
+            g.RpGrp,
+            g.RpXred,
+            g.RpcAflo,
+            g.act_flo,
+            g.vda_flop,
         )
+        g.z[...] = g.z - Card(vda_flop)
+        if z := scalar_value(g.z):
+            print("Deleted FLOPS for SPG:", z)
+        # * Residual values
+        act_flo[r, g.ll, p, c, s].where[g.RpsPrcts[r, p, s]] = 0.0
+        project(source=act_flo, target=RpcAflo)
+        project(source=vda_flop, target=RpGrp)
+        project(source=RpGrp, target=g.PrcAct)
+        act_flo.setRecords(None)
+        g.KeepFlof.setRecords(None)
+        Trackpc.setRecords(None)
+        Trackpc[RpGrp[g.Rpc]] = True
+        RpGrp[Trackpc] = False
+        RpXred[g.PrcAct[r, p]] = (
+            ~(g.RpPgflo[r, p] + g.RpPgact[r, p] + g.RpSgs[r, p])
+        ).where[(~g.Chp[r, p]) | RpXred[r, p]]
+        RpcAflo[Trackpc[g.RpStd[RpXred], c]] = True
+        RpcAflo[r, p, c].where[(~Trackpc[r, p, c]) | g.RpcPg[r, p, c]] = False
+        act_flo[r, v, p, c, s].where[RpcAflo[r, p, c]] = sparse(vda_flop[r, v, p, c, s])
+        vda_flop[g.Rtp, c, s].where[act_flo[g.Rtp, c, s]] = 1.0
 
     def preprocess_vda_flop(self: PpPrelvVda) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Preprocessing of VDA_FLOP after establishing PRC_SPG
-* RP_GRP contains only CGs not in topology, but including some C in RPC
-  RP_GRP(R,P,CG)$(NOT SUM(RPC(R,P,C)$COM_GMAP(R,CG,C),1)) = NO;
-* Set PRC_CG now automatically
-  PRC_CG(RP_GRP) = YES;
-* Identify processes with PG-based FLO_SUMs
-  LOOP(TRACKPC(RPC_PG(R,P,C)),TRACKP(R,P)=YES);
-* Add default value for PG commodities not in TRACKPC
-  VDA_FLOP(RTP(R,V,P),C,ANNUAL)$((RPC_PG(R,P,C)*(NOT TRACKPC(R,P,C)))$TRACKP(R,P)) = 1;
-* Remove all PG commodities from TRACKPC:
-  TRACKPC(RPC_PG) = NO;
-""",
-        )
+        g = self.tc
+        r, v, p, c = g.r, g.v, g.p, g.c
+        Trackpc, RpcPg = g.Trackpc, g.RpcPg
+        # *-----------------------------------------------------------------------------
+        # * Preprocessing of VDA_FLOP after establishing PRC_SPG
+        # * RP_GRP contains only CGs not in topology, but including some C in RPC
+        g.RpGrp[r, p, g.cg].where[
+            ~Sum(g.Rpc[r, p, c].where[g.ComGmap[r, g.cg, c]], 1.0)
+        ] = False
+        # * Set PRC_CG now automatically
+        g.PrcCg[g.RpGrp] = True
+        # * Identify processes with PG-based FLO_SUMs
+        with Loop(Trackpc[RpcPg[r, p, c]]):
+            g.Trackp[r, p] = True
+        # * Add default value for PG commodities not in TRACKPC
+        g.vda_flop[g.Rtp[r, v, p], c, g.Annual].where[
+            (RpcPg[r, p, c] * (~Trackpc[r, p, c])).where[g.Trackp[r, p]]
+        ] = 1.0
+        # * Remove all PG commodities from TRACKPC:
+        Trackpc[RpcPg] = False
 
     def partition_groups(self: PpPrelvVda) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Partition the groups into direct/PG based ones
-  CG_GRP(RP_PG(R,P,CG2),CG)$RP_GRP(R,P,CG) = YES;
-  RPCC_FFUNC(CG_GRP(TRACKP(R,P),CG2,CG))$SUM(RPC_SPG(R,P,C)$COM_GMAP(R,CG,C),1) = YES;
-  CG_GRP(RPCC_FFUNC) = NO; OPTION CLEAR=RP_GRP,CLEAR=PRC_ACT;
-""",
-        )
+        g = self.tc
+        r, p, cg, cg2 = g.r, g.p, g.cg, g.cg2
+        CgGrp, RpccFfunc = g.CgGrp, g.RpccFfunc
+        # *-----------------------------------------------------------------------------
+        # * Partition the groups into direct/PG based ones
+        CgGrp[g.RpPg[r, p, cg2], cg].where[g.RpGrp[r, p, cg]] = True
+        RpccFfunc[CgGrp[g.Trackp[r, p], cg2, cg]].where[
+            Sum(g.RpcSpg[r, p, g.c].where[g.ComGmap[r, cg, g.c]], 1.0)
+        ] = True
+        CgGrp[RpccFfunc] = False
+        g.RpGrp.setRecords(None)
+        g.PrcAct.setRecords(None)
 
     def process_trackp(self: PpPrelvVda) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Remove from TRACKP those processes for which CG has been defined:
-  LOOP(RPCC_FFUNC(R,P,CG2,CG),TRACKP(R,P) = NO);
-""",
-        )
+        g = self.tc
+        # *-----------------------------------------------------------------------------
+        # * Remove from TRACKP those processes for which CG has been defined:
+        with Loop(g.RpccFfunc[g.r, g.p, g.cg2, g.cg]):
+            g.Trackp[g.r, g.p] = False
 
     def update_trackp(self: PpPrelvVda) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Add into FFUNC single SPG commodities for remaining TRACKP:
-  TRACKP(RP)$(SUM(RPC_SPG(TRACKPC(RP,C)),1)<>1) = NO;
-  RPCC_FFUNC(RP_PG(TRACKP(RP),CG),C) $= SUM(RPC_SPG(TRACKPC(RP,C)),1);
-  TRACKPC(RPC_SPG(TRACKP,C)) = NO;
-""",
+        g = self.tc
+        Rp, Trackp, Trackpc, RpcSpg = g.Rp, g.Trackp, g.Trackpc, g.RpcSpg
+        # * Add into FFUNC single SPG commodities for remaining TRACKP:
+        Trackp[Rp].where[Sum(RpcSpg[Trackpc[Rp, g.c]], 1.0) != 1.0] = False
+        g.RpccFfunc[g.RpPg[Trackp[Rp], g.cg], g.c] = sparse(
+            Sum(RpcSpg[Trackpc[Rp, g.c]], 1.0)
         )
+        Trackpc[RpcSpg[Trackp, g.c]] = False
 
     def vda_flop_direction(self: PpPrelvVda) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* VDA_FLOP is in the direction from the PG to the CG:
-FLO_FUNC(RTP(R,V,P),CG2,CG,S)$RPCC_FFUNC(R,P,CG2,CG) = VDA_FLOP(RTP,CG,S);
-""",
-        )
+        g = self.tc
+        # *-----------------------------------------------------------------------------
+        # * VDA_FLOP is in the direction from the PG to the CG:
+        g.flo_func[g.Rtp[g.r, g.v, g.p], g.cg2, g.cg, g.s].where[
+            g.RpccFfunc[g.r, g.p, g.cg2, g.cg]
+        ] = g.vda_flop[g.Rtp, g.cg, g.s]
 
     def set_flo_sum(self: PpPrelvVda) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Set FLO_SUM for individual commodities in PG:
-FLO_SUM(RTP(R,V,P),CG2,C,CG,S)$(RPC_PG(R,P,C)$RPCC_FFUNC(R,P,CG2,CG)) = VDA_FLOP(RTP,C,S)*(1/PRC_ACTFLO(RTP,C));
-* Set FLO_SUM for groups of commodities:
-  FLO_SUM(RTP(R,V,P),CG2,C,CG,S)$(RPC_PG(R,P,C)$CG_GRP(R,P,CG2,CG)) = VDA_FLOP(RTP,CG,S)*(1/PRC_ACTFLO(RTP,C));
-* Finally, handle single commodities without a group (and not in PG either)
-  FLO_SUM(RTP(R,V,P),CG,C,COM,S)$(RP_PG(R,P,CG)*RPC_PG(R,P,C)*TRACKPC(R,P,COM)) $= VDA_FLOP(RTP,COM,S)*(1/PRC_ACTFLO(RTP,C));
-  FLO_FUNC(RTP(R,V,P),ACTCG,C,ANNUAL(S))$((FLO_FUNCX(RTP,ACTCG,C)<0)$TRACKPC(R,P,C)) $= VDA_FLOP(RTP,C,S);
-  OPTION CLEAR=TRACKP,CLEAR=TRACKPC,CLEAR=VDA_FLOP,CLEAR=CG_GRP,CLEAR=RPCC_FFUNC;
-""",
+        g = self.tc
+        r, v, p, c, cg, cg2, s, Com = g.r, g.v, g.p, g.c, g.cg, g.cg2, g.s, g.Com
+        Rtp, RpcPg, Trackpc, flo_sum, vda_flop, prc_actflo = (
+            g.Rtp,
+            g.RpcPg,
+            g.Trackpc,
+            g.flo_sum,
+            g.vda_flop,
+            g.prc_actflo,
         )
+        # *-----------------------------------------------------------------------------
+        # * Set FLO_SUM for individual commodities in PG:
+        flo_sum[Rtp[r, v, p], cg2, c, cg, s].where[
+            RpcPg[r, p, c].where[g.RpccFfunc[r, p, cg2, cg]]
+        ] = vda_flop[Rtp, c, s] * (1.0 / prc_actflo[Rtp, c])
+        # * Set FLO_SUM for groups of commodities:
+        flo_sum[Rtp[r, v, p], cg2, c, cg, s].where[
+            RpcPg[r, p, c].where[g.CgGrp[r, p, cg2, cg]]
+        ] = vda_flop[Rtp, cg, s] * (1.0 / prc_actflo[Rtp, c])
+        # * Finally, handle single commodities without a group (and not in PG either)
+        flo_sum[Rtp[r, v, p], cg, c, Com, s].where[
+            g.RpPg[r, p, cg] * RpcPg[r, p, c] * Trackpc[r, p, Com]
+        ] = sparse(vda_flop[Rtp, Com, s] * (1.0 / prc_actflo[Rtp, c]))
+        g.flo_func[Rtp[r, v, p], g.Actcg, c, g.Annual[s]].where[
+            (g.flo_funcx[Rtp, g.Actcg, c] < 0.0).where[Trackpc[r, p, c]]
+        ] = sparse(vda_flop[Rtp, c, s])
+        g.Trackp.setRecords(None)
+        Trackpc.setRecords(None)
+        vda_flop.setRecords(None)
+        g.CgGrp.setRecords(None)
+        g.RpccFfunc.setRecords(None)
 
     def distribute_ire_flosum(self: PpPrelvVda, pgprim: str) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Distribute IRE_FLOSUM for ACT; Ignore possible overwriting for now
-  PRC_ACTFLO(R,V,P,C) $= FLO_EMIS(R,V,P,'{pgprim}',C,'ANNUAL')$PRC_MAP(R,'STG',P);
-  IRE_FLOSUM(R,V,P,C(ACTCG),S,IE,COM,'OUT') $= FLO_EMIS(R,V,P,C,COM,S)$RP_AIRE(R,P,IE);
-""",
+        g = self.tc
+        r, v, p, c = g.r, g.v, g.p, g.c
+        # *-----------------------------------------------------------------------------
+        # * Distribute IRE_FLOSUM for ACT; Ignore possible overwriting for now
+        g.prc_actflo[r, v, p, c] = sparse(
+            g.flo_emis[r, v, p, pgprim, c, "ANNUAL"].where[g.PrcMap[r, "STG", p]]
+        )
+        g.ire_flosum[r, v, p, c[g.Actcg], g.s, g.ie, g.Com, "OUT"] = sparse(
+            g.flo_emis[r, v, p, c, g.Com, g.s].where[g.RpAire[r, p, g.ie]]
         )
 
     def preprocess_flo_emis(self: PpPrelvVda) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Preprocessing of FLO_EMIS
-  OPTION RP_CGC <= FLO_EMIS;
-  FLO_EMIS(RTP(R,V,P),C,C,S)$(RP_CGC(R,P,C,C)$RPC_PG(R,P,C)) = 1+(FLO_EMIS(RTP,C,C,S)-1)/PRC_ACTFLO(RTP,C);
-  RP_CGC(RP_IRE(R,P),CG,C)=NO; RP_CGC(RPC_STG,C)=NO;
-  RPCC_FFUNC(RP_CGC(RPC,COM)) = YES;
-  RP_CGC(RPCC_FFUNC(RPC,COM)) = NO;
-  RPC_EMIS(R,P,C)$SUM(RPCC_FFUNC(R,P,COM,C),1) = NO;
-""",
-        )
+        g = self.tc
+        r, v, p, c, s, Com = g.r, g.v, g.p, g.c, g.s, g.Com
+        RpCgc, RpccFfunc, Rtp, flo_emis = g.RpCgc, g.RpccFfunc, g.Rtp, g.flo_emis
+        # * Preprocessing of FLO_EMIS
+        project(source=flo_emis, target=RpCgc, direction="left")
+        flo_emis[Rtp[r, v, p], c, c, s].where[
+            RpCgc[r, p, c, c].where[g.RpcPg[r, p, c]]
+        ] = 1.0 + (flo_emis[Rtp, c, c, s] - 1.0) / g.prc_actflo[Rtp, c]
+        RpCgc[g.RpIre[r, p], g.cg, c] = False
+        RpCgc[g.RpcStg, c] = False
+        RpccFfunc[RpCgc[g.Rpc, Com]] = True
+        RpCgc[RpccFfunc[g.Rpc, Com]] = False
+        g.RpcEmis[r, p, c].where[Sum(RpccFfunc[r, p, Com, c], 1.0)] = False
 
     def update_src_commodities(self: PpPrelvVda) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Add groups of source commodities
-  FSCK(RP_CGC(R,P,CG,COM),C)$(COM_GMAP(R,CG,C)$RPC(R,P,C)) = YES;
-  LOOP(FSCK(R,P,CG,COM,C), FLO_SUM(R,V,P,COM,C,COM,S) $= FLO_EMIS(R,V,P,CG,COM,S));
-  RPC_EMIS(R,P,COM)$SUM(FSCK(R,P,CG,COM,C),1) = NO;
-""",
-        )
+        g = self.tc
+        r, p, c, cg, Com, Fsck = g.r, g.p, g.c, g.cg, g.Com, g.Fsck
+        # * Add groups of source commodities
+        Fsck[g.RpCgc[r, p, cg, Com], c].where[
+            g.ComGmap[r, cg, c].where[g.Rpc[r, p, c]]
+        ] = True
+        with Loop(Fsck[r, p, cg, Com, c]):
+            g.flo_sum[r, g.v, p, Com, c, Com, g.s] = sparse(
+                g.flo_emis[r, g.v, p, cg, Com, g.s]
+            )
+        g.RpcEmis[r, p, Com].where[Sum(Fsck[r, p, cg, Com, c], 1.0)] = False
 
-    def add_activity_src(self: PpPrelvVda, pgprim: str, rl: str, pl: str) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Add activity sources
-  FLO_SUM(RTP(R,V,P),COM,C,COM,S)$(RPC_PG(R,P,C)$RP_CGC(R,P,'{pgprim}',COM)) = FLO_EMIS(RTP,'{pgprim}',COM,S)/PRC_ACTFLO(RTP,C);
-  RP_CGC(R,P,'{pgprim}',C) = NO; PUTGRP=0;
-  LOOP(RP_CGC(R,P,CG,COM)$RPC_EMIS(R,P,COM),
-  {pp_qaput("PUTOUT", "PUTGRP", "01", "FLO_EMIS with no members of source group in process - ignored")}
-    PUT QLOG ' WARNING       -     R=',{rl},' P=',{pl},' CG=',CG.TL,' COM=',COM.TL;
-  );
-  FLO_SUM(RTP(R,V,P),COM,C,COM,ANNUAL)$RPC_PG(R,P,C) $= SUM(RP_CGC(R,P,CG,COM)$RPC_EMIS(R,P,COM),EPS);
-""",
+    def add_activity_src(self: PpPrelvVda, pgprim: str) -> None:
+        g = self.tc
+        r, v, p, c, cg, Com = g.r, g.v, g.p, g.c, g.cg, g.Com
+        Rtp, RpCgc, RpcEmis, flo_sum = g.Rtp, g.RpCgc, g.RpcEmis, g.flo_sum
+        # * Add activity sources
+        flo_sum[Rtp[r, v, p], Com, c, Com, g.s].where[
+            g.RpcPg[r, p, c].where[RpCgc[r, p, pgprim, Com]]
+        ] = g.flo_emis[Rtp, pgprim, Com, g.s] / g.prc_actflo[Rtp, c]
+        RpCgc[r, p, pgprim, c] = False
+        g.putgrp[...] = 0.0
+        violations = flo_emis_source_group_violations(g)
+        g.pp_qaput_logger.log_violations(
+            violations_df=violations.records,
+            err_level=1,
+            group_desc="FLO_EMIS with no members of source group in process - ignored",
+            message_template="WARNING       -     R={R} P={P} CG={CG} COM={COM}",
+        )
+        flo_sum[Rtp[r, v, p], Com, c, Com, g.Annual].where[g.RpcPg[r, p, c]] = sparse(
+            Sum(RpCgc[r, p, cg, Com].where[RpcEmis[r, p, Com]], SpecialValues.EPS)
         )
 
     def add_single_src_commodity(self: PpPrelvVda, pgprim: str) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Add single source commodities
-  OPTION CLEAR=RP_CGC, CLEAR=FSCK, CLEAR=RPC_EMIS, CG_GRP < RPCC_FFUNC;
-  FLO_SUM(RTP(R,V,P),C,COM,C,S)$CG_GRP(R,P,C,COM) = FLO_EMIS(RTP,COM,C,S);
-  FLO_EFF(RTP(R,V,P),C,COM,S)$((NOT CG_GRP(R,P,C,COM))$RPC_PG(R,P,COM)$CHP(R,P)) $= FLO_EMIS(RTP,'{pgprim}',C,S);
-  OPTION NE<IRE_BND,CLEAR=CG_GRP,CLEAR=RPCC_FFUNC,CLEAR=FLO_EMIS;
-""",
-        )
+        g = self.tc
+        r, v, p, c, s, Com = g.r, g.v, g.p, g.c, g.s, g.Com
+        CgGrp, Rtp, flo_emis = g.CgGrp, g.Rtp, g.flo_emis
+        # * Add single source commodities
+        g.RpCgc.setRecords(None)
+        g.Fsck.setRecords(None)
+        g.RpcEmis.setRecords(None)
+        project(source=g.RpccFfunc, target=CgGrp)
+        g.flo_sum[Rtp[r, v, p], c, Com, c, s].where[CgGrp[r, p, c, Com]] = flo_emis[
+            Rtp, Com, c, s
+        ]
+        g.flo_eff[Rtp[r, v, p], c, Com, s].where[
+            (~CgGrp[r, p, c, Com]).where[g.RpcPg[r, p, Com].where[g.Chp[r, p]]]
+        ] = sparse(flo_emis[Rtp, pgprim, c, s])
+        project(source=g.ire_bnd, target=g.Ne)
+        CgGrp.setRecords(None)
+        g.RpccFfunc.setRecords(None)
+        flo_emis.setRecords(None)
 
     def preprocessing_for_veda_interface_before_include(self: PpPrelvVda) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Remove non-standard shares from FLO_SHAR
-  FLO_ASHAR(R,DM_YEAR,P,C,CG,S,BD) $= FLO_SHAR(R,DM_YEAR,P,C,CG,S,BD)$(NOT RP_STD(R,P));
-  FLO_SHAR(R,LL,P,C,CG,S,BD)$FLO_ASHAR(R,LL,P,C,CG,S,BD) = 0;
-  NCAP_CHPR(RTP(R,V,P),'N') $= NCAP_CHPR(R,'0',P,'N');
-* Support for levelised FLO_FR
-  RPC_CONLY(RTP,C) $=SUM(L$FLO_FR(RTP,C,'ANNUAL',L),1);
-""",
+        g = self.tc
+        r, p, c, cg, s, bd = g.r, g.p, g.c, g.cg, g.s, g.bd
+        flo_shar, flo_ashar = g.flo_shar, g.flo_ashar
+        # *-----------------------------------------------------------------------------
+        # * Remove non-standard shares from FLO_SHAR
+        flo_ashar[r, g.DmYear, p, c, cg, s, bd] = sparse(
+            flo_shar[r, g.DmYear, p, c, cg, s, bd].where[~g.RpStd[r, p]]
+        )
+        flo_shar[r, g.ll, p, c, cg, s, bd].where[
+            flo_ashar[r, g.ll, p, c, cg, s, bd]
+        ] = 0.0
+        g.ncap_chpr[g.Rtp[r, g.v, p], "N"] = sparse(g.ncap_chpr[r, "0", p, "N"])
+        # * Support for levelised FLO_FR
+        g.RpcConly[g.Rtp, c] = sparse(
+            Sum(g.lA.where[g.flo_fr[g.Rtp, c, "ANNUAL", g.lA]], 1.0)
         )
 
     def preprocessing_for_veda_interface_after_include(self: PpPrelvVda) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-  FLO_FR(RPC_CONLY(R,T,P,C),S,'N')=MIN(1,SUM(RS_BELOW1(R,S,TS)$RPCS_VAR(R,P,C,TS),G_YRFR(R,TS)))$TS_CYCLE(R,S);
-  FLO_FR(RPC_CONLY(R,T,P,C),S,BD)$FLO_FR(R,T,P,C,S,BD)=FLO_FR(R,T,P,C,S,BD)*G_YRFR(R,S)$RPCS_VAR(R,P,C,S);
-* Support using aggregated ANNUAL variable for FLO_FR fractions
-  IF(CARD(FLO_FR),
-    RVPCSL(RTPC(R,T,P,C),TS(S+STOA(S)),BD)$(FLO_FR(R,'0',P,C,TS,BD)$FLO_FR(RTPC,S,BD)) = YES;
-    RVPCSL(RTPC(R,T,P,C),S+STOA(S),BD)$FLO_FR(RTPC,S,'N') = NO;
-    RVPCSL(RTPC(R,T,P,C),S,'N')$TS_CYCLE(R,S) $= SUM(RVPCSL(RTPC,TS,BD),1));
-  FLO_FR(RVPCSL(R,T,P,C,S,'N'))$(NOT RPCS_VAR(R,P,C,S)) = EPS+1$ANNUAL(S);
-* Cleanup some dummies
-  TOP_IRE('IMPEXP',C,R,C,P(DUMIMP))$(NOT NE(R,C)) = NO;
-  OPTION CLEAR=NE,CLEAR=RVPCSL,CLEAR=RPC_CONLY;
-""",
+        g = self.tc
+        r, t, p, c, s, ts, bd = g.r, g.t, g.p, g.c, g.s, g.ts, g.bd
+        RpcConly, RpcsVar, Rtpc, Rvpcsl, flo_fr = (
+            g.RpcConly,
+            g.RpcsVar,
+            g.Rtpc,
+            g.Rvpcsl,
+            g.flo_fr,
         )
+        flo_fr[RpcConly[r, t, p, c], s, "N"] = Min(
+            1.0,
+            Sum(g.RsBelow1[r, s, ts].where[RpcsVar[r, p, c, ts]], g.g_yrfr[r, ts]),
+        ).where[g.ts_cycle[r, s]]
+        flo_fr[RpcConly[r, t, p, c], s, bd].where[flo_fr[r, t, p, c, s, bd]] = (
+            flo_fr[r, t, p, c, s, bd] * g.g_yrfr[r, s].where[RpcsVar[r, p, c, s]]
+        )
+        # * Support using aggregated ANNUAL variable for FLO_FR fractions
+        if flo_fr.number_records:
+            Rvpcsl[Rtpc[r, t, p, c], ts[s + g.stoa[s]], bd].where[
+                flo_fr[r, "0", p, c, ts, bd].where[flo_fr[Rtpc, s, bd]]
+            ] = True
+            Rvpcsl[Rtpc[r, t, p, c], s + g.stoa[s], bd].where[flo_fr[Rtpc, s, "N"]] = (
+                False
+            )
+            Rvpcsl[Rtpc[r, t, p, c], s, "N"].where[g.ts_cycle[r, s]] = sparse(
+                Sum(Rvpcsl[Rtpc, ts, bd], 1.0)
+            )
+        flo_fr[Rvpcsl[r, t, p, c, s, "N"]].where[~RpcsVar[r, p, c, s]] = (
+            SpecialValues.EPS + Number(1.0).where[g.Annual[s]]
+        )
+        # * Cleanup some dummies
+        g.TopIre["IMPEXP", c, r, c, p[g.dumimp]].where[~g.Ne[r, c]] = False
+        g.Ne.setRecords(None)
+        Rvpcsl.setRecords(None)
+        RpcConly.setRecords(None)
 
     def set_com_var_def_bounds(self: PpPrelvVda) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Set COM_VAR default bounds
-  COM_BNDNET(R,T,C,ANNUAL(S),'N')$(NOT COM_BNDNET(R,T,C,S,'N')) $=COM_BNDNET(R,'0',C,S,'N');
-  COM_BNDNET(RTCS_VARC(RTC,S),BDLOX(BD))$((NOT COM_BNDNET(RTC,S,BD))$COM_BNDNET(RTC,'ANNUAL','N')) =
-    (EPS-INF$BDNEQ(BD))$(-SIGN(COM_BNDNET(RTC,'ANNUAL','N'))=1$BDNEQ(BD));
-  COM_BNDPRD(R,T,C,ANNUAL(S),'N')$(NOT COM_BNDPRD(R,T,C,S,'N')) $=COM_BNDPRD(R,'0',C,S,'N');
-  COM_BNDPRD(RTCS_VARC(RTC,S),BDLOX(BD))$((NOT COM_BNDPRD(RTC,S,BD))$COM_BNDPRD(RTC,'ANNUAL','N')) =
-    (EPS-INF$BDNEQ(BD))$(-SIGN(COM_BNDPRD(RTC,'ANNUAL','N'))=1$BDNEQ(BD));
-""",
-        )
+        g = self.tc
+        r, t, c, s, bd = g.r, g.t, g.c, g.s, g.bd
+        Rtc, RtcsVarc, Bdlox, Bdneq = g.Rtc, g.RtcsVarc, g.Bdlox, g.Bdneq
+        # * Set COM_VAR default bounds
+        for com_bnd in (g.com_bndnet, g.com_bndprd):
+            com_bnd[r, t, c, g.Annual[s], "N"].where[~com_bnd[r, t, c, s, "N"]] = (
+                sparse(com_bnd[r, "0", c, s, "N"])
+            )
+            com_bnd[RtcsVarc[Rtc, s], Bdlox[bd]].where[
+                (~com_bnd[Rtc, s, bd]).where[com_bnd[Rtc, "ANNUAL", "N"]]
+            ] = (
+                SpecialValues.EPS - Number(SpecialValues.POSINF).where[Bdneq[bd]]
+            ).where[-sign(com_bnd[Rtc, "ANNUAL", "N"]) == Number(1.0).where[Bdneq[bd]]]
