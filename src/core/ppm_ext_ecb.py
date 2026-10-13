@@ -12,7 +12,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from gamspy import Number, Parameter, Set
+from gamspy import If, Loop, Number, Ord, Parameter, Set, Smax, Sum, sparse
+from gamspy.math import Max, Round, project
 
 from core.base_class import GamsClass
 from core.fillparm_gms import FillparmGms, FillparmGmsConfig
@@ -71,15 +72,9 @@ class PpmExtEcb(GamsClass):
         self.tc.enqueue(self.init_probing_shares)
 
     def comp1(self: PpmExtEcb) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=r"""
-$onMulti
-  SET COM_GRP  / '_MSVIOL_' /;
-  SET COM      / '_MSVIOL_' /;
-  """,
-        )
+        g = self.tc
+        expand_set(g.comgrp, ["_MSVIOL_"])
+        expand_set(g.Com, ["_MSVIOL_"])
 
     def comp2(self: PpmExtEcb) -> None:
         g = self.tc
@@ -111,32 +106,62 @@ $onMulti
         )
 
     def init_probing_shares(self: PpmExtEcb) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Initialize probing shares
-  RTC_MS(RTC(R,T,C))$(SUM(TOP(RPC_PG(R,P,C),'OUT')$(NOT RTP_OFF(R,T,P)),ORD(T)>1)$COM_MSHGV(R,T,C)) = YES;
-  LOOP(RTC_MS(R,T,C), OPTION CLEAR=PRC_YMAX;
-    PRC_YMAX(RP_FLO(PRC_CAP(R,P)))$TOP(R,P,C,'OUT') = RPC_PG(R,P,C)$(NOT RTP_OFF(R,T,P));
-    Z=SUM(P$PRC_YMAX(R,P),1); IF(Z, COEF_LMS(R,T,C,P)$PRC_YMAX(R,P) = -0.05 / Z));
-
-* Complete flow controls for dummy
-  OPTION TRACKPC < COEF_LMS, RVP < COEF_LMS, TRACKP < TRACKPC;
-  TOP(TRACKP(R,P),'_MSVIOL_','IN') = YES;
-  RPC_NOFLO(TRACKP,'_MSVIOL_') = YES;
-  RPCS_VAR(TRACKP(R,P),'_MSVIOL_',ANNUAL) = YES;
-  RTPCS_VARF(RTP_VARA(R,T,P),'_MSVIOL_',ANNUAL) = YES;
-  IF(RPT_OPT('NCAP','1')<>1, RPT_OPT('NCAP','101')=ROUND(RPT_OPT('NCAP','1')); RPT_OPT('NCAP','1')=1);
-
-* Default values
-  NCAP_MSPRF(R,T,C,P,L('N'))$((NOT NCAP_MSPRF(R,T,C,P,L))$COEF_LMS(R,T,C,P)) = 1;
-  NCAP_MSPRF(R,T,C(ACTCG),P,L('UP'))$((NOT NCAP_MSPRF(R,T,C,P,L))$RVP(R,T,P)) = MAX(0,SMAX(TRACKPC(R,P,COM),NCAP_MSPRF(R,T,COM,P,L)));
-  NCAP_MSPRF(R,T,C(ACTCG),P,L('UP'))$((NOT NCAP_MSPRF(R,T,C,P,L))$RVP(R,T,P)) = 2;
-
-* Initialize ceiling costs
-  FLO_COST(R,DATAYEAR,P,C('_MSVIOL_'),ANNUAL,CUR)$TRACKP(R,P) $= NCAP_COST(R,DATAYEAR,P,CUR);
-  FLO_DELIV(R,DATAYEAR,P,C('_MSVIOL_'),ANNUAL,CUR)$TRACKP(R,P) $= NCAP_FOM(R,DATAYEAR,P,CUR);
-  OPTION CLEAR=TRACKP,CLEAR=TRACKPC,CLEAR=PRC_YMAX,CLEAR=RVP;
-""",
+        g = self.tc
+        # * Initialize probing shares
+        g.RtcMs[g.Rtc[g.r, g.t, g.c]].where[
+            (
+                Sum(
+                    g.Top[g.RpcPg[g.r, g.p, g.c], "OUT"].where[
+                        (~(g.RtpOff[g.r, g.t, g.p]))
+                    ],
+                    Ord(g.t) > 1.0,
+                ).where[g.com_mshgv[g.r, g.t, g.c]]
+            )
+        ] = True
+        with Loop(g.RtcMs[g.r, g.t, g.c]):
+            g.prc_ymax.setRecords(None)
+            g.prc_ymax[g.RpFlo[g.PrcCap[g.r, g.p]]].where[
+                g.Top[g.r, g.p, g.c, "OUT"]
+            ] = g.RpcPg[g.r, g.p, g.c].where[(~(g.RtpOff[g.r, g.t, g.p]))]
+            g.z[...] = Sum(g.p.where[g.prc_ymax[g.r, g.p]], 1.0)
+            with If(g.z):
+                g.coef_lms[g.r, g.t, g.c, g.p].where[g.prc_ymax[g.r, g.p]] = -0.05 / g.z
+        # * Complete flow controls for dummy
+        project(source=g.coef_lms, target=g.Trackpc)
+        project(source=g.coef_lms, target=g.Rvp)
+        project(source=g.Trackpc, target=g.Trackp)
+        g.Top[g.Trackp[g.r, g.p], "_MSVIOL_", "IN"] = True
+        g.RpcNoflo[g.Trackp, "_MSVIOL_"] = True
+        g.RpcsVar[g.Trackp[g.r, g.p], "_MSVIOL_", g.Annual] = True
+        g.RtpcsVarf[g.RtpVara[g.r, g.t, g.p], "_MSVIOL_", g.Annual] = True
+        if ((g.rpt_opt["NCAP", "1"] != 1.0) * 1).toValue():
+            g.rpt_opt["NCAP", "101"] = Round(g.rpt_opt["NCAP", "1"])
+            g.rpt_opt["NCAP", "1"] = 1.0
+        # * Default values
+        g.ncap_msprf[g.r, g.t, g.c, g.p, g.lA["N"]].where[
+            (
+                (~(g.ncap_msprf[g.r, g.t, g.c, g.p, g.lA])).where[
+                    g.coef_lms[g.r, g.t, g.c, g.p]
+                ]
+            )
+        ] = 1.0
+        g.ncap_msprf[g.r, g.t, g.c[g.Actcg], g.p, g.lA["UP"]].where[
+            ((~(g.ncap_msprf[g.r, g.t, g.c, g.p, g.lA])).where[g.Rvp[g.r, g.t, g.p]])
+        ] = Max(
+            0.0,
+            Smax(g.Trackpc[g.r, g.p, g.Com], g.ncap_msprf[g.r, g.t, g.Com, g.p, g.lA]),
         )
+        g.ncap_msprf[g.r, g.t, g.c[g.Actcg], g.p, g.lA["UP"]].where[
+            ((~(g.ncap_msprf[g.r, g.t, g.c, g.p, g.lA])).where[g.Rvp[g.r, g.t, g.p]])
+        ] = 2.0
+        # * Initialize ceiling costs
+        g.flo_cost[g.r, g.Datayear, g.p, g.c["_MSVIOL_"], g.Annual, g.cur].where[
+            g.Trackp[g.r, g.p]
+        ] = sparse(g.ncap_cost[g.r, g.Datayear, g.p, g.cur])
+        g.flo_deliv[g.r, g.Datayear, g.p, g.c["_MSVIOL_"], g.Annual, g.cur].where[
+            g.Trackp[g.r, g.p]
+        ] = sparse(g.ncap_fom[g.r, g.Datayear, g.p, g.cur])
+        g.Trackp.setRecords(None)
+        g.Trackpc.setRecords(None)
+        g.prc_ymax.setRecords(None)
+        g.Rvp.setRecords(None)
