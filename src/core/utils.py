@@ -126,6 +126,59 @@ def add_records(symbol: Parameter, elements: pd.DataFrame) -> None:
     symbol.setRecords(merged_records)
 
 
+def records_frame(symbol: Set | Parameter, names: list[str]) -> pd.DataFrame:
+    """The records of symbol with the given column names and string labels."""
+    records = symbol.records
+    if records is None:
+        return pd.DataFrame(columns=names)
+    frame = records.iloc[:, : len(names)].set_axis(names, axis=1)
+    labels = [name for name in names if name != "value"]
+    frame[labels] = frame[labels].astype(str)
+    if "value" in names:
+        # EPS is stored as -0.0
+        frame["value"] = frame["value"] + 0.0
+    return frame
+
+
+def put_label(label: str) -> str:
+    # PUT writes a label (.TL) left-justified in the default label width .lw=12,
+    # cutting longer labels off; write a label with ":0" (no padding) as is
+    return f"{label:<12.12}"
+
+
+def put_number(value: float, *, nr: int, nw: int, nd: int, nz: float) -> str:
+    """Format a number as PUT does for the file attributes .nr/.nw/.nd/.nz.
+
+    nr=1 (the default) is fixed-point, nr=2 is E-format; values with
+    abs < nz print as zero without sign. A fixed-point value too wide for
+    nw (> 1e9 for the defaults) would make GAMS switch to E-format, which
+    is not replicated here.
+    """
+    if SpecialValues.isNA(value):
+        text = "NA"
+    elif SpecialValues.isUndef(value):
+        text = "UNDF"
+    elif SpecialValues.isPosInf(value):
+        text = "+INF"
+    elif SpecialValues.isNegInf(value):
+        text = "-INF"
+    else:
+        # EPS is a zero to PUT
+        if SpecialValues.isEps(value) or abs(value) < nz:
+            value = 0.0
+        text = f"{value:.{nd}E}" if nr == 2 else f"{value:.{nd}f}"
+    return f"{text:>{nw}}"
+
+
+def put_values(param: Parameter) -> dict[tuple[str, ...], float]:
+    """The values of param keyed by label tuple; a missing key is a zero."""
+    names = [f"d{i}" for i in range(param.dimension)]
+    frame = records_frame(param, [*names, "value"])
+    return {
+        tuple(row[:-1]): row[-1] for row in frame.itertuples(index=False, name=None)
+    }
+
+
 def resolve_ctst(exp: Any, val: Literal["", "**EPS", "**0", "1"]) -> Any:
     match val:
         case "":

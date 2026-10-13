@@ -114,6 +114,9 @@ class EnvironmentVariableSchema(BaseModel):
     macro: Literal["YES", "Yes", "MLF", "MSA", "CSA", "N", "%macro%"] = Field(
         description="Activates General Equilibrium mode. YES (Standard MACRO), MSA (Decomposition algorithm), MLF (Linearized formulation), or N (Disabled)."
     )
+    qsf: Literal["YES", "NO", "%qsf%"] = Field(
+        description="With MACRO=MSA/CSA, writes the MACRO data transfer attributes (milestones, demands, marginals, annual costs) to MSAQSF.DD after the final solve (solprep.msa OUT)."
+    )
 
     # Step-Wise Foresight Options
     timestep: int = Field(
@@ -767,6 +770,7 @@ class UserConfig(BaseModel):
     timesed: Literal["YES", "NO", "%timesed%"] = "%timesed%"
     anncost: Literal["LEV", "%anncost%"] = "%anncost%"
     macro: Literal["YES", "Yes", "MLF", "MSA", "CSA", "%macro%"] = "%macro%"
+    qsf: Literal["YES", "NO", "%qsf%"] = "%qsf%"
     cli: Literal["YES", "%cli%"] = "%cli%"
     etl: Literal["YES", "NO", "%etl%"] = "%etl%"
     waver: Literal["YES", "%waver%"] = "%waver%"

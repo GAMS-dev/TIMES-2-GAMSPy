@@ -3085,6 +3085,22 @@ REGISTRY.update(
         "demo12BaseMLF_csa": derive_from(
             "demo12BaseMLF", run_name="demo12BaseMLF_csa", macro="CSA"
         ),
+        # reaches: solve_msa.py exec3 (solve.msa's OBJANN==YES branch: TM_CAL=2,
+        # COEF_PVT update, TIMES re-solve, solprep.msa) and the OBJANN lines of
+        # solprep_msa.py (MACST('VAR')=NO, VAR_ANNCST('OBJVAR')). QSF=YES also
+        # reaches solprep_msa.py's OUT branch (_solprep_msa_out_GP, the MSAQSF.DD
+        # writer); it only writes a file, so it doesn't change any compared
+        # symbol -- tests/test_solprep_msa.py checks the file against GAMS.
+        # Its own data dir/zip (Demo12BaseMLF.zip + its .run): ensure_nextcloud_data
+        # skips the download into a dir that already has *.dd files from a
+        # sibling instance.
+        "demo12BaseMLF_csa_objann": derive_from(
+            "demo12BaseMLF",
+            run_name="demo12BaseMLF_csa_objann",
+            macro="CSA",
+            objann="YES",
+            qsf="YES",
+        ).model_copy(update={"data_dir": Path("src/data/Demo12BaseMLF_csa_objann")}),
         # reaches: powerflo_vda.py CSTBAL/OBJBAL/RPTB sections (coef_ext_vda.py,
         # equ_ext_vda.py, cost_ann_rpt.py)
         "PowFlow_cstbal": derive_from(

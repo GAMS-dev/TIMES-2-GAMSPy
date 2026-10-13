@@ -68,6 +68,7 @@ class PreppmMsa(GamsClass):
                 self._label_tonlp,
                 is_tm_catt_defined=self.tc.defined("TM_CATT"),
                 is_dam_cost_defined=self.tc.defined("DAM_COST"),
+                solveda=self.env.solveda,
             )
         elif self.arg1 == "TOLP":
             self.tc.enqueue(self._label_tolp)
@@ -213,11 +214,13 @@ class PreppmMsa(GamsClass):
         self: PreppmMsa,
         is_tm_catt_defined: bool,
         is_dam_cost_defined: bool,
+        solveda: str,
     ) -> None:
         preppm_msa_label_tonlp_GP(
             self,
             is_tm_catt_defined=is_tm_catt_defined,
             is_dam_cost_defined=is_dam_cost_defined,
+            solveda=solveda,
         )
 
     def _label_tolp(self) -> None:
@@ -229,8 +232,13 @@ def preppm_msa_label_tonlp_GP(
     *,
     is_tm_catt_defined: bool,
     is_dam_cost_defined: bool,
+    solveda: str,
 ) -> None:
-    """GAMSPy twin of :func:`preppm_msa_label_tonlp`."""
+    """GAMSPy twin of :func:`preppm_msa_label_tonlp`.
+
+    ``solveda`` is passed explicitly, captured at enqueue time, since callers
+    may change their env's SOLVEDA after enqueuing (solve.msa:167).
+    """
     g, env = module.tc, module.env
     r, c, cur = g.r, g.c, g.cur
     # Update forcing functions, reset damage and climate module
@@ -239,7 +247,7 @@ def preppm_msa_label_tonlp_GP(
             g.dam_cost[r, g.Pp, c[g.cg[g.CmEmis]], cur] = SpecialValues.EPS
 
     if is_dam_cost_defined:
-        rpt_dam_mod_GP(g, env, solveda=env.solveda)
+        rpt_dam_mod_GP(g, env, solveda=solveda)
 
     if env.cli.upper() != "YES":
         return

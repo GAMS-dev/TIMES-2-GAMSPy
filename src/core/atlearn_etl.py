@@ -48,7 +48,7 @@ from gamspy.math import log, rpower
 
 from core.base_class import GamsClass
 from core.mod_vars_etl import ModVarsEtl
-from core.utils import apply_sw_notags, apply_sw_tags
+from core.utils import apply_sw_notags, apply_sw_tags, records_frame
 from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
@@ -410,20 +410,20 @@ def write_etl_report(g: TimesModelClass, path: Path) -> None:
     names = ["REG", "TEG", "PRC"]
     values = pd.concat(
         [
-            _frame(g.etl_report_by_period, ["table", *names, "column", "value"]),
-            _frame(g.etl_report_by_column, ["table", *names, "column", "value"]),
+            records_frame(g.etl_report_by_period, ["table", *names, "column", "value"]),
+            records_frame(g.etl_report_by_column, ["table", *names, "column", "value"]),
         ]
     )
     # each key TEG followed by the PRCs in its cluster, as in the GAMS report
     report_rows = sorted(
-        _frame(g.EtlReportRows, names).itertuples(index=False, name=None),
+        records_frame(g.EtlReportRows, names).itertuples(index=False, name=None),
         key=lambda row: (row[0], row[1], row[2] != row[1], row[2]),
     )
     all_rows = pd.MultiIndex.from_tuples(report_rows, names=names)
     key_rows = all_rows[[teg == prc for _, teg, prc in report_rows]]
     clusters = values[values.table == "CLUSTER_PRCS"]
     cluster_rows = pd.MultiIndex.from_frame(clusters[names].drop_duplicates())
-    prc = _frame(g.prc, ["PRC", "text"])
+    prc = records_frame(g.prc, ["PRC", "text"])
     texts = dict(zip(prc.PRC, prc.text, strict=True))
 
     model = getattr(g, "model_GP", None)
@@ -477,17 +477,3 @@ def write_etl_report(g: TimesModelClass, path: Path) -> None:
                 )
             )
             etl.write(f"\n{table.title}\n{body}\n")
-
-
-def _frame(symbol: Set | Parameter, names: list[str]) -> pd.DataFrame:
-    """The records of symbol with the given column names and string labels."""
-    records = symbol.records
-    if records is None:
-        return pd.DataFrame(columns=names)
-    frame = records.iloc[:, : len(names)].set_axis(names, axis=1)
-    labels = [name for name in names if name != "value"]
-    frame[labels] = frame[labels].astype(str)
-    if "value" in names:
-        # EPS is stored as -0.0
-        frame["value"] = frame["value"] + 0.0
-    return frame

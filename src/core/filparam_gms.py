@@ -47,9 +47,9 @@ logger = logging.getLogger(__name__)
 
 
 class FilparamGmsConfig(NamedTuple):
-    src: Parameter
+    src: Parameter  # arg1
     arg2: tuple[Set | Alias, ...] | tuple[()]
-    tail1: tuple[Set | Alias, ...] | tuple[()]
+    tail1: tuple[Set | Alias, ...] | tuple[()]  # arg3
     arg4: tuple[str, ...]
     arg5: Set | Alias
     arg6: Set | Alias
