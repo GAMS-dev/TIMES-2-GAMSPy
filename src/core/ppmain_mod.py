@@ -537,6 +537,17 @@ class PpmainMod(GamsClass):
                 arg11="N",
             ),
             PpLvlfcModConfig(
+                arg1=g.flo_deliv,
+                arg2=(g.p, g.c),
+                arg3=g.RpcsVar,
+                arg4=(g.cur,),
+                arg5=("0",) * 2,
+                arg6=g.allts,
+                arg7=(g.Datayear,),
+                arg8=g.Rpc[g.r, g.p, g.c],
+                arg11="N",
+            ),
+            PpLvlfcModConfig(
                 arg1=g.flo_sub,
                 arg2=(g.p, g.c),
                 arg3=g.RpcsVar,
@@ -973,11 +984,9 @@ class PpmainMod(GamsClass):
         g.PrcAct[g.Rp].where[~(Sum(g.RpPg[g.Rp, g.cg], 1.0))] = True
         if g.PrcAct.number_records:
             g.Trackpc[g.PrcAct[g.r, g.p], g.c].where[
-                (
-                    ~(g.ComTmap[g.r, "ENV", g.c] + g.ComTmap[g.r, "FIN", g.c]).where[
-                        g.Top[g.r, g.p, g.c, "OUT"]
-                    ]
-                )
+                (~(g.ComTmap[g.r, "ENV", g.c] + g.ComTmap[g.r, "FIN", g.c])).where[
+                    g.Top[g.r, g.p, g.c, "OUT"]
+                ]
             ] = True
             g.PrcAct[g.Rp].where[(Sum(g.Trackpc[g.Rp, g.c], 1.0) != 1.0)] = False
             g.RpPg[g.Trackpc[g.PrcAct, g.c]] = True

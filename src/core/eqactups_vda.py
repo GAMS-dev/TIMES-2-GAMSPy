@@ -195,7 +195,7 @@ class EqactupsVda(GamsClass):
 
     def set_indicators(self: EqactupsVda, pgprim: str) -> None:
         g = self.tc
-        RpUpl, RpPl, act_cstrmp = g.RpUpl, g.RpUpl, g.act_cstrmp
+        RpUpl, RpPl, act_cstrmp = g.RpUpl, g.RpPl, g.act_cstrmp
 
         # Set indicators
         # IF(CARD(RP_UPL)+CARD(RP_PL)+CARD(ACT_CSTRMP),
