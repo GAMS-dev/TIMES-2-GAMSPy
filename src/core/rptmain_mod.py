@@ -144,11 +144,18 @@ class RptmainMod(GamsClass):
 
         # LABEL FINISH
         if self.env.extend != "":
+            # Order matches the canonical %EXTEND% assembly in initmty.mod;
+            # ECB/MSA/MLF re-solve, so CLI/IER must come after them.
             rpt_extensions = {
-                "CLI": RptExtCli,
                 "ECB": RptExtEcb,
-                "IER": RptExtIer,
+                "MSA": RptExtMsa,
                 "MLF": RptExtMlf,
+                "CLI": RptExtCli,
+                "IER": RptExtIer,
+            }
+            solve_kwargs = {
+                "model_name": self.model_name,
+                "equations": self.equations,
             }
             requested_exts = set(self.env.extend.split())
             include_extension(
@@ -156,21 +163,8 @@ class RptmainMod(GamsClass):
                 extensions=rpt_extensions,
                 requested_exts=requested_exts,
                 source="rptmain",
+                ext_kwargs={"ECB": solve_kwargs, "MSA": solve_kwargs},
             )
-            # RptExtMsa (unlike its siblings) needs the model's equation list
-            # to re-solve via SolveStp under FIXBOH, so it can't go through
-            # include_extension's generic (tc, env, arg1, arg2) call shape.
-            if "MSA" in requested_exts:
-                self.include(
-                    RptExtMsa(
-                        tc=self.tc,
-                        env=self.env,
-                        model_name=self.model_name,
-                        equations=self.equations,
-                        arg1="MSA",
-                        arg2="rptmain",
-                    )
-                )
 
         if self.env.solans.upper() == "YES":
             self.include(

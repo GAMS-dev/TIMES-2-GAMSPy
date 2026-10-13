@@ -58,6 +58,7 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # abs        = "YES"       # ancillary balancing services   [YES, NO]   default: NO
 # ier        = "YES"       # IER extension (initmty.mod IER)   [YES, NO]   default: NO
 # chp_mode   = "YES"       # extraction-condensing CHP (IER)   [YES, NO]   default: NO
+# ecb        = "YES"       # ECB logit market-sharing extension   [YES]   default: off
 
 # --- Equilibrium ------------------------------------------------------------
 # timesed    = "YES"       # elastic demands, reads com_bprice.gdx   [YES, NO]

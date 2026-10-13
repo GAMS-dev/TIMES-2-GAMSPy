@@ -32,14 +32,20 @@ class EquExtEcb(GamsClass):
     module_name: str = "equ_ext_ecb"
     gams_source: str = "equ_ext.ecb"
 
-    def __init__(self, tc: TimesModelClass, env: CompileEnvironment):
+    def __init__(
+        self,
+        tc: TimesModelClass,
+        env: CompileEnvironment,
+        arg1: str = "",
+        arg2: str = "",
+    ):
         self.env = env.fork()
         self._sub_modules = {}
         self.tc = tc
         self.compile()
 
     def compile(self) -> None:
-        if not self.tc.defined("RTC_MS"):
+        if not self.tc.defined(self.tc.RtcMs):
             return
 
         self.tc.enqueue(self.exec1, self.env.pgprim, self.env.capjd, self.env.capwd)
@@ -74,7 +80,7 @@ class EquExtEcb(GamsClass):
             module=self,
             phase="init",
             code=rf"""
-        * Aggregate new capacity market by period
+* Aggregate new capacity market by period
   {self.env.eq}_MSNCAP(RTC_MS({self.env.r_t},C) {self.env.swt})..
 * Calculate size of market for new capacity
    SUM(TOP(PRC_CAP(R,P),C,'OUT')$(COEF_LMS(R,T,C,P)$RTP_VARA(R,T,P)),

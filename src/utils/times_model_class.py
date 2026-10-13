@@ -632,6 +632,9 @@ class TimesModelClass:
     RpsS2: Set = None  # type: ignore[assignment] # [r,p,allts] RPS_S2: All timeslices at/above PRC_TSL/COM_TSLspg
     RpsPrcts: Set = None  # type: ignore[assignment] # [r,p,allts] RPS_PRCTS: All timeslices at/above the PRC_TSL
     Rtc: Set = None  # type: ignore[assignment] # [r,allyear,c] RTC: Commodity/time
+    RtcMs: Set = None  # type: ignore[assignment] # [r,year,c] RTC_MS: Commodities with market sharing
+    coef_lms: Parameter = None  # type: ignore[assignment] # [r,allyear,c,p] COEF_LMS: Logit Market Share coefficients
+    ecb_ncapr: Parameter = None  # type: ignore[assignment] # [r,allyear,p] ECB_NCAPR: First pass LEC results
     RtcShed: Set = None  # type: ignore[assignment] # [r,year,c,bd,j] RTC_SHED: Elastic shape indexes
     RtcsVarc: Set = None  # type: ignore[assignment] # [r,allyear,c,allts] RTCS_VARC: The VAR_COMNET/PRDs control set
     Rtp: Set = None  # type: ignore[assignment] # [r,allyear,p] RTP: Process/time

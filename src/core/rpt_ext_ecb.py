@@ -40,6 +40,7 @@ class RptExtEcb(GamsClass):
         arg1: str,
         model_name: str,
         equations: list[Equation],
+        arg2: str = "",
     ):
         self.env = env.fork()
         self._sub_modules = {}
@@ -151,6 +152,10 @@ class RptExtEcb(GamsClass):
         )
 
     def exec_set_solveopt_merge(self: RptExtEcb) -> None:
+        # The OPTION statement cannot reach a GAMSPy solve (see solve_stp.py's
+        # BRATIO/SOLVEOPT note), so pin it on the shared Options as well:
+        # rows the re-solve no longer generates keep their first-pass values.
+        self.tc.solve_options.merge_strategy = "merge"
         self.tc.add_gams_code(
             module=self,
             phase="run",

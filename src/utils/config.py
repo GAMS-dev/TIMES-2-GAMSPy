@@ -27,6 +27,9 @@ class EnvironmentVariableSchema(BaseModel):
     abs: Literal["YES", "NO"] = Field(
         description="Option to use the Ancillary Balancing Services extension."
     )
+    ecb: Literal["YES", "%ecb%"] = Field(
+        description="Activates the ECB (Economic Choice Behaviour) logit market-sharing extension."
+    )
     ier: Literal["YES", "NO"] = Field(
         description="Activates the IER (Institute for the Rational Use of Energy) CHP/market-share extension. Unlike most extensions, TIMES has no %IER%==YES switch for it -- it is passed positionally as `IER` to initmty.mod's BATINCLUDE."
     )
@@ -739,6 +742,7 @@ class UserConfig(BaseModel):
     ier: Literal["YES", "NO"] = "NO"
     chp_mode: Literal["YES", "NO"] = "NO"
     abs: Literal["YES", "NO"] = "NO"
+    ecb: Literal["YES", "%ecb%"] = "%ecb%"
     err_abort: Literal["YES", "NO"] = "YES"
     gams_cgi: Literal["NO", "WWW"] = "NO"
     solve_now: Literal["YES", "NO"] = "YES"
