@@ -3075,6 +3075,20 @@ REGISTRY.update(
         "demos_003_waver": derive_from(
             "demos_003", run_name="demos_003_waver", waver="YES"
         ),
+        # reaches: ppm_ext_ecb.py, equ_ext_ecb.py and rpt_ext_ecb.py -- the ECB
+        # (Economic Choice Behaviour) extension, incl. rpt_ext.ecb's logit
+        # market-share update and re-solve through solve.mod. demos_003_ecb.dd
+        # sets COM_MSHGV for ELC so the new ELC plants share the market.
+        "demos_003_ecb": derive_from(
+            "demos_003", run_name="demos_003_ecb", ecb="YES"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_003"].data_modules,
+                    Path("demos_003_ecb.dd"),
+                ]
+            }
+        ),
         # reaches: coef_alt.lin / eqobj.mod with OBJ=ALT on an OBLONG=YES
         # dataset (the demos_012e objective variants miss these branches).
         "demos_003_objalt": derive_from(

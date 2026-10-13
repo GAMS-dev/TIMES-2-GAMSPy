@@ -12,10 +12,11 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from gamspy import Number
+from gamspy import Number, Parameter, Set
 
 from core.base_class import GamsClass
 from core.fillparm_gms import FillparmGms, FillparmGmsConfig
+from core.utils import expand_set
 
 if TYPE_CHECKING:
     from utils.compile_environment import CompileEnvironment
@@ -35,6 +36,8 @@ class PpmExtEcb(GamsClass):
         self,
         tc: TimesModelClass,
         env: CompileEnvironment,
+        arg1: str = "",
+        arg2: str = "",
     ):
         self.env = env.fork()
         self._sub_modules = {}
@@ -59,7 +62,7 @@ class PpmExtEcb(GamsClass):
         # fmt: off
         batincludes: list[FillparmGmsConfig] = [
             FillparmGmsConfig(g.com_mshgv,  (g.r,), (g.c,),             ("",) * 5, g.t, g.Rtc[g.r, g.t, g.c], Number(0)),
-            FillparmGmsConfig(g.ncap_msprf, (g.r,), (g.c, g.p, g.lA),   ("",) * 3, g.t, g.Rtc[g.r, g.t, g.p], Number(0)),
+            FillparmGmsConfig(g.ncap_msprf, (g.r,), (g.c, g.p, g.lA),   ("",) * 3, g.t, g.Rtp[g.r, g.t, g.p], Number(0)),
         ]
         # fmt: on
         for config in batincludes:
@@ -72,22 +75,39 @@ class PpmExtEcb(GamsClass):
             module=self,
             phase="init",
             code=r"""
+$onMulti
   SET COM_GRP  / '_MSVIOL_' /;
   SET COM      / '_MSVIOL_' /;
   """,
         )
 
     def comp2(self: PpmExtEcb) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=r"""
-  SET COM_TMAP / (SET.REG).FIN.'_MSVIOL_'/;
-  SET COM_LIM  / (SET.REG).'_MSVIOL_'.N  /;
-  SET RTC_MS(R,YEAR,C)              'Commodities with market sharing' // ;
-  PARAMETER COEF_LMS(R,ALLYEAR,C,P) 'Logit Market Share coefficients' // ;
-  PARAMETER ECB_NCAPR(R,ALLYEAR,P)  'First pass LEC results' //;
-  """,
+        g = self.tc
+        m = g.container
+        # (SET.REG) also copies each REG element's text
+        regs = g.Reg.toList(include_element_text=True)
+        expand_set(g.ComTmap, [(reg, "FIN", "_MSVIOL_", text) for reg, text in regs])
+        expand_set(g.ComLim, [(reg, "_MSVIOL_", "N", text) for reg, text in regs])
+        g.RtcMs = Set(
+            m,
+            name="RTC_MS",
+            domain=[g.r, g.year, g.c],
+            description="Commodities with market sharing",
+        )
+        # GAMS counts RTC_MS's empty '//' data statement as DEFINED, which
+        # equ_ext.ecb/rpt_ext.ecb/mod_ext.vda check with $IF DEFINED RTC_MS
+        g.register_assignment(g.RtcMs)
+        g.coef_lms = Parameter(
+            m,
+            name="COEF_LMS",
+            domain=[g.r, g.allyear, g.c, g.p],
+            description="Logit Market Share coefficients",
+        )
+        g.ecb_ncapr = Parameter(
+            m,
+            name="ECB_NCAPR",
+            domain=[g.r, g.allyear, g.p],
+            description="First pass LEC results",
         )
 
     def init_probing_shares(self: PpmExtEcb) -> None:

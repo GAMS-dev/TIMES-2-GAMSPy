@@ -1828,8 +1828,6 @@ class InitmtyMod(GamsClass):
                 # Add recognized extensions if defined
                 if self.env.ecb.upper() == "YES":
                     self.env.set_global("extend", f"{self.env.extend} ECB".strip())
-                    # There is no initmty.ecb
-                    raise KeyError("No module initmty ECB")
                 if self.env.macro.upper() in ["CSA", "MSA"]:
                     self.env.set_global("extend", f"{self.env.extend} MSA".strip())
                 elif self.env.macro.upper() == "MLF":
@@ -1871,6 +1869,7 @@ class InitmtyMod(GamsClass):
             collect_active_extensions()
 
             # $BATINCLUDE main_ext.mod initmty %EXTEND%
+            # NOTE since initmtc.ecb is not part of the repository it is omitted here
             extensions = {
                 "ABS": InitmtyAbs,
                 "CLI": InitmtyCli,

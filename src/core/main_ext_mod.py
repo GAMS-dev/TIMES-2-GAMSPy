@@ -25,8 +25,14 @@ logger = logging.getLogger(__name__)
 
 
 def include_extension(
-    module: GamsClass, extensions: dict[str, Any], requested_exts: set[str], source: str
+    module: GamsClass,
+    extensions: dict[str, Any],
+    requested_exts: set[str],
+    source: str,
+    ext_kwargs: dict[str, dict[str, Any]] | None = None,
 ) -> None:
+    # ext_kwargs: extra constructor arguments per extension, e.g. model_name
+    ext_kwargs = ext_kwargs or {}
     for ext_name, ext_class in extensions.items():
         if ext_name in requested_exts:
             module.include(
@@ -35,5 +41,6 @@ def include_extension(
                     env=module.env,
                     arg1=ext_name,
                     arg2=source,
+                    **ext_kwargs.get(ext_name, {}),
                 )
             )
