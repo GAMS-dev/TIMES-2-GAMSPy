@@ -22,7 +22,7 @@ from gamspy.math import diag, power, project
 
 from core.base_class import GamsClass
 from core.cal_caps_mod import CalCapsModConfig, cal_caps_mod, cal_caps_mod_GP
-from core.utils import wrap_in_sum
+from core.utils import gams_display, wrap_in_sum
 from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
@@ -820,8 +820,7 @@ def eqobjvar_rpt_legacy_GP(
         g.Rdcur[g.r, g.cur],
         Sum(g.obv, g.sum_obj["OBJVAR", g.obv] * g.VAR_OBJ.l[g.r, g.obv, g.cur]),
     )
-    print(g.obj_c.records)
-    print(g.obj_d.records)
+    gams_display(g, g.obj_c, g.obj_d)
 
 
 def eqobjvar_rpt_legacy(

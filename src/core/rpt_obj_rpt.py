@@ -22,7 +22,7 @@ from gamspy.math import Max, Min, Round, abs, aggregate, power, project
 from core.base_class import GamsClass
 from core.eqobjvar_rpt import EqobjvarRptConfig, eqobjvar_rpt, eqobjvar_rpt_GP
 from core.rpt_objc_rpt import RptObjcRptConfig, rpt_objc_rpt, rpt_objc_rpt_GP
-from core.utils import gams_if, set_tpulse, set_tpulse_GP
+from core.utils import gams_display, gams_if, set_tpulse, set_tpulse_GP
 from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
@@ -415,8 +415,7 @@ def rpt_obj_rpt_GP(
     )
     # $IF NOT %1==S DISPLAY OBJVAL_1,OBJVAL_2;
     if cc.arg1 != "S":
-        print(g.objval_1.records)
-        print(g.objval_2.records)
+        gams_display(g, g.objval_1, g.objval_2)
 
     with gams_if(g, g.my_f):
         g.Sysinv[f"{cc.arg4}INV+"] = True
@@ -541,8 +540,7 @@ def rpt_obj_rpt_GP(
     )
     # $IF NOT %1==S DISPLAY OBJVAL_1,OBJVAL_2;
     if cc.arg1 != "S":
-        print(g.objval_1.records)
-        print(g.objval_2.records)
+        gams_display(g, g.objval_1, g.objval_2)
 
     with gams_if(g, g.my_f > 0):
         project(source=g.rtp_npv, target=g.Trackp)
