@@ -322,7 +322,8 @@ def model_status_symbol(model: Model) -> Parameter:
     ``SOLVE %MODEL_NAME% ...`` emitted via add_gams_code() leaves it stale.
     Any such raw solve must be followed by
     ``{tc.model_status_GP.name} = %MODEL_NAME%.MODELSTAT;`` in the same raw
-    block (see rpt_ext_mlf.py's Negishi loop).
+    block. A native re-solve of the same Model (e.g. rpt_ext_mlf.py's Negishi
+    loop on tc.model_GP) keeps it current on its own.
     """
     attr_symbols = dict(zip(MODEL_ATTRIBUTE_MAP, model._attr_symbol_names, strict=True))
     return Parameter(model.container, name=attr_symbols["modelStat"])
@@ -391,6 +392,22 @@ def gams_if(tc: TimesModelClass, condition: ConditionType) -> Generator[None]:
     else:
         with For(once_counter(tc), 1, 1), If(condition):
             yield
+
+
+def gams_display(tc: TimesModelClass, *symbols: Parameter) -> None:
+    """Translate a GAMS ``DISPLAY``.
+
+    Prints each symbol's records at top level. A *_GP function may also be
+    called from within a GAMS loop (e.g. rpt_obj.rpt inside the Negishi loop),
+    where reading records is not allowed and a per-iteration display has no
+    GAMSPy equivalent, so it is skipped there.
+
+    Stopgap: relies on GAMSPy internals (``Container._in_loop``), like gams_if.
+    """
+    if tc.container._in_loop:
+        return
+    for symbol in symbols:
+        print(symbol.records)
 
 
 def extract_var_domain(var: str | tuple[str, Any]) -> tuple[str, ImplicitSet | None]:
