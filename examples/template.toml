@@ -63,6 +63,7 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # --- Equilibrium ------------------------------------------------------------
 # timesed    = "YES"       # elastic demands, reads com_bprice.gdx   [YES, NO]
 # macro      = "YES"       # TIMES-MACRO   [YES, MLF = linearized, MSA/CSA = decomposed]
+# qsf        = "YES"       # MSA/CSA: write MACRO transfer data to MSAQSF.DD   [YES, NO]
 
 # --- Stochastics and sensitivity analysis -----------------------------------
 # stages     = "YES"       # multi-stage stochastic programming   [YES, NO]

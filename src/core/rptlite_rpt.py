@@ -14,7 +14,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from gamspy import If, Loop, Number, Parameter, Set, Sum, sparse
+from gamspy import Alias, If, Loop, Number, Parameter, Set, Sum, sparse
 from gamspy.math import project
 
 from core.base_class import GamsClass
@@ -44,7 +44,6 @@ from core.utils import (
 from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
-    from gamspy import Alias
     from gamspy._symbols.implicits import ImplicitParameter, ImplicitSet
 
     from utils.compile_environment import CompileEnvironment
@@ -161,8 +160,10 @@ class RptliteRpt(GamsClass):
             )
         )
 
-        # Moved up to rptmain_mod.py
-        # g.ww = Alias(m, name="WW", alias_with=g.allsow)
+        # ALIAS(ALLSOW,WW); rptmain_mod.py declares it earlier for its own
+        # RptliteRpt, but rptmain.mod can skip that include (e.g. DEFINED VAR_NTX)
+        if g.ww is None:
+            g.ww = Alias(m, name="WW", alias_with=g.allsow)
 
         if self.env.is_set("rpt_opt"):
             if g.rpt_opt is not None:
