@@ -281,7 +281,7 @@ def prepparm(
         if cc.arg10 != "+":
             arg1_param[*cc.arg2, "0", *cc.arg3].where[
                 (
-                    Max(0, arg1_param[*cc.arg2, "0", *cc.arg3]) - Max(cc.arg7, reset)
+                    Max(0, arg1_param[*cc.arg2, "0", *cc.arg3] - Max(cc.arg7, reset))
                 ).where[arg1_param[*cc.arg2, "0", *cc.arg3]]
             ] = reset
         if cc.arg9 is not None:
