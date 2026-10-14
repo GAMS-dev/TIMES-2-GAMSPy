@@ -2175,6 +2175,15 @@ class TimesModelClass:
     mi_ccons: Parameter = None  # type: ignore[assignment] # [r,t,c] MI_CCONS: constant of the demand function
     # endregion
 
+    # region VDA extension (resloadc.vda residual load curve)
+    rldc: Set = None  # type: ignore[assignment] # [*]
+    GrRldc: Set = None  # type: ignore[assignment] # [r, ll]
+    Rldbd: Set = None  # type: ignore[assignment] # [lim]
+    GrRlgt: Set = None  # type: ignore[assignment] # [r, p, item]
+    gr_thbnd: Parameter = None  # type: ignore[assignment] # [r, ll, p, lim]
+    gr_tp: Parameter = None  # type: ignore[assignment] # [r, bd]
+    # endregion
+
     def __post_init__(self) -> None:
         """
         Runs immediately AFTER the dataclass finishes creating itself.
