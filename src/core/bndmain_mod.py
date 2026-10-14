@@ -137,7 +137,6 @@ class BndmainMod(GamsClass):
         """Native translation of bndmain.mod, enqueued from :meth:`compile`."""
         bndmain_mod_GP(
             g=self.tc,
-            module=self,
             arg1=arg1,
             arg2=arg2,
             var=var,
@@ -165,7 +164,6 @@ class BndmainMod(GamsClass):
 def bndmain_mod_GP(
     *,
     g: TimesModelClass,
-    module: GamsClass,
     arg1: str = "",
     arg2: str = "",
     var: str,
@@ -389,7 +387,6 @@ def bndmain_mod_GP(
     if rts != "S":
         dynslite_vda_bounds_GP(
             g=g,
-            module=module,
             swd_GP=swd_GP,
             stages=stages,
             var=var,

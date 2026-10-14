@@ -1280,7 +1280,6 @@ OPTION SOLVEOPT=MERGE;
             # $BATINCLUDE bndmain.%1 %1 1
             bndmain_mod_GP(
                 g=self.tc,
-                module=self,
                 arg1=arg1,
                 arg2="1",
                 var=var,
