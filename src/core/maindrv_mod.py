@@ -440,7 +440,7 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
             )
         )
 
-        self.include(SpointMod(tc=self.tc, env=self.env, arg1="1"))
+        self.include(SpointMod(tc=self.tc, env=self.env, arg1=True))
 
         if self.env.rpoint == "NO":
             # *-----------------------------------------------------------------------------
@@ -540,7 +540,7 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
             self.include(WrtbpriceMod(tc=self.tc, env=self.env))
 
         if self.env.is_set("spoint"):
-            self.include(SpointMod(tc=self.tc, env=self.env, arg1="0"))
+            self.include(SpointMod(tc=self.tc, env=self.env, arg1=False))
 
         # *-----------------------------------------------------------------------------
         # * do an check on compile/execute errors from reports
