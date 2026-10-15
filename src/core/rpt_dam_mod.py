@@ -218,8 +218,10 @@ def rpt_dam_mod(
     still untranslated raw text. Calling the native ``rpt_dam_mod_GP``
     instead there would execute its assignments unconditionally at compile
     time rather than being gated by that runtime check. rptmain_mod.py and
-    preppm_msa.py, whose call sites are NOT nested inside a runtime
-    conditional, use ``rpt_dam_mod_GP``. Once solve_stc.py's ``exec_main`` is
+    preppm_msa.py use ``rpt_dam_mod_GP``: their call sites are either outside
+    any runtime conditional or inside a native GAMSPy ``Loop``/``If``
+    (preppm_msa.py is reached from solve_msa.py's Negishi iteration), which
+    gates the assignments at runtime. Once solve_stc.py's ``exec_main`` is
     translated, delete this function (and exec1/exec2 below) and switch its
     call site to ``rpt_dam_mod_GP`` too.
     """
