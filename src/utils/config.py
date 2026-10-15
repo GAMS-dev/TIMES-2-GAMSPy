@@ -224,15 +224,6 @@ class EnvironmentVariableSchema(BaseModel):
     ext: str = Field(
         description="String variable containing file extension tracking pathways."
     )
-    load: str = Field(
-        description="Dynamic file path targeting external point data restoration files."
-    )
-    pnt1: str = Field(
-        description="First checkpoint identifier string mapped inside savepoint routines."
-    )
-    pnt2: str = Field(
-        description="Second checkpoint identifier string mapped inside savepoint routines."
-    )
     capon: str = Field(
         description="Conditional capacity assignment switch parameter tracked as text tokens."
     )

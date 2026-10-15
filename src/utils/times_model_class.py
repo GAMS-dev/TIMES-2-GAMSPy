@@ -2184,6 +2184,11 @@ class TimesModelClass:
     gr_tp: Parameter = None  # type: ignore[assignment] # [r, bd]
     # endregion
 
+    # region (spoint.mod)
+    RtNo: Set = None  # type: ignore[assignment] # [r, t]
+    Rtcs: Set = None  # type: ignore[assignment] # [r, allyear, c, s]
+    # endregion
+
     def __post_init__(self) -> None:
         """
         Runs immediately AFTER the dataclass finishes creating itself.

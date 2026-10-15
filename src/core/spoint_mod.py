@@ -12,8 +12,12 @@
 from __future__ import annotations
 
 import logging
+import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from gamspy import Domain, Loop, Number, Ord, Set, Smax, SpecialValues, Sum, sparse
+from gamspy.math import Max, project
 
 from core.base_class import GamsClass
 from core.clearsol_stc import ClearsolStc
@@ -21,6 +25,10 @@ from core.eqobsalv_mod import EqobsalvMod, EqobsalvModConfig
 from core.pp_clean_mod import PpCleanMod
 
 if TYPE_CHECKING:
+    from gamspy import Alias
+    from gamspy._symbols.implicits import ImplicitSet
+
+    from core.utils import SowGPType
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
 
@@ -33,7 +41,7 @@ class SpointMod(GamsClass):
     module_name: str = "spoint_mod"
     gams_source: str = "spoint.mod"
 
-    def __init__(self, tc: TimesModelClass, env: CompileEnvironment, arg1: str = ""):
+    def __init__(self, tc: TimesModelClass, env: CompileEnvironment, arg1: bool):
         self.env = env.fork()
         self.tc = tc
         self.arg1 = arg1
@@ -41,12 +49,12 @@ class SpointMod(GamsClass):
         self.compile()
 
     def compile(self) -> None:
-        self.env.set_local("path", self.env.gdxpath)
-        self.env.set_local("pnt1", "_p")
-        self.env.set_local("pnt2", "")
+        path = self.env.gdxpath
+        pnt1 = "_p"
+        pnt2 = ""
         if self.env.is_set("fixboh"):
-            self.env.set_local("pnt1", "")
-            self.env.set_local("pnt2", "_p")
+            pnt1 = ""
+            pnt2 = "_p"
 
         if self.env.is_set("spoint"):
             if self.env.spoint.upper() == "YES":
@@ -57,11 +65,11 @@ class SpointMod(GamsClass):
                 arg1=self.arg1,
                 spoint=self.env.spoint,
                 model_name=self.env.model_name,
-                path=self.env.path,
+                path=path,
                 run_name=self.env.run_name,
             )
 
-        if self.arg1 == "0":
+        if not self.arg1:
             return
 
         if self.env.stages == "YES":
@@ -71,24 +79,52 @@ class SpointMod(GamsClass):
             if self.env.rpoint.upper() != "YES":
                 self.env.set_scoped("lpoint", self.env.rpoint)
 
-            self.tc.add_gams_code(
-                module=self,
-                phase="init",
-                code=r"""
-$CLEAR EQ_IRE EQE_CPT EQ_PEAK EQE_UCRTP EQE_COMBAL EQG_COMBAL EQE_COMPRD VAR_UPS VAR_UPT VAR_UDP
-$CLEAR EQE_UC EQE_UCR EQE_UCT EQE_UCRT EQE_UCTS EQE_UCRTS EQE_UCRS EQE_UCSU EQE_UCSUS EQE_UCRSU EQE_UCRSUS
-""",
-            )
+            g = self.tc
+            g.eq_ire.setRecords(None)
+            g.eqe_cpt.setRecords(None)
+            g.eq_peak.setRecords(None)
+            g.eqe_ucrtp.setRecords(None)
+            g.eqe_combal.setRecords(None)
+            g.eqg_combal.setRecords(None)
+            g.eqe_comprd.setRecords(None)
+            g.VAR_UPS.setRecords(None)
+            g.VAR_UPT.setRecords(None)
+            g.VAR_UDP.setRecords(None)
+            g.eqe_uc.setRecords(None)
+            g.eqe_ucr.setRecords(None)
+            g.eqe_uct.setRecords(None)
+            g.eqe_ucrt.setRecords(None)
+            g.eqe_ucts.setRecords(None)
+            g.eqe_ucrts.setRecords(None)
+            g.eqe_ucrs.setRecords(None)
+            g.eqe_ucsu.setRecords(None)
+            g.eqe_ucsus.setRecords(None)
+            g.eqe_ucrsu.setRecords(None)
+            g.eqe_ucrsus.setRecords(None)
 
             if self.env.var_uc != "YES":
-                self.tc.add_gams_code(
-                    module=self,
-                    phase="init",
-                    code=r"""
-$CLEAR EQG_UC EQG_UCR EQG_UCT EQG_UCRT EQG_UCTS EQG_UCRTS EQG_UCRS EQG_UCSU EQG_UCSUS EQG_UCRSU EQG_UCRSUS
-$CLEAR EQL_UC EQL_UCR EQL_UCT EQL_UCRT EQL_UCTS EQL_UCRTS EQL_UCRS EQL_UCSU EQL_UCSUS EQL_UCRSU EQL_UCRSUS
-""",
-                )
+                g.eqg_uc.setRecords(None)
+                g.eqg_ucr.setRecords(None)
+                g.eqg_uct.setRecords(None)
+                g.eqg_ucrt.setRecords(None)
+                g.eqg_ucts.setRecords(None)
+                g.eqg_ucrts.setRecords(None)
+                g.eqg_ucrs.setRecords(None)
+                g.eqg_ucsu.setRecords(None)
+                g.eqg_ucsus.setRecords(None)
+                g.eqg_ucrsu.setRecords(None)
+                g.eqg_ucrsus.setRecords(None)
+                g.eql_uc.setRecords(None)
+                g.eql_ucr.setRecords(None)
+                g.eql_uct.setRecords(None)
+                g.eql_ucrt.setRecords(None)
+                g.eql_ucts.setRecords(None)
+                g.eql_ucrts.setRecords(None)
+                g.eql_ucrs.setRecords(None)
+                g.eql_ucsu.setRecords(None)
+                g.eql_ucsus.setRecords(None)
+                g.eql_ucrsu.setRecords(None)
+                g.eql_ucrsus.setRecords(None)
 
             self.tc.enqueue(
                 self.exec2,
@@ -111,96 +147,103 @@ $CLEAR EQL_UC EQL_UCR EQL_UCT EQL_UCRT EQL_UCTS EQL_UCRTS EQL_UCRS EQL_UCSU EQL_
 
             self.include(PpCleanMod(self.tc, self.env))
 
-        self.env.set_scoped("load", "0")
+        load = 0
         if self.env.is_set("lpoint"):
-            if Path(f"{self.env.path}{self.env.lpoint}{self.env.pnt1}.gdx").exists():
-                self.env.set_scoped("load", "2")
+            if Path(f"{path}{self.env.lpoint}{pnt1}.gdx").exists():
+                load = 2
 
-            if self.env.load == "2":
+            if load == 2:
                 self.tc.enqueue(
                     self.exec3,
-                    file=f"{self.env.path}{self.env.lpoint}{self.env.pnt1}.gdx",
+                    file=f"{path}{self.env.lpoint}{pnt1}.gdx",
                 )
-                self._label_finish()
+                self._label_finish(load)
                 return
 
-            if Path(f"{self.env.path}{self.env.lpoint}{self.env.pnt2}.gdx").exists():
-                self.env.set_scoped("load", "2")
-            if self.env.load == "2":
+            if Path(f"{path}{self.env.lpoint}{pnt2}.gdx").exists():
+                load = 2
+            if load == 2:
                 self.tc.enqueue(
                     self.exec3,
-                    file=f"{self.env.path}{self.env.lpoint}{self.env.pnt2}.gdx",
+                    file=f"{path}{self.env.lpoint}{pnt2}.gdx",
                 )
-                self._label_finish()
+                self._label_finish(load)
                 return
 
             if self.env.is_set("fixboh"):
-                self.tc.add_gams_code(
-                    module=self,
-                    phase="init",
-                    code=rf"$ABORT Could not load gdx file {self.env.lpoint}",
-                )
-                return
+                raise ValueError(f"Could not load gdx file {self.env.lpoint}")
 
         if (
             not self.env.is_set("spoint")
         ) or self.env.lpoint.upper() == self.env.run_name.upper():
-            self._label_finish()
+            self._label_finish(load)
             return
 
         if self.env.spoint == "2" or self.env.spoint == "3":
-            self.env.set_scoped("load", "1")
-        if self.env.load == "0":
-            self._label_finish()
+            load = 1
+        if load == 0:
+            self._label_finish(load)
             return
 
-        if Path(f"{self.env.path}{self.env.run_name}_P.gdx").exists():
-            self.env.set_scoped("load", "2")
+        if Path(f"{path}{self.env.run_name}_P.gdx").exists():
+            load = 2
 
-        if self.env.load == "2":
-            self.tc.enqueue(
-                self.exec3, file=f"{self.env.path}{self.env.run_name}_p.gdx"
-            )
-            self._label_finish()
+        if load == 2:
+            self.tc.enqueue(self.exec3, file=f"{path}{self.env.run_name}_p.gdx")
+            self._label_finish(load)
             return
 
-        if Path(f"{self.env.path}{self.env.run_name}.gdx").exists():
-            self.env.set_scoped("load", "2")
-        if self.env.load == "2":
-            self.tc.enqueue(self.exec3, file=f"{self.env.path}{self.env.run_name}.gdx")
-            self._label_finish()
-            return
+        if Path(f"{path}{self.env.run_name}.gdx").exists():
+            load = 2
+        if load == 2:
+            self.tc.enqueue(self.exec3, file=f"{path}{self.env.run_name}.gdx")
+        self._label_finish(load)
 
     def exec1(
         self: SpointMod,
-        arg1: str,
+        arg1: bool,
         spoint: str,
         model_name: str,
         path: str,
         run_name: str,
     ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  IF(J('{spoint}'), Z = SUM(SAMEAS('{spoint}',J),ORD(J));
-    IF(MOD(Z,2), OPTION SAVEPOINT=1;
-* Reset GDX file to ensure it will always be written if SAVEPOINT=1
-      IF({arg1},execute_unload '{model_name}_p.gdx',IMP;
-      ELSE  execute 'mv -uf {model_name}_p.gdx {path}{run_name}_p.gdx')));
-""",
-        )
+        g = self.tc
+
+        # IF(J('%SPOINT%'), Z = SUM(SAMEAS('%SPOINT%',J),ORD(J)); IF(MOD(Z,2), ...
+        # save only for an odd numeric SPOINT; a non-numeric one (MLF's "") is no J label
+        if not spoint.isdecimal() or int(spoint) % 2 == 0:
+            return
+
+        g.solve_options.savepoint = 1
+        # * Reset GDX file to ensure it will always be written if SAVEPOINT=1
+        if arg1:
+            g.container.write(write_to=f"{model_name}_p.gdx", symbol_names=[g.imp.name])
+            return
+
+        source = Path(f"{model_name}_p.gdx")
+        target = Path(f"{path}{run_name}_p.gdx")
+        if not source.exists():
+            logger.debug("No %s to move to %s", source, target)
+            return
+        # mv -u: only move a newer source; compare in ns
+        if target.exists() and target.stat().st_mtime_ns >= source.stat().st_mtime_ns:
+            return
+        try:
+            shutil.move(source, target)
+        except OSError:
+            logger.warning("Could not move %s to %s", source, target)
 
     def exec2(self: SpointMod, eq_clitot_defined: bool, timesed_yes: bool) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-{"OPTION CLEAR=EQ_CLITOT,CLEAR=EQ_CLIMAX; VAR_CLIBOX.L(CM_VAR,CM_BOX,LL)$NO=0;" if eq_clitot_defined else ""}
-  VAR_BLND.L(R,T,BLE,OPR)$NO = 0;
-{"VAR_OBJELS.L(R,BD,CUR)$NO = 0;" if timesed_yes else ""}
-""",
-        )
+        g = self.tc
+
+        if eq_clitot_defined:
+            g.eq_clitot.setRecords(None)
+            g.eq_climax.setRecords(None)
+            g.VAR_CLIBOX.l[g.CmVar, g.CmBox, g.ll].where[False] = 0.0
+
+        g.VAR_BLND.l[g.r, g.t, g.Ble, g.Opr].where[False] = 0.0
+        if timesed_yes:
+            g.VAR_OBJELS.l[g.r, g.bd, g.cur].where[False] = 0.0
 
     def exec3(self: SpointMod, file: str) -> None:
         self.tc.add_gams_code(
@@ -210,66 +253,93 @@ $CLEAR EQL_UC EQL_UCR EQL_UCT EQL_UCRT EQL_UCTS EQL_UCRTS EQL_UCRS EQL_UCSU EQL_
         )
 
     def exec_finish1(self: SpointMod) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code="""
-  REG_BDNCAP(R,BDNEQ)$REG_BDNCAP(R,'FX')=MAX(REG_BDNCAP(R,BDNEQ),REG_BDNCAP(R,'FX'))$SUM(BD,REG_BDNCAP(R,BD)$BDSIG(BD));
-  REG_BDNCAP(R,'FX')$SUM(BDNEQ$REG_BDNCAP(R,BDNEQ),1)=0;
-  LOOP((R,BD)$REG_BDNCAP(R,BD),Z=REG_BDNCAP(R,BD); RT_NO(R,T)$(M(T)<=Z)=YES);
-* Determine which milestones available
-  RTCS(RTC,S--ORD(S))$=EQG_COMBAL.M(RTC,S);
-  RTCS(RTC,S--ORD(S))$=EQE_COMBAL.M(RTC,S);
-  OPTION FIL < RTCS;
-  PASTSUM(RTP(RT_NO(R,T(FIL)),P))$PRC_CAP(R,P)=EPS;
-  PASTSUM(RTP(RT_NO,P)) $= VAR_NCAP.L(RTP);
-  RTPS_BD(RTP(RT_NO(R,T),P),ANNUAL,BD)$((M(T)<=REG_BDNCAP(R,BD))$PASTSUM(RTP)) = YES;
-  RTPS_BD(RTP(RT_NO(R,T),P),ANNUAL(S),BDNEQ)$(RTPS_BD(RTP,S,'LO')$RTPS_BD(RTP,S,'UP')) = BDSIG(BDNEQ)-NCAP_BND(R,'0',P,'N');
-  NCAP_BND(RTP(RT_NO(R,T),P),BD)$RTPS_BD(RTP,'ANNUAL',BD) = MAX(EPS,PASTSUM(RTP),NCAP_BND(RTP,BD)$BDLOX(BD));
-  NCAP_BND(RTP(RT_NO,P),'UP')$(NCAP_BND(RTP,'LO')$NCAP_BND(RTP,'UP')) = SMAX(BDNEQ,NCAP_BND(RTP,BDNEQ));
-""",
-        )
+        g = self.tc
 
-    def exec_finish2(self: SpointMod, var: str, sow: str, swt: str) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  {var}_NCAP.LO(RTP(RT_NO(R,T),P){sow}){swt}  $= NCAP_BND(RTP,'LO');
-  {var}_NCAP.UP(RTP(RT_NO(R,T),P){sow}){swt}  $= NCAP_BND(RTP,'UP');
-  {var}_NCAP.FX(RTP(RT_NO(R,T),P){sow}){swt}  $= NCAP_BND(RTP,'FX');
-  VAR_NCAP.L(RTP(RT_NO,P)) $= PASTSUM(RTP);
-  OPTION CLEAR=PASTSUM,CLEAR=RTCS,CLEAR=FIL,CLEAR=RTPS_BD,CLEAR=RT_NO;
-""",
+        g.reg_bdncap[g.r, g.Bdneq].where[g.reg_bdncap[g.r, "FX"]] = Max(
+            g.reg_bdncap[g.r, g.Bdneq], g.reg_bdncap[g.r, "FX"]
+        ).where[Sum(g.bd, g.reg_bdncap[g.r, g.bd].where[g.bdsig[g.bd]])]
+        g.reg_bdncap[g.r, "FX"].where[
+            Sum(g.Bdneq.where[g.reg_bdncap[g.r, g.Bdneq]], 1.0)
+        ] = 0.0
+        with Loop(Domain(g.r, g.bd).where[g.reg_bdncap[g.r, g.bd]]):
+            g.z[...] = g.reg_bdncap[g.r, g.bd]
+            g.RtNo[g.r, g.t].where[(g.m[g.t] <= g.z)] = True
+        # * Determine which milestones available
+        g.Rtcs[g.Rtc, g.s.lag(Ord(g.s), "circular")] = sparse(
+            g.eqg_combal.m[g.Rtc, g.s]
         )
+        g.Rtcs[g.Rtc, g.s.lag(Ord(g.s), "circular")] = sparse(
+            g.eqe_combal.m[g.Rtc, g.s]
+        )
+        project(source=g.Rtcs, target=g.Fil)
+        g.pastsum[g.Rtp[g.RtNo[g.r, g.t[g.Fil]], g.p]].where[g.PrcCap[g.r, g.p]] = (
+            SpecialValues.EPS
+        )
+        g.pastsum[g.Rtp[g.RtNo, g.p]] = sparse(g.VAR_NCAP.l[g.Rtp])
+        g.RtpsBd[g.Rtp[g.RtNo[g.r, g.t], g.p], g.Annual, g.bd].where[
+            ((g.m[g.t] <= g.reg_bdncap[g.r, g.bd]).where[g.pastsum[g.Rtp]])
+        ] = True
+        g.RtpsBd[g.Rtp[g.RtNo[g.r, g.t], g.p], g.Annual[g.s], g.Bdneq].where[
+            (g.RtpsBd[g.Rtp, g.s, "LO"].where[g.RtpsBd[g.Rtp, g.s, "UP"]])
+        ] = g.bdsig[g.Bdneq] - g.ncap_bnd[g.r, "0", g.p, "N"]
+        g.ncap_bnd[g.Rtp[g.RtNo[g.r, g.t], g.p], g.bd].where[
+            g.RtpsBd[g.Rtp, "ANNUAL", g.bd]
+        ] = Max(
+            SpecialValues.EPS,
+            g.pastsum[g.Rtp],
+            g.ncap_bnd[g.Rtp, g.bd].where[g.Bdlox[g.bd]],
+        )
+        g.ncap_bnd[g.Rtp[g.RtNo, g.p], "UP"].where[
+            (g.ncap_bnd[g.Rtp, "LO"].where[g.ncap_bnd[g.Rtp, "UP"]])
+        ] = Smax(g.Bdneq, g.ncap_bnd[g.Rtp, g.Bdneq])
 
-    def _label_finish(self) -> None:
+    def exec_finish2(
+        self: SpointMod,
+        var: str,
+        sow: SowGPType,
+        swt: tuple[Set | Alias | ImplicitSet, ...] | tuple[()],
+    ) -> None:
+        g = self.tc
+        swt_cond: Set | Alias | ImplicitSet | Number = swt[0] if swt else Number(1)
+
+        VAR_NCAP = g.get_variable(name=f"{var}_NCAP")
+        VAR_NCAP.lo[g.Rtp[g.RtNo[g.r, g.t], g.p], *sow].where[swt_cond] = sparse(
+            g.ncap_bnd[g.Rtp, "LO"]
+        )
+        VAR_NCAP.up[g.Rtp[g.RtNo[g.r, g.t], g.p], *sow].where[swt_cond] = sparse(
+            g.ncap_bnd[g.Rtp, "UP"]
+        )
+        VAR_NCAP.fx[g.Rtp[g.RtNo[g.r, g.t], g.p], *sow].where[swt_cond] = sparse(
+            g.ncap_bnd[g.Rtp, "FX"]
+        )
+        g.VAR_NCAP.l[g.Rtp[g.RtNo, g.p]] = sparse(g.pastsum[g.Rtp])
+
+        g.pastsum.setRecords(None)
+        g.Rtcs.setRecords(None)
+        g.Fil.setRecords(None)
+        g.RtpsBd.setRecords(None)
+        g.RtNo.setRecords(None)
+
+    def _label_finish(self, load: int) -> None:
         g = self.tc
 
         if not self.tc.defined("REG_BDNCAP"):
-            self.env.set_scoped("load", "0")
-        if self.env.load != "2":
-            self.tc.add_gams_code(
-                module=self,
-                phase="init",
-                code="$CLEAR REG_BDNCAP",
-            )
+            load = 0
+        if load != 2:
+            g.reg_bdncap.setRecords(None)
             return
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code="""
-* Fix new capacities to previous solution if requested
-  SET RT_NO(R,T), RTCS(R,ALLYEAR,C,S);
-""",
-        )
+
+        # * Fix new capacities to previous solution if requested
+        g.RtNo = Set(g.container, name="RT_NO", domain=[g.r, g.t])
+        g.Rtcs = Set(g.container, name="RTCS", domain=[g.r, g.allyear, g.c, g.s])
+
         self.tc.enqueue(self.exec_finish1)
         if self.env.stages == "YES":
-            self.env.set_local("swt", f"$SW_T(T{self.env.sow})")
-            self.env.set_local(
-                "swt_GP", (g.SwT[g.t, *self.env.sow_GP])
-            )  # Todo: move $ to main code
+            self.env.set_local("swt_GP", (g.SwT[g.t, *self.env.sow_GP],))
 
         self.tc.enqueue(
-            self.exec_finish2, var=self.env.var, sow=self.env.sow, swt=self.env.swt
+            self.exec_finish2,
+            var=self.env.var,
+            sow=self.env.sow_GP,
+            swt=self.env.swt_GP,
         )
