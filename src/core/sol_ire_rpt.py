@@ -161,7 +161,7 @@ def sol_ire_rpt_GP(
 
 
 # NOTE: The module-level raw-GAMS-string generator below is kept because
-# rptlite_rpt, rptmain_stc and solprep_msa still splice it into
+# rptlite_rpt and rptmain_stc still splice it into
 # larger raw GAMS blocks. Delete it once those call sol_ire_rpt_GP instead.
 def sol_ire_rpt(
     *,
