@@ -333,7 +333,7 @@ class EqactupsVda(GamsClass):
         ] = (
             var_act[g.r, g.v, g.t, g.p, g.s, *sow] * g.bdsig[g.bd]
             >= var_ups[g.r, g.v, g.t, g.p, g.s, "FX", *sow].where[
-                g.RtpPl[g.r, g.v, g.p] & g.Bdlox[g.bd]
+                g.RtpPl[g.r, g.v, g.p].where[g.Bdlox[g.bd]]
             ]
             + (capon + macro.upscaps.render_GP())
             * Min(
@@ -370,7 +370,7 @@ class EqactupsVda(GamsClass):
             (
                 Sum(
                     g.TsAnn[g.s, g.ts].where[g.act_ups[g.r, g.v, g.p, g.ts, g.bd]], 1.0
-                ).where[g.PrcTs[g.r, g.p, g.s] & g.RpUpl[g.r, g.p, g.bd]]
+                ).where[g.PrcTs[g.r, g.p, g.s].where[g.RpUpl[g.r, g.p, g.bd]]]
             )
         ] = (
             # * max fraction of capacity
@@ -385,7 +385,7 @@ class EqactupsVda(GamsClass):
                     + (
                         VAR_UPS[g.r, g.v, g.t, g.p, g.s, "N", *sow]
                         - VAR_UPS[g.r, g.v, g.t, g.p, g.ts, "N", *sow]
-                    ).where[g.Bdlox[g.bd] & g.RpsUps[g.r, g.p, g.s]]
+                    ).where[g.Bdlox[g.bd].where[g.RpsUps[g.r, g.p, g.s]]]
                 )
                 # * dynamic ramp limits
                 + g.rs_stgprd[g.r, g.s]
@@ -626,7 +626,7 @@ class EqactupsVda(GamsClass):
         eq_actrmpc[g.RtpVintyr[*r_v_t, g.p], g.ts[g.s], *swt].where[
             (
                 g.PrcTs[g.r, g.p, g.s].where[
-                    g.RpStd[g.r, g.p] & Sum(g.RpUpr[g.r, g.p, g.bd], 1.0)
+                    g.RpStd[g.r, g.p].where[Sum(g.RpUpr[g.r, g.p, g.bd], 1.0)]
                 ]
             )
         ] = (
@@ -660,9 +660,7 @@ class EqactupsVda(GamsClass):
                     Sum(
                         g.RpsStg[g.r, g.p, g.s].where[g.coef_afups[g.r, g.v, g.p, g.s]],
                         1.0,
-                    )
-                    & g.stg_maxcyc[g.r, g.v, g.p]
-                    & g.RpStg[g.r, g.p]
+                    ).where[g.stg_maxcyc[g.r, g.v, g.p].where[g.RpStg[g.r, g.p]]]
                 ]
             )
         ] = (
@@ -702,7 +700,7 @@ class EqactupsVda(GamsClass):
                 (
                     g.PrcTs[g.r, g.p, g.s].where[g.act_time[g.Rtp, g.lA]]
                     + g.bd[g.Lnx].where[g.Lnx[g.lA]]
-                ).where[g.RpsPrcts[g.r, g.p, g.s] & g.RpcLs[g.r, g.p, g.Com]]
+                ).where[g.RpsPrcts[g.r, g.p, g.s].where[g.RpcLs[g.r, g.p, g.Com]]]
             )
         ] = (
             Sum(
@@ -726,7 +724,7 @@ class EqactupsVda(GamsClass):
                             g.RpcsVar[g.r, g.p, g.c, g.ts],
                         ),
                         VAR_SOUT[g.r, g.v, g.t, g.p, g.c, g.ts, *sow],
-                    ).where[g.Annual[g.s] & g.Actcg[g.Com]]
+                    ).where[g.Annual[g.s].where[g.Actcg[g.Com]]]
                     + (
                         VAR_SIN[g.r, g.v, g.t, g.p, g.Com, g.s, *sow]
                         + VAR_ACT[g.r, g.v, g.t, g.p, g.s, *sow]

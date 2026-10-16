@@ -153,17 +153,17 @@ class WrtbpriceMod(GamsClass):
 
         # Undiscounting via matrix inversion currently disabled; using direct method
         dinv[r, t, cur].where[GRcur[r, cur]] = 1 / coef_pvt[r, t]
-        sol_bprice[r, t, c, s, cur].where[RcsCombal[r, t, c, s, "LO"] & Dem[r, c]] = (
-            dinv[r, t, cur] * eqg_combal[r, t, c, s].m
-        )
-        sol_bprice[r, t, c, s, cur].where[RcsCombal[r, t, c, s, "FX"] & Dem[r, c]] = (
-            dinv[r, t, cur] * eqe_combal[r, t, c, s].m
-        )
+        sol_bprice[r, t, c, s, cur].where[
+            RcsCombal[r, t, c, s, "LO"].where[Dem[r, c]]
+        ] = dinv[r, t, cur] * eqg_combal[r, t, c, s].m
+        sol_bprice[r, t, c, s, cur].where[
+            RcsCombal[r, t, c, s, "FX"].where[Dem[r, c]]
+        ] = dinv[r, t, cur] * eqe_combal[r, t, c, s].m
 
         # Check elastic supply curve requests
         if dam_elast_defined:
             Trackc, Rc, dam_bqty, dam_elast = g.Trackc, g.Rc, g.dam_bqty, g.dam_elast
-            Trackc[Rc].where[~dam_bqty[Rc] & dam_elast[Rc, "N"]] = True
+            Trackc[Rc].where[(~dam_bqty[Rc]).where[dam_elast[Rc, "N"]]] = True
 
         if dam_cost_defined:
             r, t, c, cur, dam_cost, Trackc = g.r, g.t, g.c, g.cur, g.dam_cost, g.Trackc

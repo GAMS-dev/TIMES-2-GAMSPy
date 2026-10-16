@@ -205,8 +205,9 @@ class PpReduceRed(GamsClass):
         # Select only those emissions that have been modeled with FLO_SUM on input flows
         project(g.flo_sum, g.Fsck, "left")
         g.FsEmis[g.Fsck[g.r, g.p, g.cg, g.c, g.Com]].where[
-            g.ComGmap[g.r, g.cg, g.c].where[g.Top[g.r, g.p, g.c, "IN"]]
-            & g.Trackpc[g.r, g.p, g.Com]
+            g.ComGmap[g.r, g.cg, g.c].where[
+                g.Top[g.r, g.p, g.c, "IN"].where[g.Trackpc[g.r, g.p, g.Com]]
+            ]
         ] = True
         with Loop(g.FsEmis[g.r, g.p, g.cg, g.c, g.Com]):
             g.RpcEmis[g.r, g.p, g.Com] = True

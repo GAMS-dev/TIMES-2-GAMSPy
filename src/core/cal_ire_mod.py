@@ -119,7 +119,7 @@ def cal_ire_mod_GP(
     flosum = g.ire_flosum[r, t, p, Com, ts, ie_val, c, cc.arg2]
     return terms + Sum(
         Domain(g.RpcIre[*rp, Com, ie_val], g.RtpcsVarf[r, t, p, Com, ts]).where[
-            flosum & g.rs_fr[r, s, ts]
+            flosum.where[g.rs_fr[r, s, ts]]
         ],
         flosum
         * Sum(

@@ -82,7 +82,9 @@ class PpLvlffMod(GamsClass):  # FilenameExt
         gmath.project(source=flo_func, target=Ffcks, direction="left")
         Ffcks[r, p, cg, cg2, s].where[(PrcTs[r, p, s] + Actcg[cg])] = False
         with Loop(
-            Domain(r, p, cg, comgrp, s).where[Ffcks[r, p, cg, comgrp, s] & stoa[s] != 0]
+            Domain(r, p, cg, comgrp, s).where[
+                Ffcks[r, p, cg, comgrp, s].where[stoa[s] != 0]
+            ]
         ):
             CgGrp[r, p, cg, comgrp] = True
 

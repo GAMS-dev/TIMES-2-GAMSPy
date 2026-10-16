@@ -394,7 +394,7 @@ class PrepxtraMod(GamsClass):
             with Else():
                 f[...] = z
             with If(z != f):
-                UcTSum[UcDt, t[ll]].where[(Ord(ll) > f) & (Ord(ll) < z)] = True
+                UcTSum[UcDt, t[ll]].where[(Ord(ll) > f).where[Ord(ll) < z]] = True
             with Else():
                 UcTSum[UcDt, t] = True
         UcDt.setRecords(None)
@@ -402,13 +402,13 @@ class PrepxtraMod(GamsClass):
         UcTEach[r, ucn, t].where[UcTEach[r, ucn, dflbl]] = True
         with Loop(t[year]):
             UcTEach[r, ucn, ll + (Ord(year) - Ord(ll))].where[
-                g.Eohyears[ll] & g.Periodyr[t, ll] & UcTEach[r, ucn, ll]
+                g.Eohyears[ll].where[g.Periodyr[t, ll].where[UcTEach[r, ucn, ll]]]
             ] = True
             UcTSucc[r, ucn, ll + (Ord(year) - Ord(ll))].where[
-                g.Eohyears[ll] & g.Periodyr[t, ll] & UcTSucc[r, ucn, ll]
+                g.Eohyears[ll].where[g.Periodyr[t, ll].where[UcTSucc[r, ucn, ll]]]
             ] = True
             UcTSum[r, ucn, ll + (Ord(year) - Ord(ll))].where[
-                g.Eohyears[ll] & g.Periodyr[t, ll] & UcTSum[r, ucn, ll]
+                g.Eohyears[ll].where[g.Periodyr[t, ll].where[UcTSum[r, ucn, ll]]]
             ] = True
 
     def exec3(self: PrepxtraMod, gdxpath: str, run_name: str) -> None:

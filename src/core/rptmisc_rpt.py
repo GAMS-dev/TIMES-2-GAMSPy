@@ -695,7 +695,9 @@ def rptmisc_rpt_GP(
         g.f_vio.setRecords(None)
         g.KeepFlof.setRecords(None)
         g.Trackpg[g.Trackp[g.r, g.p], g.c].where[
-            (~(g.Nrgelc[g.r, g.c])).where[g.Nrg[g.r, g.c] & g.Top[g.r, g.p, g.c, "IN"]]
+            (~(g.Nrgelc[g.r, g.c])).where[
+                g.Nrg[g.r, g.c].where[g.Top[g.r, g.p, g.c, "IN"]]
+            ]
         ] = True
         g.f_vio[g.RtpVintyr[*rvtp], g.io].where[g.Trackp[g.r, g.p]] = (
             Sum(
@@ -837,8 +839,7 @@ def rptmisc_rpt_GP(
                         g.RpcPg[g.r, g.p, g.c]
                         * (g.Nrgelc[g.r, g.c] + (~(g.Chp[g.r, g.p])))
                     )
-                )
-                & g.Nrg[g.r, g.c]
+                ).where[g.Nrg[g.r, g.c]]
             ]
         ] = True
         project(source=g.Trackpc, target=g.Trackp)
@@ -931,7 +932,7 @@ def rptmisc_rpt_GP(
                             )
                             * f_out[*arg2, *rvtp, g.c, g.ts]
                             * g.rs_fr[g.r, g.s, g.ts],
-                        ).where[(~(g.RpGrp[g.r, g.p, g.c])) & g.f],
+                        ).where[(~(g.RpGrp[g.r, g.p, g.c])).where[g.f]],
                     )
                     - Sum(
                         [g.RpcPg[g.RpPrc[g.r, g.p], g.c], g.ComTs[g.r, g.c, g.s]],
@@ -1008,7 +1009,7 @@ def rptmisc_rpt_GP(
                             )
                             * f_out[*arg2, g.r, g.t, g.t, g.p, g.c, g.ts]
                             * g.rs_fr[g.r, g.s, g.ts],
-                        ).where[(~(g.RpGrp[g.r, g.p, g.c])) & g.f],
+                        ).where[(~(g.RpGrp[g.r, g.p, g.c])).where[g.f]],
                     )
                     - Sum(
                         [g.RpcPg[g.RpPrc[g.r, g.p], g.c], g.ComTs[g.r, g.c, g.s]],

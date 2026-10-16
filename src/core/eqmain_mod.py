@@ -504,7 +504,7 @@ class EqmainMod(GamsClass):
             g.RtpVarp[g.Rtp[g.r, g.t, g.p]].where[g.Teg[g.p]] = True
         if macro.upper() == "YES":
             g.RtpVarp[g.Rtp[g.r, g.t, g.p]].where[
-                (g.tm_qfac[g.r] != 0) & g.tm_captb[g.r, g.p]
+                (g.tm_qfac[g.r] != 0).where[g.tm_captb[g.r, g.p]]
             ] = True
 
     def exec1(self: EqmainMod) -> None:
@@ -571,10 +571,10 @@ class EqmainMod(GamsClass):
 
             g.UcRhstmp[
                 g.RUct[g.RUc[g.r, g.ucn], g.t], g.Annual, *ucbd, "SEVERAL"
-            ].where[take & g.UcTEach[g.r, g.ucn, g.t]] = True
+            ].where[take.where[g.UcTEach[g.r, g.ucn, g.t]]] = True
             g.UcRhstmp[
                 g.RUct[g.RUc[g.r, g.ucn], g.t], g.Annual, *ucbd, "DYNAMIC"
-            ].where[take & g.UcTSucc[g.r, g.ucn, g.t]] = True
+            ].where[take.where[g.UcTSucc[g.r, g.ucn, g.t]]] = True
 
             g.RUc.setRecords(None)
             g.RUct.setRecords(None)
@@ -590,7 +590,7 @@ class EqmainMod(GamsClass):
             g.UcRhstmp[
                 g.Ructs[g.UcTEach[g.UcREach[g.r, g.ucn], g.t], g.s, *ucbd],
                 g.ucnumber[g.tsl],
-            ].where[g.TsGroup[g.r, g.tsl, g.s] & g.UcDs[g.r, g.ucn, g.tsl]] = True
+            ].where[g.TsGroup[g.r, g.tsl, g.s].where[g.UcDs[g.r, g.ucn, g.tsl]]] = True
 
         project(g.UcTSucc, g.UcRtsuc)
         project(g.UcRhstmp, g.UcRhsmap)

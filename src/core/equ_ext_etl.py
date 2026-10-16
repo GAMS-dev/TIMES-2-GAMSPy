@@ -101,7 +101,11 @@ class EquExtEtl(GamsClass):
             delta_v = Sum(varv_set, delta_v)
 
         # ORD(KP) GE 2 and below the number of segments of the learning curve
-        kp_active = (Ord(kp) >= 2) & (Ord(kp) <= seg[r, Teg] + 1)
+        kp_active = (Ord(kp) >= 2).where[Ord(kp) <= seg[r, Teg] + 1]
+        # ((ORD(KP) GE 2)$(ORD(KP) LE SEG(R,TEG)+1))$SEG(R,TEG)
+        kp_active_seg = (Ord(kp) >= 2).where[
+            (Ord(kp) <= seg[r, Teg] + 1).where[seg[r, Teg]]
+        ]
 
         # *-----------------------------------------------------------------------------
         # * Cumulative capacity definition
@@ -137,12 +141,12 @@ class EquExtEtl(GamsClass):
         )
 
         # * Constraints on lambda
-        eq_la1[Rtp[*r_t, Teg], kp, *swt].where[kp_active & seg[r, Teg]] = (
+        eq_la1[Rtp[*r_t, Teg], kp, *swt].where[kp_active_seg] = (
             VAR_LAMBD[r, t, Teg, kp, *sow]
             >= ccapk[r, kp.lag(1), Teg] * VAR_DELTA[r, t, Teg, kp, *sow]
         )
 
-        eq_la2[Rtp[*r_t, Teg], kp, *swt].where[kp_active & seg[r, Teg]] = (
+        eq_la2[Rtp[*r_t, Teg], kp, *swt].where[kp_active_seg] = (
             VAR_LAMBD[r, t, Teg, kp, *sow]
             <= ccapk[r, kp, Teg] * VAR_DELTA[r, t, Teg, kp, *sow]
         )
@@ -152,16 +156,14 @@ class EquExtEtl(GamsClass):
         # *   ORD(KP2) LE ORD(KP)$(ORD(KP2) GE 2)
         # * which zeroes out ORD(KP) for KP2='1' and is therefore the very same
         # * condition as the left-hand side; both use kp2_le_kp here.
-        kp2_le_kp = (Ord(kp2) <= Ord(kp)) & (Ord(kp2) >= 2)
-        eq_expe1[Rtp[r, v[t.lag(1)], Teg], kp, *swt].where[kp_active & seg[r, Teg]] = (
-            Sum(kp2.where[kp2_le_kp], delta_v)
-            >= Sum(kp2.where[kp2_le_kp], VAR_DELTA[r, t, Teg, kp2, *sow])
-        )
+        kp2_le_kp = (Ord(kp2) <= Ord(kp)).where[Ord(kp2) >= 2]
+        eq_expe1[Rtp[r, v[t.lag(1)], Teg], kp, *swt].where[kp_active_seg] = Sum(
+            kp2.where[kp2_le_kp], delta_v
+        ) >= Sum(kp2.where[kp2_le_kp], VAR_DELTA[r, t, Teg, kp2, *sow])
 
-        eq_expe2[Rtp[r, v[t.lag(1)], Teg], kp, *swt].where[kp_active & seg[r, Teg]] = (
-            Sum(kp2.where[Ord(kp2) >= Ord(kp)], delta_v)
-            <= Sum(kp2.where[Ord(kp2) >= Ord(kp)], VAR_DELTA[r, t, Teg, kp2, *sow])
-        )
+        eq_expe2[Rtp[r, v[t.lag(1)], Teg], kp, *swt].where[kp_active_seg] = Sum(
+            kp2.where[Ord(kp2) >= Ord(kp)], delta_v
+        ) <= Sum(kp2.where[Ord(kp2) >= Ord(kp)], VAR_DELTA[r, t, Teg, kp2, *sow])
 
         # * Investments 1st period
         eq_ic1[tl_start[*r_t, Teg], *swt].where[seg[r, Teg]] = (
@@ -170,11 +172,11 @@ class EquExtEtl(GamsClass):
         )
 
         # * Investments other periods
-        eq_ic2[Rtp[*r_t, Teg], *swt].where[~tl_start[r, t, Teg] & seg[r, Teg]] = VAR_IC[
+        eq_ic2[Rtp[*r_t, Teg], *swt].where[
+            (~tl_start[r, t, Teg]).where[seg[r, Teg]]
+        ] = VAR_IC[r, t, Teg, *sow] * coef_rpti[r, t, Teg] == VAR_CCOST[
             r, t, Teg, *sow
-        ] * coef_rpti[r, t, Teg] == VAR_CCOST[r, t, Teg, *sow] - Sum(
-            v[t.lag(1)], ccost_v
-        )
+        ] - Sum(v[t.lag(1)], ccost_v)
 
         # * Salvage of learning investments: Handled in TIMES by EQOBSALV.mod
 

@@ -141,7 +141,9 @@ class CoefExtVda(GamsClass):
         # Try making sensible RESID PASTI (although it does not affect solution)
         # Finalize PRC_RESID capacity coefficients:
         with Loop(t):
-            Trackp[r, p].where[(prc_resid[r, t, p] > 0) & prc_resid[r, t, p]] = True
+            Trackp[r, p].where[(prc_resid[r, t, p] > 0).where[prc_resid[r, t, p]]] = (
+                True
+            )
         with Loop(PyrS[v]):
             with Loop(PrcRcap[Trackp[r, p]]):
                 z[...] = Smax(t, prc_resid[r, t, p])
@@ -321,7 +323,9 @@ class CoefExtVda(GamsClass):
         )
         coef_afups[r, v, p, s].where[~PrcCap[r, p]] = False
         # Cycling cost annuity
-        act_cstup[Rtp[r, v, p], tsl[s], cur].where[Rdcur[r, cur] & stg_maxcyc[Rtp]] = (
+        act_cstup[Rtp[r, v, p], tsl[s], cur].where[
+            Rdcur[r, cur].where[stg_maxcyc[Rtp]]
+        ] = (
             act_cstup[Rtp, tsl, cur]
             * g_drate[r, v, cur]
             / (1 - (1 + g_drate[r, v, cur]) ** -ncap_tlife[Rtp])
@@ -361,16 +365,15 @@ class CoefExtVda(GamsClass):
         project(source=RpCgc, target=RpGrp)
         # Convert ACT_EFF factors for reduced flows
         Trackpc[Trackpc] = RpcFfunc[Trackpc]
-        act_flo[Rtp[r, v, p], c, s].where[RpcsVar[r, p, c, s] & Trackpc[r, p, c]] = (
-            1
-            / Sum(
-                RpCgc[r, p, cg, c],
-                Max(
-                    micro,
-                    act_eff[Rtp, cg, s]
-                    * (1 + (act_eff[Rtp, c, s] - 1).where[act_eff[Rtp, c, s]]),
-                ),
-            )
+        act_flo[Rtp[r, v, p], c, s].where[
+            RpcsVar[r, p, c, s].where[Trackpc[r, p, c]]
+        ] = 1 / Sum(
+            RpCgc[r, p, cg, c],
+            Max(
+                micro,
+                act_eff[Rtp, cg, s]
+                * (1 + (act_eff[Rtp, c, s] - 1).where[act_eff[Rtp, c, s]]),
+            ),
         )
         # Convert FLO_FUNCX factors for all reduced flows
         project(source=rtp_ffcx, target=CgGrp, direction="left")
@@ -380,7 +383,7 @@ class CoefExtVda(GamsClass):
             with Else():
                 RpDcgg[Rp, Com, cg, cg2, "LO"] = True
         RpDcgg[Trackpc[Rp, Com], cg, c, "UP"].where[
-            RpCgc[Rp, cg, Com] & RpcAct[Rp, c]
+            RpCgc[Rp, cg, Com].where[RpcAct[Rp, c]]
         ] = sparse(CgGrp[Rp, cg, c])
         rtp_ffcx[RtpCapyr[r, v, t, p], Actcg, c].where[RpcFfunc[r, p, c]] = sparse(
             Sum(
@@ -395,7 +398,7 @@ class CoefExtVda(GamsClass):
         # Default to COEF_PTRAN
         RpCgc[r, p, cg, c].where[Trackpc[r, p, c]] = False
         coef_ptran[Rtp[r, v, p], cg, c, Com, s].where[
-            RpcsVar[r, p, c, s] & RpcPg[r, p, Com] & RpCgc[r, p, cg, c]
+            RpcsVar[r, p, c, s].where[RpcPg[r, p, Com].where[RpCgc[r, p, cg, c]]]
         ] = (
             act_eff[Rtp, cg, s]
             * prc_actflo[Rtp, Com]

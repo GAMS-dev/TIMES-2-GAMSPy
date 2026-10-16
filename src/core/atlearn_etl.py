@@ -137,7 +137,9 @@ class AtlearnEtl(GamsClass):
         # * Create a set of all key components
         # * Create a set of all clustered technologies
         with Loop(
-            Domain(Rp[r, p], prc).where[(cluster[r, p, prc] > 0.0) & cluster[r, p, prc]]
+            Domain(Rp[r, p], prc).where[
+                (cluster[r, p, prc] > 0.0).where[cluster[r, p, prc]]
+            ]
         ):
             tl_rp_kc[r, p] = True
             tl_rp_ct[r, prc] = True

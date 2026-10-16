@@ -179,18 +179,18 @@ class PpLvlpkMod(GamsClass):
         # *-----------------------------------------------------------------------------
         # * Collect PKTS for all COM_PEAK commodities
         with Loop(ComPkts[r, cg, s]):
-            Rcs[ComTs[r, c, ts]].where[RsTree[r, s, ts] & ComGmap[r, cg, c]] = True
+            Rcs[ComTs[r, c, ts]].where[RsTree[r, s, ts].where[ComGmap[r, cg, c]]] = True
         Trackc[r, c] = sparse(Sum(Rcs[r, c, s], 1))
         # *-----------------------------------------------------------------------------
         # * Levelization of NCAP_PKCNT
         project(source=ncap_pkcnt, target=RtpIshpr)
-        flo_pkcoi[Rtp[r, t, p], c, s].where[Trackc[r, c] & PrcPkno[r, p]] = 0
+        flo_pkcoi[Rtp[r, t, p], c, s].where[Trackc[r, c].where[PrcPkno[r, p]]] = 0
         Trackpc[Rpc[r, p, c]].where[
-            Top[Rpc, "OUT"] + RpcIre[Rpc, "IMP"] & Trackc[r, c]
+            (Top[Rpc, "OUT"] + RpcIre[Rpc, "IMP"]).where[Trackc[r, c]]
         ] = True
 
         RtpGrp[RtpIshpr[Rtp[r, v, p]], c, io[ips]].where[
-            Sum(Rcs[r, c, s].where[~ncap_pkcnt[r, v, p, s]], 1) & Trackpc[r, p, c]
+            Sum(Rcs[r, c, s].where[~ncap_pkcnt[r, v, p, s]], 1).where[Trackpc[r, p, c]]
         ] = True
         # *-----------------------------------------------------------------------------
         # * Aggregation/inheritance to target timeslices
@@ -215,11 +215,12 @@ class PpLvlpkMod(GamsClass):
                                 ts_array[s]
                                 + Sum(
                                     RsBelow[r, allts, s].where[
-                                        ~Sum(
-                                            sl.where[RsBelow[r, allts, sl]],
-                                            TsMap[r, sl, s] * ts_array[sl],
-                                        )
-                                        & ts_array[allts]
+                                        (
+                                            ~Sum(
+                                                sl.where[RsBelow[r, allts, sl]],
+                                                TsMap[r, sl, s] * ts_array[sl],
+                                            )
+                                        ).where[ts_array[allts]]
                                     ],
                                     ts_array[allts],
                                 )
@@ -237,7 +238,7 @@ class PpLvlpkMod(GamsClass):
         # * If no PKCNT provided, copy NCAP_AF if PRC_PKAF; otherwise set default 1
         with Loop(Trackpc[r, p, c]):
             PrcTs2[r, p, s].where[
-                ~Sum(Rtp[r, v, p], ncap_pkcnt[Rtp, s]) & Rcs[r, c, s]
+                (~Sum(Rtp[r, v, p], ncap_pkcnt[Rtp, s])).where[Rcs[r, c, s]]
             ] = True
         ncap_pkcnt[r, year, p, s].where[ncap_pkcnt[r, year, p, s] == 0] = 0
         ncap_pkcnt[Rtp[r, v, p], s].where[PrcTs2[r, p, s]] = (Number(1)).where[

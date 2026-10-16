@@ -168,9 +168,9 @@ class GasgridsVda(GamsClass):
         g.Trackc[r, c] = sparse(Sum(g.NrgGmap[r, "GAS", c], g.gg_dens[r, c]))
         # Collect gas grid nodes according to GG_DEMS
         with Loop(g.GrGrid[j, g.Trackc]):
-            g.gg_dens[r, c].where[(~g.gg_dens[r, c]) & g.GrGrid[j, r, c]] = g.gg_dens[
-                g.Trackc
-            ]
+            g.gg_dens[r, c].where[(~g.gg_dens[r, c]).where[g.GrGrid[j, r, c]]] = (
+                g.gg_dens[g.Trackc]
+            )
         project(source=g.gg_dens, target=g.Trackc)
 
     def prepare_control_sets(self: GasgridsVda) -> None:
@@ -505,7 +505,7 @@ class GasgridsVda(GamsClass):
         g.VAR_GG_PDIF.fx[g.GgRtpc[Reg, t, p, Com], r, c, s].where[
             (
                 (~(g.GgLink[Reg, p, Com, r, c])).where[
-                    g.GgLink[r, p, c, Reg, Com] & g.PrcTs[Reg, p, s]
+                    g.GgLink[r, p, c, Reg, Com].where[g.PrcTs[Reg, p, s]]
                 ]
             )
         ] = 0.0
@@ -647,8 +647,9 @@ class GasgridsVda(GamsClass):
         g.eq_gg_gama[g.GgRtpc[*r_t_GP, g.p, g.c], g.Reg, g.Com, rts_GP].where[
             (
                 g.PrcTs[g.r, g.p, g.s].where[
-                    g.GgLink[g.r, g.p, g.c, g.Reg, g.Com]
-                    & g.gg_gamma[g.r, g.t, g.p, g.c]
+                    g.GgLink[g.r, g.p, g.c, g.Reg, g.Com].where[
+                        g.gg_gamma[g.r, g.t, g.p, g.c]
+                    ]
                 ]
             )
         ] = (
@@ -664,8 +665,7 @@ class GasgridsVda(GamsClass):
                     (
                         g.GgLink[g.Reg, g.p, g.Com, g.r, g.c].where[g.bd[g.lA]]
                         + g.ips[g.lA].where[((~(g.gg_m1)) | (g.GgWtx[g.r, g.p, g.c]))]
-                    )
-                    & g.GgLink[g.r, g.p, g.c, g.Rc]
+                    ).where[g.GgLink[g.r, g.p, g.c, g.Rc]]
                 ]
             )
         ] = (
@@ -702,9 +702,11 @@ class GasgridsVda(GamsClass):
         g.eq_gg_weymtx[g.GgRtpc[*r_t_GP, g.p, g.c], g.Reg, g.Com, rts_GP, g.Omg].where[
             (
                 g.gg_pp[g.r, g.t, g.p, g.c, "UP", g.Omg].where[
-                    g.PrcTs[g.r, g.p, g.s]
-                    & g.GgLink[g.r, g.p, g.c, g.Reg, g.Com]
-                    & g.GgWtx[g.r, g.p, g.c]
+                    g.PrcTs[g.r, g.p, g.s].where[
+                        g.GgLink[g.r, g.p, g.c, g.Reg, g.Com].where[
+                            g.GgWtx[g.r, g.p, g.c]
+                        ]
+                    ]
                 ]
             )
         ] = g.VAR_GG_MF[g.r, g.t, g.p, g.c, g.Reg, g.Com, g.s] <= g.gg_kgf[
@@ -732,9 +734,11 @@ class GasgridsVda(GamsClass):
         g.eq_gg_hlip[g.GgRtpc[*r_t_GP, g.p, g.c], g.Reg, g.Com, rts_GP].where[
             (
                 g.PrcTs[g.r, g.p, g.s].where[
-                    g.gg_klp[g.r, g.t, g.p, g.c]
-                    & g.GgLink[g.r, g.p, g.c, g.Reg, g.Com]
-                    & g.GgArc[g.r, g.c, g.Reg, g.Com]
+                    g.gg_klp[g.r, g.t, g.p, g.c].where[
+                        g.GgLink[g.r, g.p, g.c, g.Reg, g.Com].where[
+                            g.GgArc[g.r, g.c, g.Reg, g.Com]
+                        ]
+                    ]
                 ]
             )
         ] = macro.var_gg_hlip_GP(g.r, g.t, g.p, g.s) == macro.var_gg_hlip_GP(
@@ -768,8 +772,9 @@ class GasgridsVda(GamsClass):
         g.eq_gg_hlev[g.GgRtpc[*r_t_GP, g.p, g.c], g.Reg, g.Com, rts_GP].where[
             (
                 g.PrcTs[g.r, g.p, g.s].where[
-                    g.GgLink[g.r, g.p, g.c, g.Reg, g.Com]
-                    & g.GgArc[g.r, g.c, g.Reg, g.Com]
+                    g.GgLink[g.r, g.p, g.c, g.Reg, g.Com].where[
+                        g.GgArc[g.r, g.c, g.Reg, g.Com]
+                    ]
                 ]
             )
         ] = (
@@ -789,9 +794,9 @@ class GasgridsVda(GamsClass):
         ].where[
             (
                 (~(g.GgWtx[g.r, g.p, g.c].where[g.GgO[g.j]])).where[
-                    g.GgLink[g.Reg, g.p, g.Com, g.r, g.c]
-                    & g.PrcTs[g.r, g.p, g.s]
-                    & g.GgLink[g.r, g.p, g.c, g.Rc]
+                    g.GgLink[g.Reg, g.p, g.Com, g.r, g.c].where[
+                        g.PrcTs[g.r, g.p, g.s].where[g.GgLink[g.r, g.p, g.c, g.Rc]]
+                    ]
                 ]
             )
         ] = (
@@ -819,7 +824,7 @@ class GasgridsVda(GamsClass):
         g.eq_gg_pdif2[g.GgRtpc[*r_t_GP, g.p, g.c], g.Reg, g.Com, rts_GP].where[
             (
                 g.GgLink[g.Reg, g.p, g.Com, g.r, g.c].where[
-                    g.PrcTs[g.r, g.p, g.s] & g.GgTop[g.r, g.c, g.Reg, g.Com, g.p]
+                    g.PrcTs[g.r, g.p, g.s].where[g.GgTop[g.r, g.c, g.Reg, g.Com, g.p]]
                 ]
             )
         ] = (
@@ -832,10 +837,11 @@ class GasgridsVda(GamsClass):
         g.eq_gg_step[g.GgRtpc[*r_t_GP, g.p, g.c], g.Rc[g.Reg, g.Com], rts_GP].where[
             (
                 ((~(g.gg_m1)) | (0.0)).where[
-                    g.PrcTs[g.r, g.p, g.s]
-                    & g.GgWink[g.Reg, g.p, g.Com, g.r, g.c]
-                    & g.GgWink[g.r, g.p, g.c, g.Rc]
-                    & g.GgArc[g.r, g.c, g.Rc]
+                    g.PrcTs[g.r, g.p, g.s].where[
+                        g.GgWink[g.Reg, g.p, g.Com, g.r, g.c].where[
+                            g.GgWink[g.r, g.p, g.c, g.Rc].where[g.GgArc[g.r, g.c, g.Rc]]
+                        ]
+                    ]
                 ]
             )
         ] = (
@@ -855,7 +861,7 @@ class GasgridsVda(GamsClass):
         ].where[
             (
                 g.PrcTs[g.r, g.p, g.s].where[
-                    g.GgWink[g.r, g.p, g.c, g.Rc] & g.GgArc[g.r, g.c, g.Rc]
+                    g.GgWink[g.r, g.p, g.c, g.Rc].where[g.GgArc[g.r, g.c, g.Rc]]
                 ]
             )
         ] = (

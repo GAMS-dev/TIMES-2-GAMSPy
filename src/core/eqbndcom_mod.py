@@ -78,7 +78,9 @@ class EqbndcomMod(GamsClass):
 
         eq[g.Rtc[*r_t, c], s, *swt].where[
             g.RcsComts[r, c, s].where[
-                ~g.ComTs[r, c, s] & cc.arg3 & com_bnd_param[r, t, c, s, cc.arg2]
+                (~g.ComTs[r, c, s]).where[
+                    cc.arg3.where[com_bnd_param[r, t, c, s, cc.arg2]]
+                ]
             ]
         ] = generate_equation(
             # sum over all possible commodity flow at/below TS-level

@@ -150,10 +150,11 @@ class EqobjinvRpt(GamsClass):
         # Cases I - Investment Cost and II - Taxes/Subsidies
         # ------------------------------------------------------------------------------
         obj_sumik[r, k, p, cur].where[
-            macro.obj_icost_GP(r, k, p, cur)
-            + macro.obj_itax_GP(r, k, p, cur)
-            + macro.obj_isub_GP(r, k, p, cur)
-            & NcapYes[r, "0", p]
+            (
+                macro.obj_icost_GP(r, k, p, cur)
+                + macro.obj_itax_GP(r, k, p, cur)
+                + macro.obj_isub_GP(r, k, p, cur)
+            ).where[NcapYes[r, "0", p]]
         ] = (
             macro.obj_icost_GP(r, k, p, cur)
             + macro.obj_itax_GP(r, k, p, cur)

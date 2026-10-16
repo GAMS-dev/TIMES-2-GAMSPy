@@ -217,7 +217,7 @@ class CurexGms(GamsClass):
         Rxx.setRecords(None)
         with Loop(
             Domain(CurMap[Rdcur[r, cur], curr], cru).where[
-                ~Rdcur[r, curr] & CurMap[r, curr, cru]
+                (~Rdcur[r, curr]).where[CurMap[r, curr, cru]]
             ]
         ):
             Rxx[r, curr, cru].where[~r_curex[r, cru, cur]] = True

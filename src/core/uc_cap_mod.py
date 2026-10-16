@@ -97,7 +97,9 @@ def uc_cap_mod(g: TimesModelClass, config: UcCapModConfig) -> Expression | Sum:
 
     # * Subtract offline capacity if requested
     sub_expr = Sum(
-        g.Rtp[r, cc.arg3, p].where[g.RpUpl[r, p, "FX"] & g.UcGmapP[r, ucn, "CAP", p]],
+        g.Rtp[r, cc.arg3, p].where[
+            g.RpUpl[r, p, "FX"].where[g.UcGmapP[r, ucn, "CAP", p]]
+        ],
         Number(SpecialValues.EPS)
         + uc_cap
         * Product(g.UcAttr[r, ucn, cc.arg4, "CAP", "CAPACT"], g.prc_capact[r, p])

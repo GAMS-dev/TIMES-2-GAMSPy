@@ -162,7 +162,7 @@ def bnd_flo_mod_GP(
         # As BND_ACT has been set before this, MAX/MIN can be used; FX bound consistency cannot be guaranteed
         with Loop(
             RtpcsVarf[r, t, p, c, s].where[
-                (~PrcVint[r, p] * RpcAct[r, p, c]) & flo_bnd[r, t, p, c, s, "LO"]
+                (~PrcVint[r, p] * RpcAct[r, p, c]).where[flo_bnd[r, t, p, c, s, "LO"]]
             ]
         ):
             if restrict:
@@ -177,7 +177,7 @@ def bnd_flo_mod_GP(
                 )
         with Loop(
             RtpcsVarf[r, t, p, c, s].where[
-                (~PrcVint[r, p] * RpcAct[r, p, c]) & flo_bnd[r, t, p, c, s, "UP"]
+                (~PrcVint[r, p] * RpcAct[r, p, c]).where[flo_bnd[r, t, p, c, s, "UP"]]
             ]
         ):
             if restrict:
@@ -192,7 +192,7 @@ def bnd_flo_mod_GP(
                 )
         with Loop(
             RtpcsVarf[r, t, p, c, s].where[
-                (~PrcVint[r, p] * RpcAct[r, p, c]) & flo_bnd[r, t, p, c, s, "FX"]
+                (~PrcVint[r, p] * RpcAct[r, p, c]).where[flo_bnd[r, t, p, c, s, "FX"]]
             ]
         ):
             if restrict:

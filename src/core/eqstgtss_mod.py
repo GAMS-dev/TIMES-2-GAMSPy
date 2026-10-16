@@ -146,7 +146,7 @@ class EqstgtssMod(GamsClass):
         eq_stgtss = g.get_equation(f"{self.env.eq}_stgtss")
 
         eq_stgtss[RtpVintyr[*r_v_t, p], rts, *swt].where[
-            RpsStg[r, p, s] & RpStg[r, p]
+            RpsStg[r, p, s].where[RpStg[r, p]]
         ] = (
             VAR_ACT[r, v, t, p, s, *sow]
             == Sum(
@@ -157,7 +157,7 @@ class EqstgtssMod(GamsClass):
                         Domain(RpcsVar[RpcStg[r, p, c], ts], TsMap[r, ts, allts]),
                         (
                             VAR_SIN[r, v, t, p, c, ts, *sow].where[
-                                Top[r, p, c, "IN"] & PrcNstts[r, p, ts]
+                                Top[r, p, c, "IN"].where[PrcNstts[r, p, ts]]
                             ]
                             - VAR_SOUT[r, v, t, p, c, ts, *sow].where[
                                 Top[r, p, c, "OUT"].where[
@@ -219,7 +219,7 @@ class EqstgtssMod(GamsClass):
         eq_stsbal = g.get_equation(f"{self.env.eq}_stsbal")
 
         eq_stsbal[RtpVintyr[*r_v_t, p], tsl, rts, lA, *swt].where[
-            TsGroup[r, tsl, s] & PrcTs[r, p, s] & RpStl[r, p, tsl, lA]
+            TsGroup[r, tsl, s].where[PrcTs[r, p, s].where[RpStl[r, p, tsl, lA]]]
         ] = Sum(
             RsBelow[r, Annual, s],
             VAR_ACT[r, v, t, p, s, *sow]
@@ -284,9 +284,11 @@ class EqstgtssMod(GamsClass):
         # balancer flow
         # --- Levelizer Equation ---
         g.eq_stslev[RtpVintyr[*r_v_t, p], tsl, rts, *swx].where[
-            swtx.where[stoal[r, s] == prc_sgl[r, p]]
-            & TsGroup[r, tsl, s]
-            & RpStl[r, p, tsl, "UP"]
+            swtx.where[
+                (stoal[r, s] == prc_sgl[r, p]).where[
+                    TsGroup[r, tsl, s].where[RpStl[r, p, tsl, "UP"]]
+                ]
+            ]
         ] = Sum(
             TsMap[r, ts, s].where[stoa[ts]],
             (
