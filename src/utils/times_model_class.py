@@ -2025,6 +2025,7 @@ class TimesModelClass:
     cru: Alias = None  # type: ignore[assignment] #
     sw_tprob: Parameter = None  # type: ignore[assignment] # [T,ALLSOW] SW_TPROB
     sw_unpb: Parameter = None  # type: ignore[assignment] # [LL,WW] SW_UNPB
+    sw_unpc: Parameter = None  # type: ignore[assignment] # [LL,WW] SW_UNPC
     rypm: Parameter = None  # type: ignore[assignment] #
     rycsm: Parameter = None  # type: ignore[assignment] #
     rypcsm: Parameter = None  # type: ignore[assignment] #

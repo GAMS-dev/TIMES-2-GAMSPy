@@ -30,9 +30,11 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class PextlevsStcConfig:
-    arg1: str = ""
-    arg2: str = ""
-    arg1_GP: tuple[SET_OR_ALIAS | str] | tuple[()] = ()
+    """Strongly typed data contract for pextlevs.stc."""
+
+    # %1 - SOW control, e.g. (SOW,). %2 (period control) is only used by
+    # solve_stp.py, which still calls the raw pextlevs_stc() variant.
+    arg1: tuple[SET_OR_ALIAS | str] | tuple[()] = ()
 
 
 class PextlevsStc(GamsClass):
@@ -53,19 +55,14 @@ class PextlevsStc(GamsClass):
 
     def compile(self) -> None:
         cc = self.config
-        if cc.arg2 != "":
+        if not cc.arg1:
             raise NotImplementedError(
-                "Period control (arg2) is only supported by the raw GAMS variant of "
-                "pextlevs.stc, which is inlined into GAMS control flow by solve_stp.py."
-            )
-        if not cc.arg1_GP:
-            raise NotImplementedError(
-                f"No GAMSPy handle for the SOW control (arg1={cc.arg1!r}) of pextlevs.stc."
+                "No GAMSPy handle for the SOW control of pextlevs.stc."
             )
 
         self.tc.enqueue(
             self.exec_pextlevs_stc,
-            arg1_GP=cc.arg1_GP,
+            arg1_GP=cc.arg1,
             eq=self.env.eq,
             var=self.env.var,
             timesed=self.env.timesed,
