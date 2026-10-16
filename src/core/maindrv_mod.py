@@ -69,7 +69,7 @@ from core.ppmain_mod import PpmainMod
 from core.readbprice_mod import ReadbpriceMod
 from core.rptmain_mod import RptmainMod
 from core.rptmain_rpt import RptmainRpt
-from core.rptmain_stc import RptmainStc
+from core.rptmain_stc import RptmainStc, RptmainStcConfig
 from core.rptmain_tm import RptmainTm, RptmainTmConfig
 from core.setglobs_gms import SetglobsGms
 from core.solve_mod import SolveMod
@@ -517,12 +517,12 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
             )
         elif ext == "STC":
             self.include(
+                # maindrv.mod:126 `rptmain.%1 %1 NO_EMTY`: %1/%2 here are the
+                # extension and NO_EMTY, which have no native SOW-index handle.
                 RptmainStc(
                     tc=self.tc,
                     env=self.env,
-                    arg1=self.arg1,
-                    arg2="NO_EMTY",
-                    model_name=model_name,
+                    config=RptmainStcConfig(),
                 )
             )
         elif ext == "TM":

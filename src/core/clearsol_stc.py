@@ -137,8 +137,8 @@ def clearsol_stc_GP(
     g.eql_actbnd.setRecords(None)
 
 
-# The raw GAMS variant is still needed by rptmain_stc.py and (via the raw GAMS variant of
-# pextlevs.stc) solve_stp.py, which $BATINCLUDE clearsol.stc inside GAMS control flow that has
+# The raw GAMS variant is still needed by solve_stp.py (via the raw GAMS variant of
+# pextlevs.stc), which $BATINCLUDEs clearsol.stc inside GAMS control flow that has
 # not been translated yet.
 def clearsol_stc(var_dam_defined: bool, var_scap_defined: bool) -> str:
     return rf"""

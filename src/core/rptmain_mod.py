@@ -32,7 +32,7 @@ from core.rpt_ext_mlf import RptExtMlf
 from core.rpt_ext_msa import RptExtMsa
 from core.rptlite_rpt import RptliteRpt, RptliteRptConfig
 from core.rptmain_rpt import RptmainRpt
-from core.rptmain_stc import RptmainStc
+from core.rptmain_stc import RptmainStc, RptmainStcConfig
 from core.rptmain_tm import RptmainTm, RptmainTmConfig
 from core.solputta_ans import SolputtaAns
 from core.solsetv_v3 import SolsetvV3
@@ -123,13 +123,12 @@ class RptmainMod(GamsClass):
                         RptmainStc(
                             self.tc,
                             self.env,
-                            arg1="SOW",
-                            arg2=self.env.sws,
-                            model_name=self.model_name,
-                            arg1_GP=(self.tc.Sow,),
-                            arg3="'1'",
-                            arg4=",'1')",
-                            arg3_GP=("1",),
+                            config=RptmainStcConfig(
+                                arg1=(self.tc.Sow,),
+                                arg2=self.env.sws_GP,
+                                arg3=("1",),
+                                arg4=("1",),
+                            ),
                         )
                     )
 

@@ -26,7 +26,7 @@ from core.par_uc_rpt import (
     par_uc_rpt_GP,
 )
 from core.rpt_obj_rpt import RptObjRptConfig, rpt_obj_rpt, rpt_obj_rpt_GP
-from core.rptmisc_rpt import rptmisc_rpt, rptmisc_rpt_GP
+from core.rptmisc_rpt import RptmiscRptConfig, rptmisc_rpt, rptmisc_rpt_GP
 from core.sol_flo_red import SolFloRedConfig, sol_flo_red, sol_flo_red_GP
 from core.sol_ire_rpt import SolIreRptConfig, sol_ire_rpt, sol_ire_rpt_GP
 from core.solsetv_v3 import SolsetvV3
@@ -1097,11 +1097,7 @@ def rptlite_rpt_GP(
     # * Miscellaneous reportings
     rptmisc_rpt_GP(
         g=g,
-        arg1=arg1,
-        arg2=arg3,
-        arg3=sow,
-        arg4=sws,
-        arg5=sow,
+        cc=RptmiscRptConfig(arg1=arg1, arg2=arg3, arg3=sow, arg4=sws, arg5=sow),
         var=var,
         cufscal=cufscal,
         sysprefix=sysprefix,

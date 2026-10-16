@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from gamspy import (
@@ -21,6 +21,7 @@ from gamspy import (
     Else,
     If,
     Loop,
+    Number,
     Ord,
     Product,
     Set,
@@ -37,7 +38,7 @@ from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
     from gamspy import Alias
-    from gamspy._symbols.implicits import ImplicitSet
+    from gamspy._symbols.implicits import ImplicitParameter, ImplicitSet
 
     from core.utils import SowGPType
     from utils.compile_environment import CompileEnvironment
@@ -56,10 +57,12 @@ class RptmiscRptConfig:
     arg2: tuple[Set | Alias | str, ...] | tuple[()] = ()
     # %3 - %SOW%: the trailing SOW index of the solution variables
     arg3: tuple[Set | Alias | str, ...] | tuple[()] = ()
-    # %4 / %5 - extra trailing index/weight of the %VART%/%VAR% variables;
-    # only supplied by rptmain.stc, which is not yet routed through this class
-    arg4: tuple[Set | Alias | str, ...] | tuple[()] = ()
+    # %4 / %5 - extra trailing index and weight of the %VART% / %VAR% marginals:
+    # rptmain.stc passes %4 = ,W)*SW_UNPB(T,W) and %5 = ,SOW)*SW_UNPB('0',SOW
+    arg4: tuple[Set | Alias | ImplicitSet | str, ...] | tuple[()] = ()
+    arg4_weight: ImplicitParameter | Number = field(default_factory=lambda: Number(1))
     arg5: tuple[Set | Alias | str, ...] | tuple[()] = ()
+    arg5_weight: ImplicitParameter | Number = field(default_factory=lambda: Number(1))
 
 
 class RptmiscRpt(GamsClass):
@@ -73,35 +76,19 @@ class RptmiscRpt(GamsClass):
         self,
         tc: TimesModelClass,
         env: CompileEnvironment,
-        config: RptmiscRptConfig | None = None,
+        config: RptmiscRptConfig,
     ):
         self.env = env.fork()
         self._sub_modules = {}
         self.tc = tc
-        self.config = config if config is not None else RptmiscRptConfig()
+        self.config = config
         self.compile()
 
     def compile(self) -> None:
         cc = self.config
-        if cc.arg4:
-            # A non-blank %4 (this class's arg4) is only ever supplied by
-            # rptmain.stc's own BATINCLUDE -- no other real caller passes one
-            # (rptmain.tm, rptlite.rpt and rpt_ext.mlf leave it blank). That
-            # caller's raw text still goes through the legacy
-            # module-level rptmisc_rpt() function directly, not this class, so
-            # a non-blank arg4 reaching here is genuinely unimplemented rather
-            # than silently wrong -- fail loudly instead of guessing how to
-            # route it through wrap_in_sum/vart_domain.
-            raise NotImplementedError(
-                "rptmisc.rpt: a non-blank %4 (this class's arg4) is not supported."
-            )
         self.tc.enqueue(
             self.exec_rptmisc_rpt_GP,
-            arg1=cc.arg1,
-            arg2=cc.arg2,
-            arg3=cc.arg3,
-            arg4=cc.arg4,
-            arg5=cc.arg5,
+            config=cc,
             var=self.env.var,
             cufscal=self.env.cufscal,
             var_uc=self.env.var_uc,
@@ -120,11 +107,7 @@ class RptmiscRpt(GamsClass):
 
     def exec_rptmisc_rpt_GP(
         self: RptmiscRpt,
-        arg1: str,
-        arg2: tuple[Set | Alias | str, ...] | tuple[()],
-        arg3: tuple[Set | Alias | str, ...] | tuple[()],
-        arg4: tuple[Set | Alias | str, ...] | tuple[()],
-        arg5: tuple[Set | Alias | str, ...] | tuple[()],
+        config: RptmiscRptConfig,
         var: str,
         cufscal: int,
         var_uc: str,
@@ -142,11 +125,7 @@ class RptmiscRpt(GamsClass):
     ) -> None:
         rptmisc_rpt_GP(
             g=self.tc,
-            arg1=arg1,
-            arg2=arg2,
-            arg3=arg3,
-            arg4=arg4,
-            arg5=arg5,
+            cc=config,
             var=var,
             cufscal=cufscal,
             var_uc=var_uc,
@@ -167,11 +146,7 @@ class RptmiscRpt(GamsClass):
 def rptmisc_rpt_GP(
     *,
     g: TimesModelClass,
-    arg1: str,
-    arg2: tuple[Set | Alias | str, ...] | tuple[()],
-    arg3: tuple[Set | Alias | str, ...] | tuple[()],
-    arg4: tuple[Set | Alias | ImplicitSet | str, ...] | tuple[()],
-    arg5: tuple[Set | Alias | str, ...] | tuple[()],
+    cc: RptmiscRptConfig,
     var: str,
     cufscal: int,
     var_uc: str,
@@ -187,6 +162,12 @@ def rptmisc_rpt_GP(
     if_defined_eqe_ucrtp: bool,
     if_not_defined_eq_g_ucmax: bool,
 ) -> None:
+    """rptmisc.rpt.
+
+    A non-blank %4 also closes the ``SUM(`` that %VART% opens, hence the
+    wrap_in_sum around the %4 terms.
+    """
+    arg1, arg2, arg3 = cc.arg1, cc.arg2, cc.arg3
     par_actl = g.get_parameter(f"{arg1}PAR_ACTL")
     par_actm = g.get_parameter(f"{arg1}PAR_ACTM")
     par_capl = g.get_parameter(f"{arg1}PAR_CAPL")
@@ -551,7 +532,9 @@ def rptmisc_rpt_GP(
         VAR_CUMFLO.l[g.r, g.p, g.c, g.year, g.ll, *arg3] * cufscal
     )
     par_cumflom[*arg2, g.r, g.p, g.c, g.year, g.ll] = sparse(
-        VAR_CUMFLO.m[g.r, g.p, g.c, g.year, g.ll, *arg5] * (1.0 / cufscal)
+        VAR_CUMFLO.m[g.r, g.p, g.c, g.year, g.ll, *cc.arg5]
+        * cc.arg5_weight
+        * (1.0 / cufscal)
     )
     par_cumcst[*arg2, g.r, g.year, g.ll, g.costagg, g.cur] = sparse(
         VAR_CUMCST.l[g.r, g.year, g.ll, g.costagg, g.cur, *arg3]
@@ -628,26 +611,52 @@ def rptmisc_rpt_GP(
         )
         # Marginals
         par_ucsm[*arg2, g.ucn, g.r, g.t, g.Annual].where[g.UcRSum[g.r, g.ucn]] = sparse(
-            VART_UCT.m[g.ucn, g.t, *arg4] * g.r_df[g.r, g.t]
+            wrap_in_sum(
+                target=VART_UCT.m[g.ucn, g.t, *cc.arg4] * cc.arg4_weight,
+                domain=vart_domain,
+            )
+            * g.r_df[g.r, g.t]
         )
         par_ucsm[*arg2, g.ucn, g.r, g.t, g.s].where[g.UcTsEach[g.r, g.ucn, g.s]] = (
-            sparse(VART_UCTS.m[g.ucn, g.t, g.s, *arg4] * g.r_df[g.r, g.t])
+            sparse(
+                wrap_in_sum(
+                    target=VART_UCTS.m[g.ucn, g.t, g.s, *cc.arg4] * cc.arg4_weight,
+                    domain=vart_domain,
+                )
+                * g.r_df[g.r, g.t]
+            )
         )
-        par_ucsm[*arg2, g.ucn, "NONE", "NONE", "NONE"] = sparse(VAR_UC.m[g.ucn, *arg5])
+        par_ucsm[*arg2, g.ucn, "NONE", "NONE", "NONE"] = sparse(
+            VAR_UC.m[g.ucn, *cc.arg5] * cc.arg5_weight
+        )
         par_ucsm[*arg2, g.ucn, g.r, "NONE", "NONE"] = sparse(
-            VAR_UCR.m[g.ucn, g.r, *arg5]
+            VAR_UCR.m[g.ucn, g.r, *cc.arg5] * cc.arg5_weight
         )
         par_ucsm[*arg2, g.ucn, "NONE", g.t, "NONE"] = sparse(
-            VART_UCT.m[g.ucn, g.t, *arg4]
+            wrap_in_sum(
+                target=VART_UCT.m[g.ucn, g.t, *cc.arg4] * cc.arg4_weight,
+                domain=vart_domain,
+            )
         )
         par_ucsm[*arg2, g.ucn, g.r, g.t, "NONE"] = sparse(
-            VART_UCRT.m[g.ucn, g.r, g.t, *arg4] * g.r_df[g.r, g.t]
+            wrap_in_sum(
+                target=VART_UCRT.m[g.ucn, g.r, g.t, *cc.arg4] * cc.arg4_weight,
+                domain=vart_domain,
+            )
+            * g.r_df[g.r, g.t]
         )
         par_ucsm[*arg2, g.ucn, "NONE", g.t, g.s] = sparse(
-            VART_UCTS.m[g.ucn, g.t, g.s, *arg4]
+            wrap_in_sum(
+                target=VART_UCTS.m[g.ucn, g.t, g.s, *cc.arg4] * cc.arg4_weight,
+                domain=vart_domain,
+            )
         )
         par_ucsm[*arg2, g.ucn, g.r, g.t, g.s] = sparse(
-            VART_UCRTS.m[g.ucn, g.r, g.t, g.s, *arg4] * g.r_df[g.r, g.t]
+            wrap_in_sum(
+                target=VART_UCRTS.m[g.ucn, g.r, g.t, g.s, *cc.arg4] * cc.arg4_weight,
+                domain=vart_domain,
+            )
+            * g.r_df[g.r, g.t]
         )
 
         # UCMAX equations
@@ -1088,10 +1097,9 @@ def rptmisc_rpt_GP(
 
 
 # NOTE: The module-level raw-GAMS-string generator below is kept -- not a
-# leftover -- because it is still imported and called directly by two other
-# not-yet-translated modules. This function
-# should be deleted once rptlite_rpt.py and rptmain_stc.py are themselves
-# translated to call the native class.
+# leftover -- because it is still imported and called directly by
+# rptlite_rpt.py, which is not yet translated. This function
+# should be deleted once rptlite_rpt.py calls the native class.
 
 
 def rptmisc_rpt(
