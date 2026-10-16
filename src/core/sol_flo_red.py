@@ -324,7 +324,9 @@ def sol_flo_red_GP(
     # FFUNC substituted flows
     # arg3 != ".M" here (handled above), so the bare ACT reference is .L
     target[g.RtpVintyr[*rvtp], g.c, g.s, *arg5].where[
-        g.RtpcsVarf[g.r, g.t, g.p, g.c, g.s].where[arg6] & g.RpcFfunc[g.r, g.p, g.c]
+        g.RtpcsVarf[g.r, g.t, g.p, g.c, g.s].where[
+            arg6.where[g.RpcFfunc[g.r, g.p, g.c]]
+        ]
     ] = Sum(
         Domain(g.RpcAct[g.r, g.p, g.Com], g.RsTree[g.r, g.s, g.ts]).where[
             v_act.l[*rvtp, g.ts, *arg5]
@@ -337,7 +339,7 @@ def sol_flo_red_GP(
 
     # Emission flows
     target[g.RtpVintyr[*rvtp], g.c, g.s, *arg5].where[
-        g.RtpcsVarf[g.r, g.t, g.p, g.c, g.s].where[arg6] & g.RpcEmis[g.r, g.p, g.c]
+        g.RtpcsVarf[g.r, g.t, g.p, g.c, g.s].where[arg6.where[g.RpcEmis[g.r, g.p, g.c]]]
     ] = Sum(
         Domain(g.FsEmit[g.r, g.p, g.c, g.cg1, g.Com], g.RsTree[g.r, g.s, g.ts]).where[
             target[*rvtp, g.Com, g.ts, *arg5]

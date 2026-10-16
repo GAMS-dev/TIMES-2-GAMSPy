@@ -101,7 +101,7 @@ class PpmExtVda(GamsClass):
         g.flo_sum[g.Rtp[g.r, g.v, g.p], g.Com, g.c, g.Com, g.s].where[
             (
                 (~(g.flo_sum[g.Rtp, g.Com, g.c, g.Com, g.s])).where[
-                    g.RpcsVar[g.r, g.p, g.c, g.s] & g.FsEmcb[g.r, g.p, g.Com, g.c]
+                    g.RpcsVar[g.r, g.p, g.c, g.s].where[g.FsEmcb[g.r, g.p, g.Com, g.c]]
                 ]
             )
         ] = g.vda_emcb[g.r, g.v, g.c, g.Com]
@@ -394,8 +394,9 @@ class PpmExtVda(GamsClass):
         g.Rvp[g.Rtp[g.r, g.v, g.p]].where[
             (
                 (~(g.RpsCaflac[g.r, g.p, "ANNUAL", "UP"])).where[
-                    (g.ncap_chpr[g.Rtp, "UP"] * g.ncap_afa[g.Rtp, "UP"] > 0.0)
-                    & g.Chp[g.r, g.p]
+                    (g.ncap_chpr[g.Rtp, "UP"] * g.ncap_afa[g.Rtp, "UP"] > 0.0).where[
+                        g.Chp[g.r, g.p]
+                    ]
                 ]
             )
         ] = True
@@ -443,8 +444,9 @@ class PpmExtVda(GamsClass):
                         (mod(g.prc_ymin[g.r, g.p], 2.0) * 2.0 - 1.0)
                         * (1.0 - Number(2.0).where[g.Bdupx[g.bd]])
                         < 0.0
-                    )
-                    & mod(g.prc_ymin[g.r, g.p], 7.0 - Number(4.0).where[g.v[g.ll]])
+                    ).where[
+                        mod(g.prc_ymin[g.r, g.p], 7.0 - Number(4.0).where[g.v[g.ll]])
+                    ]
                 ]
             )
         ] = sparse(g.ncap_afx[g.r, g.ll, g.p])

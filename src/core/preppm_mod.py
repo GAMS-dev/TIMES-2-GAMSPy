@@ -735,7 +735,7 @@ class PreppmMod(GamsClass):
         )
         # Merge special case user attributes to generic case
         flo_mark[r, ll, p, c, bd].where[
-            ~Rpc[r, p, c] & Rc[r, c] & flo_mark[r, ll, p, c, bd]
+            (~Rpc[r, p, c]).where[Rc[r, c].where[flo_mark[r, ll, p, c, bd]]]
         ] = 0
         prc_mark[r, ll, p, p, c, bd].where[
             ((~Rpc[r, p, c]) | (flo_mark[r, "0", p, c, bd] > 1)).where[
@@ -797,14 +797,14 @@ class PreppmMod(GamsClass):
         project(source=flo_sub, target=RpcCur, direction="left")
         ObjVflo[RpcCur, "SUB"] = sparse(ObjVflo[RpcCur, "TAX"])
         flo_tax[r, ll.lag(Ord(ll), "circular"), p, c, s, cur].where[
-            ~flo_tax[r, dflbl, p, c, s, cur]
-            & flo_tax[r, ll, p, c, s, cur]
-            & ObjVflo[r, p, c, cur, "SUB"]
+            (~flo_tax[r, dflbl, p, c, s, cur]).where[
+                flo_tax[r, ll, p, c, s, cur].where[ObjVflo[r, p, c, cur, "SUB"]]
+            ]
         ] = 3
         flo_sub[r, ll.lag(Ord(ll), "circular"), p, c, s, cur].where[
-            ~flo_sub[r, dflbl, p, c, s, cur]
-            & flo_sub[r, ll, p, c, s, cur]
-            & ObjVflo[r, p, c, cur, "SUB"]
+            (~flo_sub[r, dflbl, p, c, s, cur]).where[
+                flo_sub[r, ll, p, c, s, cur].where[ObjVflo[r, p, c, cur, "SUB"]]
+            ]
         ] = 3
 
     def exec4(self) -> None:

@@ -1302,8 +1302,9 @@ class PpmainMod(GamsClass):
         g.Rtp[g.r, g.pyr, g.p].where[
             (
                 g.Rp[g.r, g.p].where[
-                    (g.ncap_pasti[g.r, g.pyr, g.p] > 0.0)
-                    & g.ncap_pasti[g.r, g.pyr, g.p]
+                    (g.ncap_pasti[g.r, g.pyr, g.p] > 0.0).where[
+                        g.ncap_pasti[g.r, g.pyr, g.p]
+                    ]
                 ]
             )
         ] = True
@@ -1438,8 +1439,9 @@ class PpmainMod(GamsClass):
                             g.Rpc[g.r, g.p, g.c].where[g.ComTmap[g.r, "MAT", g.c]],
                             1.0,
                         ).where[
-                            Sum(g.PrcMap[g.r, g.Matprc, g.p], 1.0)
-                            & g.RpPgtype[g.r, g.p, "DEM"]
+                            Sum(g.PrcMap[g.r, g.Matprc, g.p], 1.0).where[
+                                g.RpPgtype[g.r, g.p, "DEM"]
+                            ]
                         ]
                     ):
                         g.PrcSpg[g.r, g.p, "MAT"] = True
@@ -1681,7 +1683,7 @@ class PpmainMod(GamsClass):
         g.Trackpc[g.RpcStg[g.r, g.p, g.c]].where[
             (
                 (g.Top[g.r, g.p, g.c, "OUT"] + g.PrcNstts[g.r, g.p, "ANNUAL"]).where[
-                    g.ComTs[g.r, g.c, "ANNUAL"] & g.PrcMap[g.r, "NST", g.p]
+                    g.ComTs[g.r, g.c, "ANNUAL"].where[g.PrcMap[g.r, "NST", g.p]]
                 ]
             )
         ] = True
@@ -1833,8 +1835,7 @@ class PpmainMod(GamsClass):
                             g.ncap_iled[g.r, g.v, g.p]
                             + g.coef_rpti[g.r, g.v, g.p] * g.ncap_tlife[g.r, g.v, g.p]
                             > g.ykval[g.v, g.t]
-                        )
-                        & g.Rtp[g.r, g.v, g.p]
+                        ).where[g.Rtp[g.r, g.v, g.p]]
                     ]
                 )
             ] = True
@@ -1852,8 +1853,9 @@ class PpmainMod(GamsClass):
             g.RtpCptyr[g.r, g.Vnt[g.v, g.t], g.p].where[
                 (
                     (g.pastsum[g.r, g.v, g.p] > g.ykval[g.v, g.t]).where[
-                        (g.b[g.v] + g.ncap_iled[g.r, g.v, g.p] < g.e[g.t] + 1.0)
-                        & g.Rtp[g.r, g.v, g.p]
+                        (g.b[g.v] + g.ncap_iled[g.r, g.v, g.p] < g.e[g.t] + 1.0).where[
+                            g.Rtp[g.r, g.v, g.p]
+                        ]
                     ]
                 )
             ] = True
@@ -2085,7 +2087,7 @@ class PpmainMod(GamsClass):
         ] = g.coef_iled[g.Rtp]
         # * defaults for CHP plants
         g.ncap_bpme[g.Rtp[g.r, g.v, g.p]].where[
-            ((~g.ncap_bpme[g.Rtp]).where[g.ncap_cdme[g.Rtp] & g.Chp[g.r, g.p]])
+            ((~g.ncap_bpme[g.Rtp]).where[g.ncap_cdme[g.Rtp].where[g.Chp[g.r, g.p]]])
         ] = 1.0
         g.ncap_chpr[g.Rtp[g.r, g.v, g.p], "UP"].where[
             (
@@ -2542,8 +2544,9 @@ class PpmainMod(GamsClass):
         g.ire_flosum[g.Rtp[g.r, g.t, g.p], g.c, g.s, g.ie, g.Com, g.io].where[
             (
                 g.RpcPg[g.r, g.p, g.c].where[
-                    g.RpAire[g.r, g.p, g.ie]
-                    & g.ire_flosum[g.Rtp, pgprim, g.s, g.ie, g.Com, g.io]
+                    g.RpAire[g.r, g.p, g.ie].where[
+                        g.ire_flosum[g.Rtp, pgprim, g.s, g.ie, g.Com, g.io]
+                    ]
                 ]
             )
         ] = g.ire_flosum[g.Rtp, pgprim, g.s, g.ie, g.Com, g.io] * (
@@ -2657,7 +2660,7 @@ class PpmainMod(GamsClass):
         g.flo_bnd[g.Rtp[g.r, g.t, g.p], g.cg[g.ComType], g.s, g.bd].where[
             (
                 g.PrcTs[g.r, g.p, g.s].where[
-                    g.RpIre[g.r, g.p] & g.flo_bdlvl[g.Rtp, g.cg, g.s, g.bd]
+                    g.RpIre[g.r, g.p].where[g.flo_bdlvl[g.Rtp, g.cg, g.s, g.bd]]
                 ]
             )
         ] = g.flo_bdlvl[g.Rtp, g.cg, g.s, g.bd] * g.g_yrfr[g.r, g.s] * 8760.0
@@ -2928,7 +2931,9 @@ class PpmainMod(GamsClass):
                             ~g.stg_sift[g.r, g.t, g.p, g.c, g.s]
                         ] = sparse(
                             g.stg_sift[g.r, g.t, g.p, g.c, g.ts].where[
-                                (g.stoal[g.r, g.s] == g.f) & g.RsBelow[g.r, g.ts, g.s]
+                                (g.stoal[g.r, g.s] == g.f).where[
+                                    g.RsBelow[g.r, g.ts, g.s]
+                                ]
                             ]
                         )
                 g.stg_sift[g.r, g.t, g.p, g.c, g.s].where[
@@ -2980,7 +2985,7 @@ class PpmainMod(GamsClass):
                     (~(g.uc_rhsrts[g.RUc, g.t, g.s, g.lA])).where[g.UcDs[g.RUc, g.tsl]]
                 ] = sparse(
                     g.uc_rhsrts[g.RUc, g.t, g.ts, g.lA].where[
-                        g.RsBelow[g.r, g.ts, g.s] & g.TsGroup[g.r, g.tsl, g.s]
+                        g.RsBelow[g.r, g.ts, g.s].where[g.TsGroup[g.r, g.tsl, g.s]]
                     ]
                 )
         with Loop(

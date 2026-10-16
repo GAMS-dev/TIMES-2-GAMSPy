@@ -161,7 +161,7 @@ class PpActefVda(GamsClass):
         eqe_acteff = g.get_equation(f"{eq}e_acteff")
 
         eqe_acteff[RtpVintyr[*r_v_t, p], cg, io, rts, *swt].where[
-            RpsS1[r, p, s] & RpgAce[r, p, cg, io]
+            RpsS1[r, p, s].where[RpgAce[r, p, cg, io]]
         ] = Sum(  # Sum over input flows
             Domain(RpcAce[r, p, c], ComGmap[r, cg, c], TsMap[r, s, ts]).where[
                 RtpcsVarf[r, t, p, c, ts]
@@ -411,7 +411,7 @@ class PpActefVda(GamsClass):
         Fscks[CgGrp[r, p, cg, c], cg, s].where[RpcsVar[r, p, c, s]] = True
         project(source=Fscks, target=Ffcks, direction="left")
         act_eff[Rtp[r, v, p], cg, s + stoa[s]].where[
-            RpsS1[r, p, s] & stoa[s] & act_eff[Rtp, cg, s]
+            RpsS1[r, p, s].where[stoa[s].where[act_eff[Rtp, cg, s]]]
         ] = 0
         act_eff[Rtp[r, v, p], cg, s].where[~act_eff[Rtp, cg, s]] = sparse(
             Sum(Ffcks[r, p, cg, cg, s], act_eff[r, v, p, cg, "ANNUAL"])

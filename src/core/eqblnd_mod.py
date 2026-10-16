@@ -119,7 +119,7 @@ class EqblndMod(GamsClass):
         eq = g.get_equation(f"EQ{self.equation_type}_BLND")
 
         eq[g.BleTp[*r_t, Ble], spe, *swx].where[
-            swtx & (g.bl_type[r, Ble, spe] == self.blnd_code)
+            swtx.where[g.bl_type[r, Ble, spe] == self.blnd_code]
         ] = generate_equation(
             Sum(
                 Opr.where[g.BleOpr[r, Ble, Opr]],

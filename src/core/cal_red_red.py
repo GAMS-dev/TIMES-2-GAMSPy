@@ -142,7 +142,9 @@ def cal_red_red_GP(
     )
     emis_term = Sum(
         Domain(g.FsEmit[r, cc.arg4, cc.arg1, cg1, com2], allts).where[
-            g.RtpcsVarf[r, cc.arg5, cc.arg4, com2, allts] & g.rs_fr[r, cc.arg3, allts]
+            g.RtpcsVarf[r, cc.arg5, cc.arg4, com2, allts].where[
+                g.rs_fr[r, cc.arg3, allts]
+            ]
         ],
         total(
             (traded * g.coef_ptran[r, vnt, cc.arg4, cg1, com2, cc.arg1, allts] * shp3)

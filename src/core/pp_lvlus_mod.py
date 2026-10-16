@@ -149,14 +149,14 @@ class PpLvlusMod(GamsClass):
                                 g.ts_array[s]
                                 + Sum(
                                     all_ts.where[
-                                        g.RsBelow[r, all_ts, s]
-                                        & (
-                                            ~Sum(
-                                                sl.where[g.RsBelow[r, all_ts, sl]],
-                                                g.TsMap[r, sl, s] * g.ts_array[sl],
-                                            )
-                                        )
-                                        & g.ts_array[all_ts]
+                                        g.RsBelow[r, all_ts, s].where[
+                                            (
+                                                ~Sum(
+                                                    sl.where[g.RsBelow[r, all_ts, sl]],
+                                                    g.TsMap[r, sl, s] * g.ts_array[sl],
+                                                )
+                                            ).where[g.ts_array[all_ts]]
+                                        ]
                                     ],
                                     g.ts_array[all_ts],
                                 )

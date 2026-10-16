@@ -150,7 +150,7 @@ class PresolveMlf(GamsClass):
         g.tm_agc[g.Mr[g.r], g.t, g.cg["AKL"], g.cg1, g.j, g.bd].where[
             (
                 (g.tm_voc[*rtcg1, g.bd] > 0.0).where[
-                    g.TmRcj[g.r, g.cg1, g.j, g.bd] & g.TmDmas[g.cg, g.cg1]
+                    g.TmRcj[g.r, g.cg1, g.j, g.bd].where[g.TmDmas[g.cg, g.cg1]]
                 ]
             )
         ] = (
@@ -168,7 +168,7 @@ class PresolveMlf(GamsClass):
         g.tm_agc[g.Mr[g.r], g.t, g.cg["YN"], g.cg1, g.j, g.bd].where[
             (
                 (g.tm_voc[*rtcg1, g.bd] > 0.0).where[
-                    g.TmRcj[g.r, g.cg1, g.j, g.bd] & g.TmDmas[g.cg, g.cg1]
+                    g.TmRcj[g.r, g.cg1, g.j, g.bd].where[g.TmDmas[g.cg, g.cg1]]
                 ]
             )
         ] = (
@@ -229,7 +229,7 @@ class PresolveMlf(GamsClass):
         g.tm_agc[g.Mr[g.r], g.t, g.cg["ACT"], g.c, g.j, g.bd].where[
             (
                 (g.tm_voc[g.r, g.t, g.c, g.bd] > 0.0).where[
-                    g.TmRcj[g.r, g.c, g.j, g.bd] & g.TmDm[g.r, g.c]
+                    g.TmRcj[g.r, g.c, g.j, g.bd].where[g.TmDm[g.r, g.c]]
                 ]
             )
         ] = (

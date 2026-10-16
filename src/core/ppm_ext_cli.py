@@ -167,7 +167,7 @@ class PpmExtCli(GamsClass):
             with Else():  # noqa: SIM117
                 with Loop(
                     Domain(Rc[r, c[cg]], CmVar).where[
-                        cm_ghgmap[r, c, CmVar] & CmEmis[CmVar]
+                        cm_ghgmap[r, c, CmVar].where[CmEmis[CmVar]]
                     ]
                 ):
                     cm_couple[CmVar, year, cmitem, "ATM"] = sparse(
@@ -227,7 +227,7 @@ class PpmExtCli(GamsClass):
         cm_stats[CmHists, ll, "ATM"] = sparse(cm_stats[CmHists, ll, "N"])
         cm_stats["FORCING", ll, CmBox] = sparse(cm_stats["DELTA", ll, CmBox])
         cm_stat0[CmVar, "LIFE"].where[
-            (cm_decay[CmVar, "UP"] > 0) & cm_decay[CmVar, "UP"]
+            (cm_decay[CmVar, "UP"] > 0).where[cm_decay[CmVar, "UP"]]
         ] = 1 / cm_decay[CmVar, "UP"]
 
         # Add missing forcings if functions defined

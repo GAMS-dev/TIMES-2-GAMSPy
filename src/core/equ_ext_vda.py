@@ -79,7 +79,7 @@ class EquExtVda(GamsClass):
         self.env.set_scoped(
             "upscap0_GP",
             macro.upscaps.render_GP().where[
-                g.PrcTs[g.r, g.p, g.s] & g.RpUpl[g.r, g.p, "FX"]
+                g.PrcTs[g.r, g.p, g.s].where[g.RpUpl[g.r, g.p, "FX"]]
             ],
         )
 

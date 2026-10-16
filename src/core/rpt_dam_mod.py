@@ -77,9 +77,9 @@ def rpt_dam_mod_GP(
         clibox_term = var_clibox.l[g.CmVar, "ATM", t, *env.sow_GP].where[
             ~g.CmKind[g.CmVar]
         ]
-        cst_dam[*sw1, r, t, c[g.cg[g.CmVar]]].where[(~g.Rc[r, c]) & g.Rxx[r, t, c]] = (
-            clitot_term + clibox_term
-        )
+        cst_dam[*sw1, r, t, c[g.cg[g.CmVar]]].where[
+            (~g.Rc[r, c]).where[g.Rxx[r, t, c]]
+        ] = clitot_term + clibox_term
 
     vart_id, vart_set = extract_var_domain(env.vart_GP)
     var_comnet = g.get_variable(f"{vart_id}_COMNET")
@@ -168,11 +168,11 @@ def rpt_dam_mod_GP(
     )
     # Complete also reporting of discounted costs
     reg_wobj[*sw1, r, "DAM", cur] = Sum(
-        g.Rxx[r, t, c].where[(~g.dam_elast[r, c, "N"]) & g.dam_step[r, c, "FX"]],
+        g.Rxx[r, t, c].where[(~g.dam_elast[r, c, "N"]).where[g.dam_step[r, c, "FX"]]],
         g.obj_pvt[r, t, cur] * dam_obj[*sw1, r, t, c, cur],
     )
     reg_wobj[*sw1, r, "DAS", cur] = Sum(
-        g.Rxx[r, t, c].where[g.dam_elast[r, c, "N"] & g.dam_step[r, c, "FX"]],
+        g.Rxx[r, t, c].where[g.dam_elast[r, c, "N"].where[g.dam_step[r, c, "FX"]]],
         g.obj_pvt[r, t, cur] * dam_obj[*sw1, r, t, c, cur],
     )
     reg_wobj[*sw1, r, "DAM-EXT+", cur] = (

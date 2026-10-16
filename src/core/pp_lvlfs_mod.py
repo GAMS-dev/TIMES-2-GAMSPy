@@ -169,7 +169,7 @@ class PpLvlfsMod(GamsClass):
         with For(z, Card(tslvl) - 2, 0, direction="downto"):  # noqa: SIM117
             with Loop(same_as(tslvl - z, "Annual")):
                 flo_sum[Rtp[r, v, p], cg, c, comgrp, ts].where[
-                    (~flo_sum[r, v, p, cg, c, comgrp, ts]) & g.RpcsVar[r, p, c, ts]
+                    (~flo_sum[r, v, p, cg, c, comgrp, ts]).where[g.RpcsVar[r, p, c, ts]]
                 ] = sparse(
                     Sum(
                         Fstsl[tslvl, r, p, cg, c, comgrp, s].where[RsBelow[r, s, ts]],

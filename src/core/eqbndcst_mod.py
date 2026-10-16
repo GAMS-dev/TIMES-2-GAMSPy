@@ -197,7 +197,7 @@ class EqbndcstMod(GamsClass):
                         g.Periodyr[g.t, g.Y],
                         g.Milestonyr[g.YEoh],
                         g.Yk[g.allyear, g.Y],
-                    ).where[g.Yk[g.Y, g.year] & g.tpulse[g.YEoh, g.Y]],
+                    ).where[g.Yk[g.Y, g.year].where[g.tpulse[g.YEoh, g.Y]]],
                     g.tpulse[g.YEoh, g.Y],
                 ),
             )
@@ -213,7 +213,7 @@ class EqbndcstMod(GamsClass):
                         g.Tpulseyr[g.t, g.Y],
                         g.Milestonyr[g.YEoh],
                         g.Yk[g.allyear, g.Y],
-                    ).where[g.Yk[g.Y, g.year] & g.tpulse[g.YEoh, g.Y]],
+                    ).where[g.Yk[g.Y, g.year].where[g.tpulse[g.YEoh, g.Y]]],
                     g.tpulse[g.YEoh, g.Y] * g.tpulse[g.t, g.Y],
                 ),
             )
@@ -333,7 +333,7 @@ class EqbndcstMod(GamsClass):
 
         # Decommissioning Costs
         decommissioning = Sum(
-            g.Rtp[r, t, p].where[Yk[tt, t] & macro.obj_dcost_GP(r, t, p, cur)],
+            g.Rtp[r, t, p].where[Yk[tt, t].where[macro.obj_dcost_GP(r, t, p, cur)]],
             Sum(
                 g.ObjSumiii[r, t, p, KEoh, k, ll].where[Yk[allyear, ll]],
                 macro.obj_dcost_GP(r, k, p, cur)
@@ -355,7 +355,7 @@ class EqbndcstMod(GamsClass):
             """The INVTAX / INVSUB components, driven by OBJ_ITAX / OBJ_ISUB."""
             return Sum(
                 g.ObjSumii[r, t, p, age, KEoh, jot].where[
-                    Yk[tt, t] & obj_macro(r, t, p, cur)
+                    Yk[tt, t].where[obj_macro(r, t, p, cur)]
                 ],
                 Sum(
                     Domain(
@@ -531,8 +531,9 @@ class EqbndcstMod(GamsClass):
             )
             + Sum(
                 Domain(g.RpcIre[r, p, Com, ie], io).where[
-                    g.RtpcsVarf[r, t, p, Com, s]
-                    & g.ire_flosum[r, t, p, Com, s, ie, c, io]
+                    g.RtpcsVarf[r, t, p, Com, s].where[
+                        g.ire_flosum[r, t, p, Com, s, ie, c, io]
+                    ]
                 ],
                 g.ire_flosum[r, t, p, Com, s, ie, c, io]
                 * (
@@ -649,7 +650,7 @@ class EqbndcstMod(GamsClass):
         Yk1.setRecords(None)
         Yk1[tt, t].where[Yk[t, tt]] = True
         g.cst_annc[r, tt, p, t[year], "INVCOST", cur].where[
-            Yk1[tt, t] & g.RtpIan[r, tt, p, cur]
+            Yk1[tt, t].where[g.RtpIan[r, tt, p, cur]]
         ] = Sum(
             g.ObjSumii[r, tt, p, age, KEoh[ll], jot].where[
                 (Ord(ll) + Ord(age) + Ord(jot) - 1 > Ord(year)).where[Yk[t, ll]]

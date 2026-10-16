@@ -127,8 +127,12 @@ class EqstgipsMod(GamsClass):
             (
                 Sum(
                     tt[t - 1],
-                    (VARTT_ACT_V.where[RtpVintyr[r, v, tt, p] & PrcVint[r, p]])
-                    + (VARTT_ACT_TT.where[RtpVintyr[r, tt, tt, p] & (~PrcVint[r, p])]),
+                    (VARTT_ACT_V.where[RtpVintyr[r, v, tt, p].where[PrcVint[r, p]]])
+                    + (
+                        VARTT_ACT_TT.where[
+                            RtpVintyr[r, tt, tt, p].where[~PrcVint[r, p]]
+                        ]
+                    ),
                 )
                 + (
                     Sum(

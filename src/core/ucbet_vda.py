@@ -112,7 +112,7 @@ class UcbetVda(GamsClass):
 
         flow_term = Sum(
             g.RtpcsVarf[r, t, p, com, s].where[
-                g.ComGmap[r, c, com] & g.uc_flobet[ucn, r, t, p, c]
+                g.ComGmap[r, c, com].where[g.uc_flobet[ucn, r, t, p, c]]
             ],
             g.uc_flobet[ucn, r, t, p, c]
             * Sum(
@@ -174,7 +174,7 @@ class UcbetVda(GamsClass):
         flows_globally = Sum(
             Domain(g.UcTSum[r, ucn, t], *swtd2).where[~g.UcGmaxR[r, ucn]],
             time_mult * flow_term,
-        ).where[(~g.Reg[allr]) & g.lim[g.name]]
+        ).where[(~g.Reg[allr]).where[g.lim[g.name]]]
 
         # * Sum of activities by region
         activities_by_region = Sum(
@@ -186,7 +186,7 @@ class UcbetVda(GamsClass):
         activities_globally = Sum(
             Domain(g.UcTSum[r, ucn, t], *swtd2).where[~g.Reg[allr]],
             time_mult * activity_term,
-        ).where[(~g.Reg[allr]) & g.ucnumber[g.name]]
+        ).where[(~g.Reg[allr]).where[g.ucnumber[g.name]]]
 
         eq_ucmax = g.get_equation(f"{self.env.eq}G_UCMAX")
         eq_ucmax[g.UcGmax[ucn, allr, item, c, g.name], *self.env.sow_GP] = (

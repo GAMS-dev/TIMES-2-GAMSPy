@@ -144,7 +144,9 @@ class EqflobndMod(GamsClass):
                             g.RpcIre[g.r, g.p, g.c, g.ie],
                             VAR_IRE_expr
                             # apply IRE bound on net flow if group used, otherwise on sum of IMP/EXP
-                            * (1.0 - Number(2.0).where[g.xpt[g.ie] & (~g.Com[g.cg])]),
+                            * (
+                                1.0 - Number(2.0).where[g.xpt[g.ie].where[~g.Com[g.cg]]]
+                            ),
                         ).where[g.RpIre[g.r, g.p]],
                     ),
                 )

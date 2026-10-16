@@ -115,8 +115,9 @@ class PrepExtAbs(GamsClass):
             ~g.bs_rmax[g.r, "0", g.p, g.c, "ANNUAL"]
         ] = 0
         g.bs_bndprs[g.r, g.t, g.p, g.c, g.s, g.bd].where[
-            (g.bs_lambda[g.r, g.t, g.c] == 0)
-            & g.bs_bndprs[g.r, g.t, g.p, g.c, g.s, g.bd]
+            (g.bs_lambda[g.r, g.t, g.c] == 0).where[
+                g.bs_bndprs[g.r, g.t, g.p, g.c, g.s, g.bd]
+            ]
         ] = 0
         project(source=g.bs_rmax, target=g.BsBsc)
         g.bs_omega.setRecords(None)

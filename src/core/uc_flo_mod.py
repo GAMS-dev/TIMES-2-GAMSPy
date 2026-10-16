@@ -181,7 +181,7 @@ def uc_flo_mod(g: TimesModelClass, config: UcFloModConfig) -> Expression | Sum:
 
     term: Expression | Sum = Sum(
         Domain(g.RtpVintyr[r, v, cc.arg4, p], g.RtpcsVarf[r, cc.arg4, p, c, ts]).where[
-            g.UcMapFlo[ucn, cc.arg5, r, p, c] & g.rs_fr[r, s, ts]
+            g.UcMapFlo[ucn, cc.arg5, r, p, c].where[g.rs_fr[r, s, ts]]
         ],
         wrap_in_sum(target=flow_term, domain=cc.arg10),
     ) + Sum(g.UcCapflo[ucn, cc.arg5, r, p, c], capflo_term)

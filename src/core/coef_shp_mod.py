@@ -129,9 +129,9 @@ class CoefShpMod(GamsClass):
                     - 1
                 )
 
-            g.rvprl[g.Rtp[r, t, p]].where[(g.coef_rpti[g.Rtp] > 1) & g.Trackp[r, p]] = (
-                Round(g.ncap_tlife[g.Rtp] - 1) + SpecialValues.EPS
-            )
+            g.rvprl[g.Rtp[r, t, p]].where[
+                (g.coef_rpti[g.Rtp] > 1).where[g.Trackp[r, p]]
+            ] = Round(g.ncap_tlife[g.Rtp] - 1) + SpecialValues.EPS
 
             g.rtp_ffcx[g.RtpCapyr[r, tt, t, p], cg1, cg2].where[
                 g.rvprl[r, tt, p].where[g.flo_funcx[r, tt, p, cg1, cg2]]
@@ -223,7 +223,7 @@ class CoefShpMod(GamsClass):
                     )
 
             # For repeated investments, use the average SHAPE over lifetime:
-            g.rvprl[g.Rtp].where[(g.coef_rpti[g.Rtp] > 1) & g.ncap_cpx[g.Rtp]] = (
+            g.rvprl[g.Rtp].where[(g.coef_rpti[g.Rtp] > 1).where[g.ncap_cpx[g.Rtp]]] = (
                 Round(g.ncap_tlife[g.Rtp] - 1) + SpecialValues.EPS
             )
             g.coef_cap[g.RtpCptyr[r, v[tt], t, p]].where[g.rvprl[r, v, p]] = Sum(
@@ -247,7 +247,7 @@ class CoefShpMod(GamsClass):
 
         # Override COEF_OCOM if conditions met for using capacity transfer
         g.RtpCgc[g.Rtp[r, v, p], cg["CAPFLO"], c].where[
-            (g.flo_funcx[r, "0", p, cg, c] == 3) & g.ncap_ocom[g.Rtp, c]
+            (g.flo_funcx[r, "0", p, cg, c] == 3).where[g.ncap_ocom[g.Rtp, c]]
         ] = True
 
         with Loop(g.Agej[j, age].where[Card(g.RtpCgc)]):
@@ -335,11 +335,9 @@ class CoefShpMod(GamsClass):
             )
 
             g.coef_ocom[r, v, t[tt + 1], p, c].where[
-                (
-                    (g.b[t] > g.pastsum[r, v, p])
-                    & g.Vnt[v, tt]
-                    & g.RtpCgc[r, v, p, "CAPFLO", c]
-                )
+                (g.b[t] > g.pastsum[r, v, p]).where[
+                    g.Vnt[v, tt].where[g.RtpCgc[r, v, p, "CAPFLO", c]]
+                ]
             ] = (
                 g.coef_rpti[r, v, p]
                 * Max(0, g.coef_cap[r, v, tt, p] - g.coef_cap[r, v, t, p])

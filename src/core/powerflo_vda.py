@@ -995,7 +995,7 @@ class PowerfloVda(GamsClass):
         eq_gr_ptdflo[*r_t, g.p, g.c, rts, *swt].where[
             (
                 g.RpsS1[g.r, g.p, g.s].where[
-                    (g.gr_flow[g.r, g.p, g.c] > 0.0) & g.RpGrid[g.r, g.p]
+                    (g.gr_flow[g.r, g.p, g.c] > 0.0).where[g.RpGrid[g.r, g.p]]
                 ]
             )
             # *...Real flow over the line
@@ -1188,7 +1188,7 @@ class PowerfloVda(GamsClass):
                         - g.gr_endfr[g.r, g.t, g.c, g.Com]
                         * (1.0 + g.gr_endfr[g.r, g.t, g.Com, g.Com])
                         - g.gr_demfr[g.r, g.t, g.c, g.s].where[
-                            g.GrGenp[g.r, g.p] & g.GrEndc[g.r, "NRG"]
+                            g.GrGenp[g.r, g.p].where[g.GrEndc[g.r, "NRG"]]
                         ]
                     ),
                 ),
@@ -1241,7 +1241,11 @@ class PowerfloVda(GamsClass):
         # *------------------------------------------------------------------------
         # * Bound on net imports/exports from grid J
         eq_gr_xbnd[*r_t, g.j, g.ie, rts, *swt].where[
-            (g.Finest[g.r, g.s].where[g.GrGrid[g.j, g.r, "ACT"] & g.gr_xbnd[g.r, g.t]])
+            (
+                g.Finest[g.r, g.s].where[
+                    g.GrGrid[g.j, g.r, "ACT"].where[g.gr_xbnd[g.r, g.t]]
+                ]
+            )
         ] = (
             Sum(
                 Domain(g.GrGrid[g.j, g.r, g.c], g.GrDemmap[g.r, g.c, g.Com]).where[

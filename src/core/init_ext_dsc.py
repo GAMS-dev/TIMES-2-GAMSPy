@@ -89,7 +89,7 @@ class InitExtDsc(GamsClass):
         gmath.aggregate(source=g.ncap_semi[r, g.allyear, p], target=g.prc_semi[r, p])
 
         g.ncap_semi[r, "0", p].where[
-            (g.ncap_semi[r, "0", p] == 0) & (g.prc_semi[r, p])
+            (g.ncap_semi[r, "0", p] == 0).where[g.prc_semi[r, p]]
         ] = 10
 
     def assign_prc_semi(self) -> None:

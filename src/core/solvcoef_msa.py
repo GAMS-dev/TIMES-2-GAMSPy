@@ -138,7 +138,7 @@ class SolvcoefMsa(GamsClass):
         g.VAR_D.l[Mrtc[r, Pp, Dm]] = g.tm_d0[r, Dm]
         g.VAR_D.fx[Mr[r], Tb, Dm] = g.tm_d0[r, Dm]
         g.VAR_D.fx[Mr[r], t, Dm].where[g.tm_dem[r, t, Dm] <= 0] = 0
-        g.VAR_DEM.fx[Mr[r], t, c].where[(g.tm_ddatpref[r, c] <= 0) & Dem[r, c]] = (
+        g.VAR_DEM.fx[Mr[r], t, c].where[(g.tm_ddatpref[r, c] <= 0).where[Dem[r, c]]] = (
             g.tm_dem[r, t, c]
         )
         g.VAR_DEM.fx[Mr[r], t, c].where[g.no_rt[r, t]] = g.tm_dem[r, t, c]

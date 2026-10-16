@@ -138,7 +138,9 @@ class PpMicroMod(GamsClass):
                 g.MiDmas[r, c, com], g.com_proj[r, t, com] * g.ddf_pref[r, t, com]
             ) / Sum(g.MiDmas[r, c, com], g.com_proj[r, t, com])
             g.com_agg[r, t, com, c].where[
-                (g.com_agg[r, t, com, c] == 0) & g.MiDmas[r, c, com] & g.RdAgg[r, c]
+                (g.com_agg[r, t, com, c] == 0).where[
+                    g.MiDmas[r, c, com].where[g.RdAgg[r, c]]
+                ]
             ] = (
                 1
                 + (
@@ -241,7 +243,7 @@ class PpMicroMod(GamsClass):
         # -----------------------------------------------------------------------------
         # Calculate demand function parameters
         g.rd_shar[r, t, c, com].where[
-            g.Fil[t] & g.MiDmas[r, c, com] & g.rd_nlp[r, c]
+            g.Fil[t] & g.MiDmas[r, c, com].where[g.rd_nlp[r, c]]
         ] = (
             g.com_agg[r, t, com, c]
             * g.ddf_qref[r, t, com]
@@ -249,10 +251,12 @@ class PpMicroMod(GamsClass):
             * (g.ddf_pref[r, t, com] / g.com_agg[r, t, com, c] / g.ddf_pref[r, t, c])
             ** g.mi_esub[r, t, c]
         )
-        g.mi_elasp[r, t, c].where[g.Fil[t] & (g.rd_nlp[r, c] > 1) & g.Dem[r, c]] = (
-            1 - 1 / g.mi_dope[r, t, c]
-        )
-        g.mi_ccons[r, t, c].where[g.Fil[t] & (g.rd_nlp[r, c] > 1) & g.Dem[r, c]] = (
+        g.mi_elasp[r, t, c].where[
+            g.Fil[t] & (g.rd_nlp[r, c] > 1).where[g.Dem[r, c]]
+        ] = 1 - 1 / g.mi_dope[r, t, c]
+        g.mi_ccons[r, t, c].where[
+            g.Fil[t] & (g.rd_nlp[r, c] > 1).where[g.Dem[r, c]]
+        ] = (
             g.ddf_pref[r, t, c]
             * (1 / g.mi_elasp[r, t, c])
             * g.ddf_qref[r, t, c] ** (1 / g.mi_dope[r, t, c])
@@ -261,7 +265,7 @@ class PpMicroMod(GamsClass):
         # -----------------------------------------------------------------------------
         # Bounds section
         g.com_voc[r, t, c, bdneq[bd]].where[
-            (~(g.com_voc[r, t, c, bd])) & g.rd_nlp[r, c]
+            (~g.com_voc[r, t, c, bd]).where[g.rd_nlp[r, c]]
         ] = 1
         g.VAR_DEM.l[r, t, c].where[g.rd_nlp[r, c]] = g.ddf_qref[r, t, c]
         g.VAR_DEM.up[r, t, c].where[g.rd_nlp[r, c]] = g.ddf_qref[r, t, c] * (
