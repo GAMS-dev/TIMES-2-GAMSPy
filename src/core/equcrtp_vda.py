@@ -284,7 +284,7 @@ class EqucrtpVda(GamsClass):
             )
             # Disable growth/decay equation in first period of availability if no constant specified
             prc_dynuc[ucnA, Rhs, Rtp[r, tt[t + 1], p], ucgrptype, bd].where[
-                (Rtp[r, t, p] - Miyr1[tt]).where[
+                ((~Rtp[r, t, p]) | Miyr1[tt]).where[
                     (~UcGmapP[r, ucnA, ucgrptype, p]).where[
                         prc_dynuc[ucnA, "LHS", r, "0", p, ucgrptype, bd]
                     ]
