@@ -689,7 +689,7 @@ class CoefExtCli(GamsClass):
         g.Superyr[g.t + 1, g.ll].where[
             ((g.yearval[g.ll] > g.yearval[g.t]).where[g.Periodyr[g.t, g.ll]])
         ] = True
-        with Loop(g.Miyr1[g.t + +1]):
+        with Loop(g.Miyr1[g.t.lead(1, "circular")]):
             g.Superyr[g.t, g.ll].where[(g.yearval[g.ll] > g.m[g.t])] = True
         project(source=g.cm_led, target=g.Fil)
         project(source=g.Y, target=g.MyFil)
