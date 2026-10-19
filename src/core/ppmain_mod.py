@@ -2665,13 +2665,11 @@ class PpmainMod(GamsClass):
             )
         ] = g.flo_bdlvl[g.Rtp, g.cg, g.s, g.bd] * g.g_yrfr[g.r, g.s] * 8760.0
         # *  ACT_BND(RTP(R,T,P),S,BD)$((RP_STG(R,P)->0)$PRC_TS(R,P,S)$FLO_BDLVL(RTP,pgprim,S,BD)) = FLO_BDLVL(RTP,pgprim,S,BD)*G_YRFR(R,S)*8760;
+        # (RP_STG -> 0) is just NOT RP_STG
         g.act_bnd[g.Rtp[g.r, g.t, g.p], g.s, g.bd].where[
-            (
-                (g.RpStg[g.r, g.p]).where[
-                    (~g.PrcTs[g.r, g.p, g.s] | Number(0))
-                    & g.flo_bdlvl[g.Rtp, pgprim, g.s, g.bd]
-                ]
-            )
+            (~g.RpStg[g.r, g.p]).where[
+                g.PrcTs[g.r, g.p, g.s].where[g.flo_bdlvl[g.Rtp, pgprim, g.s, g.bd]]
+            ]
         ] = g.flo_bdlvl[g.Rtp, pgprim, g.s, g.bd] * g.g_yrfr[g.r, g.s] * 8760.0
         # *-----------------------------------------------------------------------------
         # * process cumulative bounds
