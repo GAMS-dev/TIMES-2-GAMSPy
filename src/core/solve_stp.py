@@ -41,7 +41,6 @@ from core.coef_alt_lin import CoefAltLin
 from core.eqobsalv_mod import eqobsalv_prepro_GP
 from core.pextlevs_stc import pextlevs_stc
 from core.solve_mod import set_model_param, solve_mod_GP
-from core.utils import scalar_value
 
 if TYPE_CHECKING:
     from gamspy import Alias
@@ -334,7 +333,7 @@ class SolveStp(GamsClass):
         g.yr_vl[...] = timestep
         g.my_fyear[...] = 0
         reg_fixt[r].where[Number(0)] = 0
-        if scalar_value(g.g_overlap):
+        if g.g_overlap.toValue():
             g.g_overlap[...] = Max(SpecialValues.EPS, g.g_overlap)
         else:
             g.g_overlap[...] = floor(g.yr_vl / 2)
@@ -480,7 +479,7 @@ class SolveStp(GamsClass):
         g.stp_uct["1", g.UcTSum] = 1
         g.stp_uct["2", g.UcTSucc] = 1
         g.stp_uct["3", g.UcTEach] = 1
-        if scalar_value(g.altobj) > 1:
+        if g.altobj.toValue() > 1:
             g.stp_div["1", r, t, p] = sparse(g.obj_divi[r, t, p])
             g.stp_div["2", r, t, p] = sparse(g.obj_diviv[r, t, p])
             g.stp_div["3", r, t, p] = sparse(g.obj_diviii[r, t, p])
@@ -702,7 +701,7 @@ class SolveStp(GamsClass):
             ] = True
             UcTSum[r, ucn, t].where[Forward[t]] = False
             UcTSum[r, ucn, t].where[(~uncd1[ucn]).where[~Rxx[r, ucn, r]]] = False
-            if scalar_value(g.presol):
+            if g.presol.toValue():
                 g.VAR_UC.l[ucn[uncd1]] = 0
                 g.VAR_UCR.l[ucn, r].where[Rxx[r, ucn, r]] = 0
             # * Remove UC_T_EACH for all but SUBT
@@ -730,7 +729,7 @@ class SolveStp(GamsClass):
                 UcTSucc[r, ucn, t].where[g.UcDynbnd[ucn, bd]] = RtPp[r, t]
 
             # * RHS and Bounds Relaxation
-            if Backward.number_records or scalar_value(g.my_fyear):
+            if Backward.number_records or g.my_fyear.toValue():
                 uc_bnd.setRecords(None)
                 RUct.setRecords(None)
                 RUct[RUc[r, ucn], t].where[UcTEach[r, ucn, t] + UcTSucc[r, ucn, t]] = (
@@ -1034,7 +1033,7 @@ class SolveStp(GamsClass):
                 fix_backward_levels()
 
             # *-----------------------------------------------------------------
-            if scalar_value(g.my_fyear):
+            if g.my_fyear.toValue():
                 Trackpc, IreRpr, Rtpx, IreFxt, RtpIre = (
                     g.Trackpc,
                     g.IreRpr,
@@ -1067,7 +1066,7 @@ class SolveStp(GamsClass):
                     ] = True
                 # * Remove RTP for IRE fixed in all linked regions,
                 # * and save marginals
-                if scalar_value(g.presol):
+                if g.presol.toValue():
                     g.par_ipric.setRecords(None)
                     g.eq_ire.m[r, t, p, c, ie, s].where[Number(0)] = 0
                 g.par_ipric[IreFxt, c, s, ie].where[
@@ -1179,7 +1178,7 @@ OPTION SOLVEOPT=MERGE;
 """,
             )
             # * Save last cum marginal
-            if scalar_value(g.presol) == 0:
+            if g.presol.toValue() == 0:
                 g.par_cumflom[r, p, c, year, ll] = sparse(
                     g.VAR_CUMFLO.m[r, p, c, year, ll]
                 )
@@ -1308,7 +1307,7 @@ OPTION SOLVEOPT=MERGE;
         VAR_ACT.m[r, v, t, p, s, *sow].where[g.no_rt[r, t]] = 0
         VAR_FLO.m[r, v, t, p, c, s, *sow].where[g.no_rt[r, t]] = 0
         VAR_IRE.m[r, v, t, p, c, s, ie, *sow].where[g.no_rt[r, t]] = 0
-        if scalar_value(g.my_fyear):
+        if g.my_fyear.toValue():
             g.get_equation(f"{eq}_IRE").m[g.IreFxt[r, t, p], c, ie, s, *swt] = sparse(
                 g.par_ipric[r, t, p, c, s, ie]
             )

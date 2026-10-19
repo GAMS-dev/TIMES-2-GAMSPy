@@ -21,7 +21,6 @@ from core.base_class import GamsClass
 from core.dynslite_vda import DynsliteVda
 from core.powerflo_vda import PowerfloVda, PowerfloVdaConfig
 from core.pp_lvlfc_mod import PpLvlfcMod, PpLvlfcModConfig
-from core.utils import scalar_value
 
 if TYPE_CHECKING:
     from utils.compile_environment import CompileEnvironment
@@ -139,7 +138,7 @@ class PpPrelvVda(GamsClass):
             g.vda_flop,
         )
         g.z[...] = g.z - Card(vda_flop)
-        if z := scalar_value(g.z):
+        if z := g.z.toValue():
             print("Deleted FLOPS for SPG:", z)
         # * Residual values
         act_flo[r, g.ll, p, c, s].where[g.RpsPrcts[r, p, s]] = 0.0

@@ -25,7 +25,7 @@ from gamspy import Container, Equation, Model, ModelStatus, Options, set_options
 from core.base_class import GamsClass
 from core.err_stat_mod import ErrStatMod
 from core.pp_clean_mod import pp_clean_mod
-from core.utils import model_status_symbol, scalar_value
+from core.utils import model_status_symbol
 
 if TYPE_CHECKING:
     from utils.compile_environment import CompileEnvironment
@@ -339,7 +339,7 @@ def solve_mod_GP(
     # %MODEL_NAME%.PRIOROPT=(OPTFILEID=2); OPTFILEID is only assigned during
     # preprocessing (eqlducs.vda), so it is final by the time of any solve.
     options = g.solve_options.model_copy(
-        update={"enable_prior": scalar_value(g.optfileid) == 2}
+        update={"enable_prior": bool(g.optfileid.toValue() == 2)}
     )
     # * set the model solver status
     # %MODEL_NAME%.MODELSTAT = 0: GAMSPy assigns the status after every solve.
