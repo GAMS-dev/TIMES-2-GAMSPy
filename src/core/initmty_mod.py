@@ -2016,7 +2016,7 @@ $ GDXIN
         self.tc.altobj[...] = -2
 
     def catch_invalid_spoint_control(self, spoint: str) -> None:
-        if not self.tc.j[spoint] and not spoint == "YES":
+        if spoint not in self.tc.j.toList() and spoint.upper() != "YES":
             raise KeyError(f"Invalid Control: SPOINT = {spoint}")
 
     def catch_invalid_timestep_control(self, timestep: int) -> None:

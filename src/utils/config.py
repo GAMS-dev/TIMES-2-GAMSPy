@@ -359,7 +359,7 @@ class EnvironmentVariableSchema(BaseModel):
     sowtmpend: str = Field(
         description="Terminal scenario tracking validation token used within multi-stage loops."
     )
-    spoint: Literal["1", "2", "3", ""] = Field(
+    spoint: Literal["1", "2", "3", "YES", ""] = Field(
         description="Flag to generate a savepoint file."
     )
     data: str = Field(
@@ -768,6 +768,7 @@ class UserConfig(BaseModel):
     dynts: Literal["YES", "%dynts%"] = "%dynts%"
     fixboh: int | Literal["%fixboh%"] = "%fixboh%"
     lpoint: str = "%lpoint%"
+    spoint: Literal["1", "2", "3", "YES", "%spoint%"] = "%spoint%"
     dsc: str = "%dsc%"
     timestep: int | str = "%timestep%"
     rpt_opt: pd.DataFrame | Literal["%rpt_opt%"] = "%rpt_opt%"
