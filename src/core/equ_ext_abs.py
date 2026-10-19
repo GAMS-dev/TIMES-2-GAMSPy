@@ -327,7 +327,7 @@ class EquExtAbs(GamsClass):
         g.eq_bs01[g.RhsCombal[g.Rtc[*r_t, c], rts], g.BsK, g.lA, *swx].where[
             swtx
             * (
-                ((g.bs_omega[rtc, s] != 2.0) & g.ips[g.lA]).where[
+                (g.bs_omega[rtc, s] != Number(2.0).where[g.ips[g.lA]]).where[
                     g.bs_share[rtc, g.BsK, g.lA].where[g.bs_omega[rtc, s]]
                 ]
             )
