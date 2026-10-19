@@ -323,10 +323,13 @@ class RptExtMlf(GamsClass):
                 g.doiter[...] = Max(g.z, g.dfunc) >= g.f + Min(0.0, g.doiter)
                 with If(g.doiter):
                     # SOLVE %MODEL_NAME% MAXIMIZING VAR_UTIL USING %METHOD%: the
-                    # model built by solve_mod.solve_times; its MODELSTAT stays
-                    # tracked by g.model_status_GP
+                    # model built by solve_mod.build_model, solved USING this
+                    # loop's METHOD whatever problem type solve_mod gave it; its
+                    # MODELSTAT stays tracked by g.model_status_GP
+                    problem = g.model_GP.problem
                     g.model_GP.problem = Problem(method)
                     g.model_GP.solve(output=sys.stdout, options=g.solve_options)
+                    g.model_GP.problem = problem
             with Else():
                 g.doiter[...] = 0.0
 

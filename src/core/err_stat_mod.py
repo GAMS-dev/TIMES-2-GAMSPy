@@ -116,11 +116,18 @@ SET SOLVESTAT(J) /
     def exec_solve(
         self: ErrStatMod, arg1: str, arg2: str, model_name: str, err_abort: str
     ) -> None:
+        # %MODEL_NAME%.MODELSTAT is read from model_status_GP: GAMSPy assigns it
+        # after each of its solves, and solve.mod's LOADSOLUTION branch sets it
+        # to the saved status (its raw GAMS attribute is the bypass solve's).
         self.tc.add_gams_code(
             module=self,
             phase="run",
             code=err_stat_solve(
-                arg1=arg1, arg2=arg2, model_name=model_name, err_abort=err_abort
+                arg1=arg1,
+                arg2=arg2,
+                model_name=model_name,
+                model_status=self.tc.model_status_GP.name,
+                err_abort=err_abort,
             ),
         )
 
@@ -157,18 +164,19 @@ def err_stat_solve(
     arg1: str = "",
     arg2: str,
     model_name: str,
+    model_status: str,
     err_abort: str,
 ) -> str:
     return rf"""
- Z = MIN(14,{model_name}.MODELSTAT)-1; IF(Z > 18, Z=11);
+ Z = MIN(14,{model_status})-1; IF(Z > 18, Z=11);
  IF(Z>=0,PUT SCREEN /"--- TIMES Solve status: ";
    LOOP(SAMEAS(J,'1'), PUT SOLVESTAT.TE(J+Z));
    PUTCLOSE;
    PUT END_GAMS "Solve status: ";
    LOOP(SAMEAS(J,'1'), PUT SOLVESTAT.TE(J+Z) /);
    PUTCLOSE;
-   Z = ABS(ABS(2*{model_name}.MODELSTAT-9)-6));
- IF(Z>1.5 OR {model_name}.MODELSTAT=7,execerror=1);
+   Z = ABS(ABS(2*{model_status}-9)-6));
+ IF(Z>1.5 OR {model_status}=7,execerror=1);
  {"Z=0;" if err_abort == "NO" else ""}
 * [UR] allow solution "optimal with unscaled infeasibilities"
 * -- allow even "intermediate non-optimal" for investigation

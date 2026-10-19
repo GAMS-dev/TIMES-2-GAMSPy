@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from gamspy import Else, Equation, If, Loop, Number, Smax, SpecialValues, Sum, sparse
+from gamspy import Else, If, Loop, Number, Smax, SpecialValues, Sum, sparse
 from gamspy.math import Max, Round, abs, diag, power, project
 
 from core.base_class import GamsClass
@@ -40,15 +40,11 @@ class RptExtEcb(GamsClass):
         self,
         tc: TimesModelClass,
         env: CompileEnvironment,
-        arg1: str,
-        model_name: str,
-        equations: list[Equation],
+        arg1: str = "",
         arg2: str = "",
     ):
         self.env = env.fork()
         self._sub_modules = {}
-        self.model_name = model_name
-        self.equations = equations
         self.arg1 = arg1
         self.tc = tc
         self.compile()
@@ -67,15 +63,7 @@ class RptExtEcb(GamsClass):
 
         # * Resolve model
         self.tc.enqueue(self.exec_set_solveopt_merge)
-        self.include(
-            SolveMod(
-                self.tc,
-                self.env,
-                arg1=self.arg1,
-                model_name=self.model_name,
-                equations=self.equations,
-            )
-        )
+        self.include(SolveMod(self.tc, self.env, model_name=self.env.model_name))
         self.env.set_scoped("solveda", "1")
         self.include(
             RptliteRpt(

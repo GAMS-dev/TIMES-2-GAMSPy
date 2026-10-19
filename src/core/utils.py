@@ -191,6 +191,17 @@ def resolve_ctst(exp: Any, val: Literal["", "**EPS", "**0", "1"]) -> Any:
             raise ValueError(f"Unexpected value {val} for CTST.")
 
 
+def scalar_value(param: Parameter) -> float:
+    """Read a GAMS scalar the way GAMS does.
+
+    ``Parameter.toValue()`` raises ``ValidationError`` while the scalar has never
+    been assigned; GAMS reads that state as ``0``.
+    """
+    if param.records is None:
+        return 0.0
+    return float(param.toValue())
+
+
 def apply_sw_tags(env: CompileEnvironment, g: TimesModelClass) -> None:
     if (
         env.sw_tags
@@ -380,17 +391,6 @@ def model_status_symbol(model: Model) -> Parameter:
     """
     attr_symbols = dict(zip(MODEL_ATTRIBUTE_MAP, model._attr_symbol_names, strict=True))
     return Parameter(model.container, name=attr_symbols["modelStat"])
-
-
-def scalar_value(param: Parameter) -> float:
-    """Read a GAMS scalar the way GAMS does.
-
-    ``Parameter.toValue()`` raises ``ValidationError`` while the scalar has never
-    been assigned; GAMS reads that state as ``0``.
-    """
-    if param.records is None:
-        return 0.0
-    return float(param.toValue())
 
 
 # The name predates this shared helper (it was rptmisc_rpt.py's own counter);

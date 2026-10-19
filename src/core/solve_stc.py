@@ -25,12 +25,10 @@ from core.rptlite_rpt import (
     rptlite_rpt,
 )
 from core.sensis_stc import sensis_stc
-from core.solve_mod import solve_mod, solve_mod_GP
+from core.solve_mod import set_model_param, solve_mod, solve_mod_GP
 from core.utils import apply_v_scope
 
 if TYPE_CHECKING:
-    from gamspy import Equation
-
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
 
@@ -48,7 +46,6 @@ class SolveStc(GamsClass):
         tc: TimesModelClass,
         env: CompileEnvironment,
         model_name: str,
-        equations: list[Equation],
         arg1: str = "",
     ):
         self.env = env.fork()
@@ -56,7 +53,6 @@ class SolveStc(GamsClass):
         self.tc = tc
         self.arg1 = arg1
         self.model_name = model_name
-        self.equations = equations
         self.compile()
 
     def compile(self) -> None:
@@ -142,7 +138,7 @@ class SolveStc(GamsClass):
                 mi_agc_defined=self.tc.defined("MI_AGC"),
                 cufscal=self.env.cufscal,
                 discshift=self.env.discshift,
-                model_name=self.env.model_name,
+                model_status=self.tc.model_status_GP.name,
                 eq=self.env.eq,
                 rpt_flots=self.env.rpt_flots,
                 solans=self.env.solans,
@@ -183,6 +179,8 @@ class SolveStc(GamsClass):
 
         #     async_ext_code = rpt_ext_mca(arg1="MCA", arg2="solve")
 
+        # solve.mod's model attributes, set once ahead of the SOW loops
+        self.tc.enqueue(set_model_param, module=self, model_name=self.model_name)
         self.tc.enqueue(
             self.exec_main,
             gdl_init=gdl_init,
@@ -553,17 +551,9 @@ class SolveStc(GamsClass):
 
             solve_mod_GP(
                 module=self,
-                model_name=self.model_name,
-                solve_now=solve_now,
-                damage=damage,
-                micro=micro,
-                macro=macro,
-                etl=etl,
-                solmip=solmip,
-                mixlp=mixlp,
-                nonlp=nonlp,
                 memclean=memclean,
-                equations=self.equations,
+                solve_now=solve_now,
+                macro=macro,
             )
 
     def exec_async_grid(

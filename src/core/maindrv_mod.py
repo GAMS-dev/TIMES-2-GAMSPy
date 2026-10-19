@@ -20,7 +20,7 @@ import logging
 import os
 from typing import TYPE_CHECKING, Literal
 
-from gamspy import Set
+from gamspy import Parameter, Set
 
 from core.base_class import GamsClass
 from core.bndmain_mod import BndmainMod
@@ -72,7 +72,7 @@ from core.rptmain_rpt import RptmainRpt
 from core.rptmain_stc import RptmainStc, RptmainStcConfig
 from core.rptmain_tm import RptmainTm, RptmainTmConfig
 from core.setglobs_gms import SetglobsGms
-from core.solve_mod import SolveMod
+from core.solve_mod import SolveMod, build_model
 from core.solve_msa import SolveMsa
 from core.solve_stc import SolveStc
 from core.solve_stp import SolveStp
@@ -407,12 +407,8 @@ class MainDrvMod(GamsClass):
             if "IER" in requested_exts:
                 equations.extend(mod_ext_ier(tc=self.tc, chp_mode=self.env.chp_mode))
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=rf"""
-MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
-""",
+        build_model(
+            tc=self.tc, env=self.env, model_name=model_name, equations=equations
         )
 
         # establish bounds
@@ -442,6 +438,15 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
 
         self.include(SpointMod(tc=self.tc, env=self.env, arg1=True))
 
+        # * declared here, not in solve.%EXT%, because solve.stp's stepped mode
+        # * $BATINCLUDEs solve.mod from inside an open WHILE(...) loop -- GAMS forbids
+        # * declarations (though not assignments) inside a LOOP/WHILE/IF block
+        # GAMS declares it only when RPOINT=NO; declared unconditionally here so
+        # rpt_ext.ecb's re-solve through solve.mod also has it otherwise.
+        self.tc.savepoint_modelstat = Parameter(
+            self.tc.container, name="savepointModelstat"
+        )
+
         if self.env.rpoint == "NO":
             # *-----------------------------------------------------------------------------
             # * solve the appropriate model & report solver status
@@ -456,15 +461,7 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
 
             ext = self.env.ext
             if ext == "mod":
-                self.include(
-                    SolveMod(
-                        tc=self.tc,
-                        env=self.env,
-                        arg1=self.arg1,
-                        model_name=model_name,
-                        equations=equations,
-                    )
-                )
+                self.include(SolveMod(tc=self.tc, env=self.env, model_name=model_name))
             elif ext == "stc":
                 self.include(
                     SolveStc(
@@ -472,7 +469,6 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
                         env=self.env,
                         arg1=self.arg1,
                         model_name=model_name,
-                        equations=equations,
                     )
                 )
             elif ext == "stp":
@@ -482,7 +478,6 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
                         env=self.env,
                         arg1=self.arg1,
                         model_name=model_name,
-                        equations=equations,
                     )
                 )
             elif ext == "msa":
@@ -503,7 +498,6 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
                     arg1=self.arg1,
                     arg2="NO_EMTY",
                     model_name=model_name,
-                    equations=equations,
                 )
             )
         elif ext == "RPT":

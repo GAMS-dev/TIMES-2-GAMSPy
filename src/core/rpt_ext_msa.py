@@ -27,8 +27,6 @@ from core.solve_msa import SolveMsa
 from core.solve_stp import SolveStp
 
 if TYPE_CHECKING:
-    from gamspy import Equation
-
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
 
@@ -47,14 +45,12 @@ class RptExtMsa(GamsClass):
         tc: TimesModelClass,
         env: CompileEnvironment,
         model_name: str,
-        equations: list[Equation],
         arg1: str = "",
         arg2: str = "",
     ):
         self.env = env.fork()
         self._sub_modules = {}
         self.model_name = model_name
-        self.equations = equations
         self.tc = tc
         self.compile()
 
@@ -126,7 +122,6 @@ class RptExtMsa(GamsClass):
                         self.env,
                         arg1="mod",
                         model_name=self.model_name,
-                        equations=self.equations,
                     )
                 )
 

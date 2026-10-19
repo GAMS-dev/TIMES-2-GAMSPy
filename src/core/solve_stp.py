@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from gamspy import (
     Domain,
-    Equation,
     If,
     Loop,
     Number,
@@ -41,7 +40,7 @@ from core.clearsol_stp import clearsol_stp_GP
 from core.coef_alt_lin import CoefAltLin
 from core.eqobsalv_mod import eqobsalv_prepro_GP
 from core.pextlevs_stc import pextlevs_stc
-from core.solve_mod import solve_mod_GP
+from core.solve_mod import set_model_param, solve_mod_GP
 from core.utils import scalar_value
 
 if TYPE_CHECKING:
@@ -94,7 +93,6 @@ class SolveStp(GamsClass):
         tc: TimesModelClass,
         env: CompileEnvironment,
         model_name: str,
-        equations: list[Equation],
         arg1: str = "",
     ):
         self.env = env.fork()
@@ -102,7 +100,6 @@ class SolveStp(GamsClass):
         self.tc = tc
         self.arg1 = arg1
         self.model_name = model_name
-        self.equations = equations
         self.compile()
 
     def compile(self) -> None:
@@ -173,6 +170,8 @@ class SolveStp(GamsClass):
             )
             self.include(module)
 
+        # solve.mod's model attributes, set once ahead of the stepped loop
+        self.tc.enqueue(set_model_param, module=self, model_name=self.model_name)
         self.tc.enqueue(
             self.exec_solve_stp_stepped_solve_and_tail,
             arg1=self.arg1,
@@ -186,13 +185,8 @@ class SolveStp(GamsClass):
             rtpx=self.env.rtpx,
             spines=self.env.spines,
             solve_now=self.env.solve_now,
-            damage=self.env.damage,
-            micro=self.env.micro,
             macro=self.env.macro,
             etl=self.env.etl,
-            solmip=self.env.solmip,
-            mixlp=self.env.mixlp if self.env.is_set("mixlp") else "",
-            nonlp=self.env.nonlp if self.env.is_set("nonlp") else "",
             memclean=self.env.memclean,
             eq=self.env.eq,
             var=self.env.var,
@@ -500,13 +494,8 @@ class SolveStp(GamsClass):
         rtpx: str,
         spines: str,
         solve_now: str,
-        damage: str,
-        micro: str,
         macro: str,
         etl: str,
-        solmip: str,
-        mixlp: str,
-        nonlp: str,
         memclean: str,
         eq: str,
         var: str,
@@ -1208,17 +1197,9 @@ OPTION SOLVEOPT=MERGE;
             if ext == "mod":
                 solve_mod_GP(
                     module=self,
-                    equations=self.equations,
-                    model_name=self.model_name,
-                    solve_now=solve_now,
-                    damage=damage,
-                    micro=micro,
-                    macro=macro,
-                    etl=etl,
-                    solmip=solmip,
-                    mixlp=mixlp,
-                    nonlp=nonlp,
                     memclean=memclean,
+                    solve_now=solve_now,
+                    macro=macro,
                 )
             elif ext == "stc":
                 raise NotImplementedError("Still needs implementation")
