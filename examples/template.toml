@@ -74,6 +74,7 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # timestep   = 10          # solve in steps of this many years (limited foresight)
 # fixboh     = 2020        # fix the solution up to this year to the one of lpoint
 # lpoint     = "base"      # previous run's GDX to start from and to fix to
+# spoint     = "1"         # 1 (or YES): save solution point, 2: load it, 3: both   [1, 2, 3, YES]
 # gdxpath    = "gamssave/" # folder of previous runs' GDX   default: gamssave/ if present
 # gdx_irebnd = "base"      # GDX under gdxpath with trade bounds to load (VDA)
 # gdx_ipric  = "base"      # GDX under gdxpath with trade prices to load (VDA)

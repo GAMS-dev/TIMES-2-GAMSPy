@@ -3484,6 +3484,23 @@ REGISTRY.update(
                 ]
             }
         ),
+        # reaches: spoint_mod.py exec1 (SPOINT=1: OPTION SAVEPOINT=1, IMP reset
+        # into %MODEL_NAME%_p.gdx before the solve and moved to
+        # %GDXPATH%%RUN_NAME%_p.gdx after it).
+        "demos_003_spoint1": derive_from(
+            "demos_003",
+            run_name="demos_003_spoint1",
+            spoint="1",
+            gdxpath="src/data/DemoS_003/",
+        ),
+        # reaches: spoint.mod's RUNNAME branch (SPOINT=2: execute_loadpoint of
+        # %GDXPATH%%RUN_NAME%.gdx, a copy of times_p2_demos_003.gdx).
+        "demos_003_spoint2": derive_from(
+            "demos_003",
+            run_name="demos_003_spoint2",
+            spoint="2",
+            gdxpath="src/data/DemoS_003/",
+        ),
         # reaches: dynslite.vda (PRELEV, REDUCE, BOUNDS, POSTLEV) via a dynamic
         # timeslice tree: DYNTS=YES and TS_OFF replace the seasons S/W in REG1
         # by a new year-round season A from 2015 on, so NORTS is non-empty.
