@@ -443,22 +443,20 @@ class SolveMsa(GamsClass):
         problem = g.model_GP.problem
         g.model_GP.problem = Problem.LP
         # USING LP holds for this SOLVE only (GAMS models have no stored type):
-        # restore solve_mod's problem type afterwards, even if the solve raises
-        try:
-            g.model_GP.solve(
-                output=sys.stdout,
-                options=g.solve_options.model_copy(
-                    update={
-                        "report_solution": 0,
-                        "merge_strategy": "replace",
-                        "equation_listing_limit": 0,
-                        "basis_detection_threshold": 1.0,
-                    }
-                ),
-                solver_options=write_run_solver_options(g, solver_for_method(g, "LP")),
-            )
-        finally:
-            g.model_GP.problem = problem
+        # restore solve_mod's problem type afterwards
+        g.model_GP.solve(
+            output=sys.stdout,
+            options=g.solve_options.model_copy(
+                update={
+                    "report_solution": 0,
+                    "merge_strategy": "replace",
+                    "equation_listing_limit": 0,
+                    "basis_detection_threshold": 1.0,
+                }
+            ),
+            solver_options=write_run_solver_options(g, solver_for_method(g, "LP")),
+        )
+        g.model_GP.problem = problem
 
         solprep_msa_GP(
             self,
@@ -708,23 +706,21 @@ class SolveMsa(GamsClass):
                 problem = g.model_GP.problem
                 g.model_GP.problem = Problem.LP
                 # USING LP holds for this SOLVE only (GAMS models have no stored type):
-                # restore solve_mod's problem type afterwards, even if the solve raises
-                try:
-                    g.model_GP.solve(
-                        output=sys.stdout,
-                        options=g.solve_options.model_copy(
-                            update={
-                                "report_solution": 0,
-                                "merge_strategy": "merge",
-                                "basis_detection_threshold": 1.0,
-                            }
-                        ),
-                        solver_options=write_run_solver_options(
-                            g, solver_for_method(g, "LP")
-                        ),
-                    )
-                finally:
-                    g.model_GP.problem = problem
+                # restore solve_mod's problem type afterwards
+                g.model_GP.solve(
+                    output=sys.stdout,
+                    options=g.solve_options.model_copy(
+                        update={
+                            "report_solution": 0,
+                            "merge_strategy": "merge",
+                            "basis_detection_threshold": 1.0,
+                        }
+                    ),
+                    solver_options=write_run_solver_options(
+                        g, solver_for_method(g, "LP")
+                    ),
+                )
+                g.model_GP.problem = problem
                 solprep_msa_GP(
                     self,
                     cc=SolprepMsaConfig(),

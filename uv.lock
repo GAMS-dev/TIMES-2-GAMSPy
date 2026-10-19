@@ -793,7 +793,7 @@ dev = [
 requires-dist = [
     { name = "dotenv" },
     { name = "filelock" },
-    { name = "gamspy", specifier = ">=1.28.1" },
+    { name = "gamspy", specifier = ">=1.29.1" },
     { name = "jupyter", marker = "extra == 'docs'" },
     { name = "pandas" },
 ]

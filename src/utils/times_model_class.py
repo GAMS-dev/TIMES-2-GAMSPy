@@ -59,11 +59,12 @@ class TimesModelClass:
     # POST-INIT VARIABLES
     logger: logging.Logger = field(init=False)
     container: Container = field(init=False)
-    # Live %MODEL_NAME%.MODELSTAT of the most recently built Model, see
-    # core.utils.model_status_symbol
+    # Live %MODEL_NAME%.MODELSTAT of model_GP, see core.utils.model_status_symbol
     model_status_GP: Parameter = field(init=False)
-    # The TIMES Model of the most recent GAMSPy solve (core.solve_mod)
+    # The TIMES Model, declared once at mod_equa.mod (core.solve_mod.build_model)
     model_GP: Model = field(init=False)
+    # maindrv.mod's savepointModelstat: model status of a LOADSOLUTION-mode solve
+    savepoint_modelstat: Parameter = field(init=False)
 
     # region TIMES symbols
     allts: Set = None  # type: ignore[assignment] # [*] ALL_TS: The universe for time-slices

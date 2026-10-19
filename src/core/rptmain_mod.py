@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from gamspy import Alias, Equation
+from gamspy import Alias
 
 from core.atlearn_etl import AtlearnEtl
 from core.base_class import GamsClass
@@ -58,7 +58,6 @@ class RptmainMod(GamsClass):
         arg1: str,
         arg2: str,
         model_name: str,
-        equations: list[Equation],
     ):
         self.env = env.fork()
         self._sub_modules = {}
@@ -66,7 +65,6 @@ class RptmainMod(GamsClass):
         self.arg1 = arg1
         self.arg2 = arg2
         self.model_name = model_name
-        self.equations = equations
         self.compile()
 
     def compile(self) -> None:
@@ -152,17 +150,15 @@ class RptmainMod(GamsClass):
                 "CLI": RptExtCli,
                 "IER": RptExtIer,
             }
-            solve_kwargs = {
-                "model_name": self.model_name,
-                "equations": self.equations,
-            }
             requested_exts = set(self.env.extend.split())
             include_extension(
                 module=self,
                 extensions=rpt_extensions,
                 requested_exts=requested_exts,
                 source="rptmain",
-                ext_kwargs={"ECB": solve_kwargs, "MSA": solve_kwargs},
+                # RptExtMsa re-solves via SolveStp under FIXBOH, which needs the
+                # model name (RptExtEcb takes it from env.model_name).
+                ext_kwargs={"MSA": {"model_name": self.model_name}},
             )
 
         if self.env.solans.upper() == "YES":

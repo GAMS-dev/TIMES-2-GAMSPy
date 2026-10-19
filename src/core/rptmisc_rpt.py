@@ -1111,7 +1111,7 @@ def rptmisc_rpt(
     var: str,
     cufscal: str,
     sysprefix: str,
-    model_name: str,
+    model_status: str,
     vart: str,
     sws: str,
     eq: str,
@@ -1364,7 +1364,7 @@ def rptmisc_rpt(
         else (
             f'''
 * Levels
-  {var}_UC.L('{sysprefix}SOLVE_STATUS'{arg3}) $= {model_name}.MODELSTAT;
+  {var}_UC.L('{sysprefix}SOLVE_STATUS'{arg3}) $= {model_status};
   {arg1}PAR_UCSL({arg2}UC_N,'NONE','NONE','NONE') $= {var}_UC.L(UC_N{arg3});
   {arg1}PAR_UCSL({arg2}UC_N,R,'NONE','NONE')      $= {var}_UCR.L(UC_N,R{arg3});
   {arg1}PAR_UCSL({arg2}UC_N,'NONE',T,'NONE')      $= {vart}_UCT.L(UC_N,T{sws});

@@ -17,24 +17,15 @@ from __future__ import annotations
 import logging
 import shutil
 import sys
-from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from gamspy import (
-    Container,
-    Equation,
-    Model,
-    ModelStatus,
-    Options,
-    Parameter,
-    set_options,
-)
+from gamspy import Container, Equation, Model, ModelStatus, Options, set_options
 
 from core.base_class import GamsClass
 from core.err_stat_mod import ErrStatMod
 from core.pp_clean_mod import pp_clean_mod
-from core.utils import model_status_symbol
+from core.utils import model_status_symbol, scalar_value
 
 if TYPE_CHECKING:
     from utils.compile_environment import CompileEnvironment
@@ -55,45 +46,112 @@ class SolveMod(GamsClass):
         self,
         tc: TimesModelClass,
         env: CompileEnvironment,
-        arg1: str,
         model_name: str,
-        equations: list[Equation],
     ):
         self.env = env.fork()
         self._sub_modules = {}
         self.tc = tc
         self.model_name = model_name
-        self.equations = equations
         self.compile()
 
     def compile(self) -> None:
+        self.tc.enqueue(set_model_param, module=self, model_name=self.model_name)
         self.tc.enqueue(
             solve_mod_GP,
             module=self,
-            model_name=self.model_name,
-            equations=self.equations,
             memclean=self.env.memclean,
             solve_now=self.env.solve_now,
-            mixlp=self.env.mixlp,
-            nonlp=self.env.nonlp,
-            damage=self.env.damage,
-            micro=self.env.micro,
             macro=self.env.macro,
-            etl=self.env.etl,
-            solmip=self.env.solmip,
         )
 
 
+def solve_method(env: CompileEnvironment) -> str:
+    """solve.mod's %METHOD%: LP, MIP, NLP, MINLP, ... from MIXLP/NONLP and the
+    model flags.
+
+    Every flag read here is final before mod_equa.mod (MACRO in setglobs/
+    readbprice/initmty.mlf, ETL in initmty.etl, SOLMIP in init_ext.dsc/
+    prepret.dsc/gasgrids.vda/eqlducs.vda), so :func:`build_model` can use it to
+    declare the model at the MODEL statement already.
+    """
+    # $  IF NOT SET MIXLP $SETLOCAL MIXLP ''
+    mixlp = env.mixlp if env.is_set("mixlp") else ""
+    # $  IF NOT SET NONLP $SETLOCAL NONLP ''
+    nonlp = env.nonlp if env.is_set("nonlp") else ""
+    # * if ETL or DSC with binary variables use MIP
+    if env.damage == "NLP":
+        nonlp = "NL"
+    if env.micro == "YES":
+        nonlp = "NL"
+    if env.macro == "YES":
+        nonlp = "NL"
+    if env.etl == "YES":
+        mixlp = "MI"
+    if env.solmip == "YES":
+        mixlp = "MI"
+    method = f"{mixlp}{nonlp}P"
+    if method == "P":
+        method = "LP"
+    return method
+
+
+def build_model(
+    tc: TimesModelClass,
+    env: CompileEnvironment,
+    model_name: str,
+    equations: list[Equation],
+) -> None:
+    """mod_equa.mod's ``MODEL %MODEL_NAME% / ... /;``, declared once at top level.
+
+    GAMS gives the problem type and objective on each SOLVE statement, GAMSPy
+    on the Model, so they are taken from solve.mod here. Building the Model
+    once (rather than in every solve.mod call) keeps its declaration out of
+    the LOOPs that solve.stc/solve.stp wrap around solve.mod, where GAMS
+    forbids declarations.
+
+    rpt_ext.mlf's Negishi loop computes its own METHOD (LP, or NLP for
+    NONLP=NL), which differs from solve.mod's when MLF is combined with
+    ETL/SOLMIP/DSC, DAMAGE=NLP or MICRO=YES. GAMS gives the problem type on
+    the SOLVE statement, so that loop sets this Model's problem to its METHOD
+    for its solve and restores it afterwards (as solve_msa.py does for its
+    LP solve).
+    """
+    # $  IFI NOT '%MACRO%'==YES   $GOTO NOT_MACRO
+    if env.macro.upper() == "YES":
+        sense, objective = "MAX", tc.VAR_UTIL
+    else:
+        # * solve TIMES as an LP/MIP
+        sense, objective = "MIN", tc.OBJZ
+    tc.model_GP = Model(
+        container=tc.container,
+        name=model_name,
+        problem=solve_method(env),
+        equations=equations,
+        sense=sense,
+        objective=objective,
+    )
+    tc.model_status_GP = model_status_symbol(tc.model_GP)
+
+
 def set_model_param(module: GamsClass, model_name: str) -> None:
+    """solve.mod's model attributes that GAMSPy cannot express.
+
+    GAMSPy has no option for TOLPROJ, and it only sets OPTFILE for its own
+    solves when given solver_options, while solve_times and the raw SOLVEs in
+    rpt_ext.mlf rely on the attribute. GAMSPy does not reset either before its
+    solves, so each includer of solve.mod (SolveMod, solve.stc, solve.stp) sets
+    them once at its top level instead of solve.mod setting them before every
+    solve: inside the LOOPs that solve.stc/solve.stp wrap around solve.mod, raw
+    GAMS cannot be added. solve.msa never includes solve.mod, so its SOLVEs keep
+    GAMS's defaults. Nothing changes OPTFILEID after eqlducs.vda, which runs
+    before any solve.
+    """
     module.tc.add_gams_code(
         module=module,
         phase="run",
         code=rf"""
 *  get the optimizer directive file
 {model_name}.OPTFILE = OPTFILEID;
-{model_name}.PRIOROPT=(OPTFILEID=2);
-* set the model solver status
-{model_name}.MODELSTAT = 0;
 {model_name}.TOLPROJ= 1e-8;
 """,
     )
@@ -192,20 +250,7 @@ option lp={solver}, mip={solver};
 """
 
 
-def solve_times(
-    module: GamsClass, model_name: str, method: str, equations: list[Equation]
-) -> None:
-    model = Model(
-        container=module.tc.container,
-        name=model_name,
-        problem=method,
-        equations=equations,
-        sense="MAX",
-        objective=module.tc.VAR_UTIL,
-    )
-    module.tc.model_GP = model
-    module.tc.model_status_GP = model_status_symbol(model)
-
+def solve_times(module: GamsClass, model: Model, options: Options) -> None:
     # dump the algebraic model representation before the real solve, mirroring
     # solve_times_as_lp_mip's convert step for the LP/MIP path
     model.solve(
@@ -219,27 +264,14 @@ def solve_times(
     # model.solve's solver_options=, which routes through GAMSPy's own stricter option-file
     # validation and hard-errors on entries GAMS itself merely warns about
     # (e.g. cplex' "iis yes").
-    write_run_solver_options(module.tc, solver_for_method(module.tc, method))
-    model.solve(output=sys.stdout, options=module.tc.solve_options)
-
-
-def solve_times_as_lp_mip(
-    module: GamsClass, model_name: str, method: str, equations: list[Equation]
-) -> None:
-    """solve TIMES as an LP/MIP"""
-    eqs: Sequence[Equation] = equations
-    obj = module.tc.OBJZ
-    model = Model(
-        container=module.tc.container,
-        name=model_name,
-        problem=method,
-        equations=eqs,
-        sense="MIN",
-        objective=obj,
+    write_run_solver_options(
+        module.tc, solver_for_method(module.tc, str(model.problem))
     )
-    module.tc.model_status_GP = model_status_symbol(model)
-    module.tc.model_GP = model
+    model.solve(output=sys.stdout, options=options)
 
+
+def solve_times_as_lp_mip(module: GamsClass, model: Model, options: Options) -> None:
+    """solve TIMES as an LP/MIP"""
     set_options({"VALIDATION": 0})
 
     # solve with convert
@@ -261,95 +293,64 @@ def solve_times_as_lp_mip(
     if module.tc.solve:
         model.solve(
             output=sys.stdout,
-            options=module.tc.solve_options,
+            options=options,
             solver_options=write_run_solver_options(
-                module.tc, solver_for_method(module.tc, method)
+                module.tc, solver_for_method(module.tc, str(model.problem))
             ),
         )
     else:
         run_name = module.tc.config.run_name.lower()
-        modelstat_gdx = Path(
-            module.tc.config.data_dir, f"times_modelstat_{run_name}.gdx"
-        )
+        data_dir = module.tc.config.data_dir
+        # * generate model but do not pass it to the solver
+        # * load solution point and fake modelstatus from "real" solve
         model.solve(
             output=sys.stdout,
             options=Options(
                 bypass_solver=True,
-                loadpoint=Path(module.tc.config.data_dir, f"times_p2_{run_name}.gdx"),
+                loadpoint=Path(data_dir, f"times_p2_{run_name}.gdx"),
             ),
         )
-        # fake model status in GAMS -- declared once as a real symbol (not via
-        # raw GAMS text) so the declaration never ends up textually nested
-        # inside a caller's LOOP/IF, where GAMS forbids declarations.
-        if "savepointModelstat" in module.tc.container.listSymbols():
-            savepoint_modelstat: Parameter = module.tc.container.getParameter(
-                "savepointModelstat"
-            )
-        else:
-            savepoint_modelstat = Parameter(
-                module.tc.container, name="savepointModelstat", records=0
-            )
-        module.tc.container.addGamsCode(f"""
-execute_load '{modelstat_gdx}', savepointModelstat;
-{model_name}.modelstat = savepointModelstat;
-""")
-        module.tc.model_status_GP[...] = savepoint_modelstat
-
-        # fake model status in GAMSPy
-        modelstat_container = Container(load_from=modelstat_gdx)
-        value = int(modelstat_container["savepointModelstat"].toValue())  # type: ignore[union-attr]
+        # execute_load '%SAVEPOINT_MODELSTAT%', savepointModelstat; -- the GDX
+        # is a fixed input of the run, so reading it here gives the value GAMS
+        # loads at execution time, also for a solve recorded inside a Loop.
+        savepoint = Container(
+            load_from=Path(data_dir, f"times_modelstat_{run_name}.gdx")
+        )
+        value = int(savepoint["savepointModelstat"].toValue())  # type: ignore[union-attr]
+        module.tc.savepoint_modelstat[...] = value
+        # %MODEL_NAME%.modelstat = savepointModelstat;
+        module.tc.model_status_GP[...] = module.tc.savepoint_modelstat
         model._status = ModelStatus(value)
 
 
 def solve_mod_GP(
     module: GamsClass,
-    model_name: str,
-    equations: list[Equation],
     memclean: str,
     solve_now: str,
-    mixlp: str,
-    nonlp: str,
-    damage: str,
-    micro: str,
     macro: str,
-    etl: str,
-    solmip: str,
 ) -> None:
-    # Release some memory
-    pp_clean_mod(g=module.tc, memclean=memclean)
-    set_model_param(module=module, model_name=model_name)
+    """solve.mod: solves the Model that :func:`build_model` declared."""
+    g = module.tc
+    model = g.model_GP
+    # * Release some memory
+    pp_clean_mod(g=g, memclean=memclean)
+    # *  get the optimizer directive file
+    # %MODEL_NAME%.OPTFILE = OPTFILEID: set once by set_model_param.
+    # %MODEL_NAME%.PRIOROPT=(OPTFILEID=2); OPTFILEID is only assigned during
+    # preprocessing (eqlducs.vda), so it is final by the time of any solve.
+    options = g.solve_options.model_copy(
+        update={"enable_prior": scalar_value(g.optfileid) == 2}
+    )
+    # * set the model solver status
+    # %MODEL_NAME%.MODELSTAT = 0: GAMSPy assigns the status after every solve.
+    # %MODEL_NAME%.TOLPROJ= 1e-8: set once by set_model_param.
 
     if solve_now != "NO":
-        if mixlp == "%MIXLP%":
-            mixlp = ""
-        if nonlp == "%NONLP%":
-            nonlp = ""
-        # * if ETL or DSC with binary variables use MIP
-        if damage == "NLP":
-            nonlp = "NL"
-        if micro == "YES":
-            nonlp = "NL"
-        if macro == "YES":
-            nonlp = "NL"
-        if etl == "YES":
-            mixlp = "MI"
-        if solmip == "YES":
-            mixlp = "MI"
-        method = f"{mixlp}{nonlp}P"
-        if method == "P":
-            method = "LP"
-
+        # * solve TIMES with appropriate METHOD
         if macro.upper() == "YES":
-            solve_times(
-                module=module,
-                model_name=model_name,
-                method=method,
-                equations=equations,
-            )
+            solve_times(module=module, model=model, options=options)
         else:
-            solve_times_as_lp_mip(
-                module=module, model_name=model_name, method=method, equations=equations
-            )
+            solve_times_as_lp_mip(module=module, model=model, options=options)
 
         # LABEL CHECK
         module.include(
@@ -419,12 +420,6 @@ SOLVE {model_name} MINIMIZING objZ USING {method};
             modelstat_path = Path(
                 g.config.data_dir, f"times_modelstat_{run_name}.gdx"
             ).absolute()
-            # Declared once as a real symbol (not via raw GAMS text) so the
-            # declaration never ends up textually nested inside a caller's
-            # LOOP/IF (e.g. solve_stc.py's stochastic scenario loop), where
-            # GAMS forbids declarations.
-            if "savepointModelstat" not in g.container.listSymbols():
-                Parameter(g.container, name="savepointModelstat", records=0)
             solve_stmt = f"""
 {convert_dump}
 * generate model but do not pass it to the solver
@@ -452,6 +447,7 @@ SOLVE {model_name} MINIMIZING objZ USING {method};
         if solve_now == "NO"
         else rf'''
 {solve_stmt}
+{g.model_status_GP.name} = {model_name}.MODELSTAT;
 
 * do an check on solution errors
 '''
