@@ -623,7 +623,11 @@ class EqactupsVda(GamsClass):
         VAR_ACT = g.get_variable(f"{var}_ACT")
         VAR_UDP = g.get_variable(f"{var}_UDP")
 
-        eq_actrmpc[g.RtpVintyr[*r_v_t, g.p], g.ts[g.s], *swt].where[
+        eq_actrmpc[
+            g.RtpVintyr[*r_v_t, g.p],
+            g.ts[g.s.lag(g.rs_stg[g.r, g.s], "circular")],
+            *swt,
+        ].where[
             (
                 g.PrcTs[g.r, g.p, g.s].where[
                     g.RpStd[g.r, g.p].where[Sum(g.RpUpr[g.r, g.p, g.bd], 1.0)]

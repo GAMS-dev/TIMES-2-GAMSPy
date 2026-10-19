@@ -150,7 +150,7 @@ class EqstgtssMod(GamsClass):
         ] = (
             VAR_ACT[r, v, t, p, s, *sow]
             == Sum(
-                RpsStg[r, p, allts[s.lag(rs_stg[r, s])]],
+                RpsStg[r, p, allts[s.lag(rs_stg[r, s], "circular")]],
                 VAR_ACT[r, v, t, p, allts, *sow]
                 + (
                     Sum(
@@ -202,7 +202,7 @@ class EqstgtssMod(GamsClass):
                     )
                 ).where[stg_loss[r, v, p, allts]],
             )
-            + stg_chrg[r, t, p, s.lag(rs_stg[r, s])]
+            + stg_chrg[r, t, p, s.lag(rs_stg[r, s], "circular")]
         )
 
         # storage level in time-slice s
@@ -228,7 +228,7 @@ class EqstgtssMod(GamsClass):
                 + macro.var_sts.render_GP(r, v, t, p, s, "N")
             ).where[RpStl[r, p, tsl, "UP"]],
         ) == Sum(
-            RsBelow[r, Annual, sl[s.lag(rs_stg[r, s])]],
+            RsBelow[r, Annual, sl[s.lag(rs_stg[r, s], "circular")]],
             VAR_ACT[r, v, t, p, sl, *sow].where[ips[lA]]
             + VAR_UDP[r, v, t, p, sl, "LO", *sow].where[bd[lA]]
             + (

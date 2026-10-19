@@ -155,12 +155,16 @@ class EqucrtpVda(GamsClass):
             uc_comnet[ucn[uncd1], side, r, ll, c, s] = 0
 
             # Set LHS default IE to 5 and RHS default to 10
-            uc_com[ucnA[uncd1], comvar, "LHS", r, ll.lag(Ord(ll)), c, s, "UCN"].where[
+            uc_com[
+                ucnA[uncd1], comvar, "LHS", r, ll.lag(Ord(ll), "circular"), c, s, "UCN"
+            ].where[
                 (~uc_com[ucnA, comvar, "LHS", r, "0", c, s, "UCN"]).where[
                     uc_com[ucnA, comvar, "LHS", r, ll, c, s, "UCN"]
                 ]
             ] = 5
-            uc_com[ucnA[uncd1], comvar, "RHS", r, ll.lag(Ord(ll)), c, s, "UCN"].where[
+            uc_com[
+                ucnA[uncd1], comvar, "RHS", r, ll.lag(Ord(ll), "circular"), c, s, "UCN"
+            ].where[
                 (~uc_com[ucnA, comvar, "RHS", r, "0", c, s, "UCN"]).where[
                     uc_com[ucnA, comvar, "RHS", r, ll, c, s, "UCN"]
                 ]
@@ -211,12 +215,16 @@ class EqucrtpVda(GamsClass):
         if prc_dynuc.number_records:
             ll, UcGmapP, Lastll = g.ll, g.UcGmapP, g.Lastll
             # Set LHS default IE to 5 and RHS default to 10
-            prc_dynuc[ucn, "LHS", r, ll.lag(Ord(ll)), p, ucgrptype, bd].where[
+            prc_dynuc[
+                ucn, "LHS", r, ll.lag(Ord(ll), "circular"), p, ucgrptype, bd
+            ].where[
                 (~prc_dynuc[ucn, "LHS", r, "0", p, ucgrptype, bd]).where[
                     prc_dynuc[ucn, "LHS", r, ll, p, ucgrptype, bd]
                 ]
             ] = 5
-            prc_dynuc[ucn, "RHS", r, ll.lag(Ord(ll)), p, ucgrptype, bd].where[
+            prc_dynuc[
+                ucn, "RHS", r, ll.lag(Ord(ll), "circular"), p, ucgrptype, bd
+            ].where[
                 (~prc_dynuc[ucn, "RHS", r, "0", p, ucgrptype, bd]).where[
                     prc_dynuc[ucn, "RHS", r, ll, p, ucgrptype, bd]
                 ]
