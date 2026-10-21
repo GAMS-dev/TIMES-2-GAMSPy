@@ -226,7 +226,7 @@ class EquExtAbs(GamsClass):
             g.z[...] = g.bs_maint[rtp, s]
             g.f[...] = abs(g.z)
             with If(
-                (g.f >= g.ts_cycle[r, s] * 24.0).where[g.f > 1.0]
+                (g.f >= g.ts_cycle[r, s] * Number(24.0).where[g.f > 1.0])
                 & (g.RpsUps[r, p, s] | (g.stoal[r, s] * sign(g.z) < 2.0))
             ):
                 g.Uncd7[rtp, s, rtp] = True
@@ -1007,9 +1007,10 @@ class EquExtAbs(GamsClass):
                                         g.RpccFfunc[g.RpPg[r, p, g.cg], g.c],
                                         g.TsMap[r, g.sl, g.ts],
                                     ).where[g.RpsS1[r, p, g.sl]],
-                                    (g.act_flo[r, v, p, g.c, g.sl] ** 1).where[
-                                        g.RpcAflo[r, p, g.c]
-                                    ]
+                                    (
+                                        g.act_flo[r, v, p, g.c, g.sl]
+                                        ** Number(1).where[g.RpcAflo[r, p, g.c]]
+                                    )
                                     * g.coef_ptran[r, v, p, g.cg, g.Com, g.c, s],
                                 )
                             ),
