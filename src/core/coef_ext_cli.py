@@ -472,7 +472,7 @@ class CoefExtCli(GamsClass):
                 ]
             ):
                 with If(
-                    (g.yearval[g.ll] > g.first_val | ~(g.CmEmis[g.CmVar])).where[
+                    ((g.yearval[g.ll] > g.first_val) | ~g.CmEmis[g.CmVar]).where[
                         g.yearval[g.ll]
                     ]
                 ):
