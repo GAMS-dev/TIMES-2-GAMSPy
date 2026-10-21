@@ -337,7 +337,7 @@ class PpActefVda(GamsClass):
                 Sum(Top[r, p, c, io].where[ComGmap[r, cg, c]], 1) <= 1
             ]
         ):
-            with If(~RpgPace[r, p, cg] + RpPl[r, p, "FX"]):
+            with If(~(RpgPace[r, p, cg] + RpPl[r, p, "FX"])):
                 RpGrp[r, p, cg] = True
                 Rpg1ace[RpGrp[r, p, cg], c].where[
                     Top[r, p, c, io].where[ComGmap[r, cg, c]]
@@ -392,14 +392,14 @@ class PpActefVda(GamsClass):
                             ts_array[s]
                             + Sum(
                                 RsBelow[r, allts, s].where[
-                                    ~(
-                                        Sum(
+                                    (
+                                        ~Sum(
                                             TsMap[r, sl, s].where[
                                                 RsBelow[r, allts, sl]
                                             ],
                                             ts_array[sl],
-                                        ).where[ts_array[allts]]
-                                    )
+                                        )
+                                    ).where[ts_array[allts]]
                                 ],
                                 ts_array[allts],
                             )

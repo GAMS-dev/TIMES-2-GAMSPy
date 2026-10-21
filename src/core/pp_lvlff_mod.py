@@ -106,15 +106,13 @@ class PpLvlffMod(GamsClass):  # FilenameExt
                         + Sum(
                             g.RsBelow[r, allts, s].where[
                                 (
-                                    ~(
-                                        Sum(
-                                            g.TsMap[r, sl, s].where[
-                                                g.RsBelow[r, allts, sl]
-                                            ],
-                                            ts_array[sl],
-                                        )
-                                    ).where[ts_array[allts]]
-                                )
+                                    ~Sum(
+                                        g.TsMap[r, sl, s].where[
+                                            g.RsBelow[r, allts, sl]
+                                        ],
+                                        ts_array[sl],
+                                    )
+                                ).where[ts_array[allts]]
                             ],
                             ts_array[allts],
                         )
