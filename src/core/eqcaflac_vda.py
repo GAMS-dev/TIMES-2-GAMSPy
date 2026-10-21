@@ -177,19 +177,11 @@ class EqcaflacVda(GamsClass):
                                 * Product(
                                     g.RpgAfcx[g.r, g.p, g.c, g.ie].where[
                                         (
-                                            (
-                                                (
-                                                    g.ncap_afcs[
-                                                        g.r, g.v, g.p, g.c, g.s
-                                                    ].where[
-                                                        g.ncap_afcs[
-                                                            g.r, g.v, g.p, g.cg, g.s
-                                                        ]
-                                                    ]
-                                                )
-                                                ** 1.0
-                                            ).where[g.RpAire[g.r, g.p, g.ie]]
+                                            g.ncap_afcs[g.r, g.v, g.p, g.c, g.s].where[
+                                                g.ncap_afcs[g.r, g.v, g.p, g.cg, g.s]
+                                            ]
                                         )
+                                        ** Number(1.0).where[g.RpAire[g.r, g.p, g.ie]]
                                     ],
                                     (
                                         g.ncap_afcs[g.r, g.v, g.p, g.c, g.s]

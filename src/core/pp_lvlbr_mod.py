@@ -90,7 +90,7 @@ def below_target_violations(g: TimesModelClass, config: PpLvlbrModConfig) -> Set
                 Uncd7[r, v, p, *arg2, ts, bd, *arg4].where[
                     RsBelow[r, s, ts]
                     * arg3[r, p, *arg7, ts]
-                    * (z + (~arg1[r, v, p, *arg2, ts, bd])).where[config.arg5]
+                    * (z + (~arg1[r, v, p, *arg2, ts, bd]).where[config.arg5])
                 ] = True
     return violations
 
