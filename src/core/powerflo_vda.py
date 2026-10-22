@@ -1475,13 +1475,13 @@ class PowerfloVda(GamsClass):
         obj_combal = g.obj_combal
 
         # * Costs on commodity production
-        rhs: Expression | Sum = (
+        prd_term = Sum(
+            g.RhsComprd[r, t, c, s],
+            VAR_COMPRD[r, t, c, s, *sow]
+            * wrap_in_sum(obj_combal[r, tt, c, s, "PRD", cur], tpulse),  # type: ignore[arg-type]
+        )
+        other_terms: Expression | Sum = (
             Sum(
-                g.RhsComprd[r, t, c, s],
-                VAR_COMPRD[r, t, c, s, *sow]
-                * wrap_in_sum(obj_combal[r, tt, c, s, "PRD", cur], tpulse),  # type: ignore[arg-type]
-            )
-            + Sum(
                 g.RtcsVarc[g.RcGrid[r, t, c], s].where[
                     obj_combal[r, t, c, s, "GEN", cur]
                 ],
@@ -1546,8 +1546,16 @@ class PowerfloVda(GamsClass):
                 * wrap_in_sum(obj_combal[r, tt, c, s, ie, cur], tpulse),  # type: ignore[arg-type]
             )
         )
-        if condition:
-            rhs = wrap_in_sum(rhs, swsw)  # type: ignore[arg-type]
+        rhs: Expression | Sum
+        if condition and len(swsw) == 2:
+            # SCUM: %SWSW% ends in `SW_TPROB(T,WW)*`, which textually multiplies
+            # only the first (PRD) term, not the whole sum
+            sw_domain, sw_tprob = swsw
+            rhs = Sum(sw_domain, sw_tprob * prd_term + other_terms)
+        elif condition:
+            rhs = wrap_in_sum(prd_term + other_terms, swsw)  # type: ignore[arg-type]
+        else:
+            rhs = prd_term + other_terms
 
         g.eq_objbal[g.Rdcur[r, cur], *swx] = VAR_OBJ[r, "OBJBAL", cur, *sowpre] == rhs
 

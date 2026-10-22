@@ -97,7 +97,7 @@ class EqlducsVda(GamsClass):
             g = self.tc
             if (
                 isinstance(self.env.rcapsub_GP, Number)
-                and self.env.rcapsub_GP_value == 1
+                and self.env.rcapsub_GP._value == 1
             ):
                 raise ValueError("rcapsub_GP cannot be Number(1) in this assignment.")
 
