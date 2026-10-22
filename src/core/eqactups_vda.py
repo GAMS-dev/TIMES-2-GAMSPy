@@ -186,9 +186,11 @@ class EqactupsVda(GamsClass):
         mx_GP = Sum(
             g.RvpKmap[r, v, p, g.Modlyear[k]],
             g.coef_vnt[r, t, p, k]
-            * macro.VAR_NCAP_GP(self.env.varm_GP, r, k, p, sws).where[t[k]]
-            + g.ncap_pasti[r, k, p]
-            + self.env.rcapsbm_GP,
+            * (
+                macro.VAR_NCAP_GP(self.env.varm_GP, r, k, p, sws).where[t[k]]
+                + g.ncap_pasti[r, k, p]
+                + self.env.rcapsbm_GP
+            ),
         )
 
         self.env.set_scoped("mx_GP", mx_GP)
@@ -547,8 +549,7 @@ class EqactupsVda(GamsClass):
             VAR_UPS[g.r, g.v, g.t, g.p, g.s, "FX", *sow]
             >= (
                 # TODO need to catch which mx is allowed here
-                mx.where[tmp_condtion]  # type: ignore[union-attr]
-                + tmp_expr
+                (mx.where[tmp_condtion] + tmp_expr)  # type: ignore[union-attr]
                 * g.prc_capact[g.r, g.p]
                 * g.g_yrfr[g.r, g.s]
                 * (
