@@ -369,10 +369,7 @@ class CoefExtCli(GamsClass):
         project(source=g.cm_couple, target=g.CmCoupmap)
         # *-----------------------------------------------------------------------------
         # * Set up the 3x3 PHI matrix for emissions
-        if (
-            Sum([g.CmBox, g.CmBuck], g.cm_phi["CO2-GTC", g.CmBox, g.CmBuck]).toValue()
-            == 0
-        ):
+        with If(~Sum([g.CmBox, g.CmBuck], g.cm_phi["CO2-GTC", g.CmBox, g.CmBuck])):
             # * Set up the 3x3 PHI matrix
             g.cm_phi["CO2-GTC", "ATM", "UP"] = g.cm_const["PHI-UP-AT"]
             g.cm_phi["CO2-GTC", "UP", "ATM"] = g.cm_const["PHI-AT-UP"]
@@ -452,7 +449,7 @@ class CoefExtCli(GamsClass):
         g.Fil.setRecords(None)
         g.yr_vl[...] = 0.0
         g.first_val[...] = g.cm_const["EXT-EOH"]
-        if g.first_val.toValue() > 0.0:
+        with If(g.first_val > 0.0):
             g.first_val[...] = Round(Max(g.miyr_vl, g.first_val))
             with Loop(g.Miyr1[g.ll]):
                 g.f[...] = g.first_val - g.yearval[g.ll]
@@ -806,7 +803,7 @@ def coef_ext_cli_slope_GP(g: TimesModelClass) -> None:
         ) / 2.0
     # *-----------------------------------------------------------------------------
     # * If EXOFORCING is not provided by the user, use default values
-    if (Sum(g.t, g.cm_exoforc[g.t])).toValue() == 0:
+    with If(~Sum(g.t, g.cm_exoforc[g.t])):
         g.cm_exoforc[g.MyFil[g.ll]] = Min(
             1.15, -0.1965 + 0.013465 * (g.yearval[g.ll] - 1995.0)
         )

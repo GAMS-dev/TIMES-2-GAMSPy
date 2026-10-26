@@ -262,7 +262,7 @@ $GDXIN
             g.Miyr1[t] = True
             g.miyr_boh[...] = g.b[t] - 1
 
-        g.PyrS[ll].where[g.yearval[ll] == g.miyr_boh[...]] = True
+        g.PyrS[ll] = g.yearval[ll] == g.miyr_boh
 
         if waver:
             g.intdefault["PASTI"] = True

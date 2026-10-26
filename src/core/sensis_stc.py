@@ -309,7 +309,7 @@ def sensis_stc_GP(
                 g.s_cm_maxc[g.allyear, g.item, "1", g.Sow]
             )
 
-    if g.sw_phase.toValue() == 2:
+    with If(g.sw_phase == 2):
         g.spar_ucsl[g.Sow, g.ucn, g.u2, g.u3, g.u4] = 0
 
     return (
