@@ -32,7 +32,8 @@ from core.bnd_ucw_mod import bnd_ucw_mod_GP
 from core.dynslite_vda import dynslite_vda_bounds_GP
 
 if TYPE_CHECKING:
-    from gamspy import Alias, Set
+    from gamspy import Alias, Expression, Set, Sum
+    from gamspy._algebra.condition import Condition
     from gamspy._symbols.implicits import ImplicitSet
 
     from core.utils import SowGPType
@@ -86,7 +87,7 @@ class BndmainMod(GamsClass):
             stages=self.env.stages,
             timesed=self.env.timesed,
             reduce=self.env.reduce,
-            mx=self.env.mx,
+            mx_GP=self.env.mx_GP,
             pgprim=self.env.pgprim,
             eotime=self.env.eotime,
             cufscal=self.env.cufscal,
@@ -122,7 +123,7 @@ class BndmainMod(GamsClass):
         stages: str,
         timesed: str,
         reduce: str,
-        mx: str,
+        mx_GP: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
         pgprim: str,
         eotime: int,
         cufscal: int,
@@ -148,7 +149,7 @@ class BndmainMod(GamsClass):
             stages=stages,
             timesed=timesed,
             reduce=reduce,
-            mx=mx,
+            mx_GP=mx_GP,
             pgprim=pgprim,
             eotime=eotime,
             cufscal=cufscal,
@@ -174,7 +175,7 @@ def bndmain_mod_GP(
     stages: str,
     timesed: str,
     reduce: str,
-    mx: str,
+    mx_GP: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
     pgprim: str,
     eotime: int,
     cufscal: int,
@@ -195,7 +196,7 @@ def bndmain_mod_GP(
     VAR_ELAST = g.get_variable(f"{var}_ELAST")
     VAR_ELAST.up[r, t, c, s, j, bd, *swd_GP] = SpecialValues.POSINF
     if timesed == "YES":
-        bnd_elas_mod_GP(g=g, stages=stages, var=var, mx=mx, sow_GP=sow_GP)
+        bnd_elas_mod_GP(g=g, stages=stages, var=var, mx_GP=mx_GP, sow_GP=sow_GP)
 
     # -----------------------------------------------------------------------
     # limit on total activity capacity when not vintaged

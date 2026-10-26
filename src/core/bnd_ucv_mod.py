@@ -270,8 +270,7 @@ def bnd_ucv_mod_GP(
 
             # Set deviation uncertain bounds for variables - for SOW
             # that have a bound specified
-            has_s_n = (s_n >= 0).where[s_n]
-            restart_gate = has_s_n * main_condition * gate
+            restart_gate = (s_n >= 0).where[(main_condition * gate).where[s_n]]
             level = VAR.l[*var_domain, *sow_GP]
             deviation = abs(level * s_n)
             VAR.lo[*set_var_domain, *sow_GP].where[restart_gate] = level - deviation

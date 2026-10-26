@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from gamspy import Domain, If, Loop, Ord, Parameter, Set, SpecialValues, Sum
-from gamspy.math import Max, Min, Round, abs, mod, project  # noqa: F401
+from gamspy.math import Max, Min, Round, abs, mod, project
 
 from core.base_class import GamsClass
 from core.equcrtp_vda import EqucrtpVda, EqucrtpVdaConfig
@@ -452,7 +452,7 @@ $GDXIN
         """Handle Updatable OFF-ranges & REG_BDNCAP process-based bounds"""
 
         g = self.tc
-        r, p, ll, lll, Rvp = g.r, g.p, g.lA, g.ll, g.Rvp  # noqa: F841
+        r, p, ll, lll, Rvp = g.r, g.p, g.lA, g.ll, g.Rvp
 
         g.ncap_start[r, p].where[(g.ncap_start[r, p] <= g.miyr_boh)] = 0
         Rvp[r, lll, p].where[g.ncap_bnd[r, lll, p, "N"]] = g.ncap_bnd[r, lll, p, "N"]
@@ -467,28 +467,22 @@ $GDXIN
                 r,
                 p,
                 g.bohyear[lll],
-                (Ord(lll) + (g.ncap_bnd[r, lll, p, "N"] - g.yearval[lll])),
+                lll + (g.ncap_bnd[r, lll, p, "N"] - g.yearval[lll]),
             ].where[Rvp[r, lll, p]] = True
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-  NCAP_BND(RVP(R,LL,P),L('N')) = MOD(MIN(2,ROUND(MAX(NCAP_BND(RVP,L),-1))),2)$LASTLL(LL)+(YEARVAL(LL)-1)$(ROUND(MOD(NCAP_BND(RVP,L)-YEARVAL(LL),MAX(1,YEARVAL(LL))))=-1);
-""",
+        g.ncap_bnd[Rvp[r, lll, p], ll["N"]] = (
+            mod(Min(2, Round(Max(g.ncap_bnd[Rvp, ll], -1))), 2).where[g.Lastll[lll]]
+            + (g.yearval[lll] - 1).where[
+                (
+                    Round(
+                        mod(
+                            g.ncap_bnd[Rvp, ll] - g.yearval[lll], Max(1, g.yearval[lll])
+                        )
+                    )
+                    == -1
+                )
+            ]
         )
-        # TODO: waiting for GAMSPy fix
-        # g.ncap_bnd[Rvp[r, lll, p], ll["N"]] = (
-        #     mod(Min(2, Round(Max(g.ncap_bnd[Rvp, ll], -1))), 2).where[g.Lastll[lll]]
-        #     + (g.yearval[lll] - 1).where[
-        #         (
-        #             Round(
-        #                 mod(g.ncap_bnd[Rvp, ll] - g.yearval[lll], Max(1, g.yearval[lll]))
-        #             )
-        #             == -1
-        #         )
-        #     ]
-        # )
 
         Rvp.setRecords(None)
 
