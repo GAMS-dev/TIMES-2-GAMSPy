@@ -329,10 +329,12 @@ class EqucwrapMod(GamsClass):
             EqusercoModConfig(
                 arg1=cc.arg1,
                 arg2={
-                    "cond": Sum(
+                    "cond": sws_GP
+                    * Sum(
                         g.UcTSucc[set_uc_r_sum, g.t].where[g.UcTsEach[g.r, g.ucn, g.s]],
                         1.0,
-                    ).where[g.UcUts[g.ucn, g.t, g.s, *cc.arg3]],
+                    ).where[g.UcUts[g.ucn, g.t, g.s, *cc.arg3]]
+                    * swd_GP,
                     "eq": "SUS",
                     "dom": Domain(g.ucn, g.t, g.s, *self.env.sow_GP),
                 },

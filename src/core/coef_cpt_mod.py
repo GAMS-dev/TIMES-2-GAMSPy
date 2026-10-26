@@ -185,7 +185,7 @@ class CoefCptMod(GamsClass):
             g.ncap_afsx[Rtp, bd] + SpecialValues.EPS
         )
         g.RtpsBd[Rtp[r, v, p], s, bd].where[
-            (g.PrcVint[r, p] | Annual[s] | (g.ncap_afsx[Rtp, bd] != 0)).where[
+            (g.PrcVint[r, p] | Annual[s] | Number(1).where[g.ncap_afsx[Rtp, bd]]).where[
                 g.ncap_afs[Rtp, s, bd]
             ]
         ] = True

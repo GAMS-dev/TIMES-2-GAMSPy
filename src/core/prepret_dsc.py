@@ -342,7 +342,7 @@ class PrepretDsc(GamsClass):
         g.ncap_iled[g.Rvp] = g.ncap_iled[g.Rvp] + SpecialValues.EPS
         # * Set bounds for continuous retirements
         g.rcap_bnd[g.r, g.t, g.p, g.Bdneq] = sparse(g.rcap_bnd[g.r, g.t, g.p, "FX"])
-        g.pastsum[g.Rvp[g.r, g.v, g.p]].where[g.rcap_bnd[g.Rvp, "N"]] = (
+        g.pastsum[g.Rvp[g.r, g.v, g.p]].where[g.rcap_bnd[g.Rvp, "N"]] = -(
             g.b[g.v] + g.ncap_iled[g.Rvp] + abs(g.rcap_bnd[g.Rvp, "N"])
         )
         g.pastsum[g.Rvp].where[
