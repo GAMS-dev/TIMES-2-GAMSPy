@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from gamspy import (
     Alias,
@@ -66,6 +66,9 @@ class FillparmGmsConfig:
     arg8: Parameter | str | None = ""
     arg9: Parameter | str | None = ""
     arg10: str = ""
+    arg7_op: Literal[">=", ">"] | None = (
+        ">="  # comparison operator of %7 ('GE 0' -> ">=", '>0' -> ">")
+    )
 
 
 class FillparmGms(GamsClass):
@@ -122,6 +125,7 @@ class FillparmGms(GamsClass):
                 arg5=cc.arg5,
                 arg6=cc.arg6,
                 arg7=cc.arg7,
+                arg7_op=cc.arg7_op,
                 arg8=arg8_param,
                 arg9=cc.arg8,  # the arg9=arg8 is on purpose to have the execution part not fail
             ),
@@ -185,7 +189,13 @@ def fillparm(
         with Loop(Uncd7[*cc.arg2, *cc.arg3, *cc.arg4]):
             dfunc[...] = Round(cc.arg1[*cc.arg2, dflbl, *cc.arg3])
 
-            if_cond = dfunc >= cc.arg7 if cc.arg7 is not None else dfunc
+            if_cond: Parameter | Expression
+            if cc.arg7 is None:
+                if_cond = dfunc
+            elif cc.arg7_op == ">":
+                if_cond = dfunc > cc.arg7
+            else:
+                if_cond = dfunc >= cc.arg7
             with If(if_cond):
                 my_fil2.setRecords(None)
                 cnt[...] = dfunc <= 999
@@ -244,8 +254,8 @@ def fillparm(
 
                     expr += last_val.where[yearval[cc.arg5] > z]
                     data.where[cc.arg6] = sparse(expr)
-
-                    if cc.arg8 is None:
+                if cc.arg8 is not None:
+                    with Else():
                         data.where[cc.arg6] = sparse(item)
 
         cc.arg1[*cc.arg2, dflbl, *cc.arg3].where[cc.arg1[*cc.arg2, dflbl, *cc.arg3]] = (
