@@ -463,10 +463,10 @@ class EqusercoMod(GamsClass):
         # becomes a weighted (condition, weight) 2-tuple.
         var_ucrt = g.get_variable(name=f"{var_id}_UCRT")
         var_ucrt_reduced = wrap_in_sum(
-            var_ucrt[g.ucn, g.r, g.tt, *self.env.sow_GP], domain
-        ).where[g.uc_rhsrt[g.r, g.ucn, g.tt, "N"]]
+            var_ucrt[g.ucnA, g.r, g.tt, *self.env.sow_GP], domain
+        ).where[g.uc_rhsrt[g.r, g.ucnA, g.tt, "N"]]
         inner_sum = wrap_in_sum(
-            target=g.uc_ucn[g.ucn, g.side, g.r, g.tt, g.ucn] * var_ucrt_reduced,
+            target=g.uc_ucn[g.ucn, g.side, g.r, g.tt, g.ucnA] * var_ucrt_reduced,
             domain=tsum,
         )
         sum_all_tplus_mods = (
@@ -478,7 +478,7 @@ class EqusercoMod(GamsClass):
             + uc_com_mod_tplus_bal
             + uc_ire_mod_tplus
             + Sum(
-                Domain(*arg7_rep, g.UcGmapU[g.r, g.ucn, g.ucn]),
+                Domain(*arg7_rep, g.UcGmapU[g.r, g.ucn, g.ucnA]),
                 inner_sum,
             )
         )
@@ -609,7 +609,7 @@ class EqusercoMod(GamsClass):
         )
 
         inner_sum = wrap_in_sum(
-            target=g.uc_ucn[g.ucn, g.side, g.r, g.ll, g.ucn] * var_ucrt_reduced,
+            target=g.uc_ucn[g.ucn, g.side, g.r, g.ll, g.ucnA] * var_ucrt_reduced,
             domain=self.make_arg2(set_element="UCN"),
         )
         sum_all_tminus_mods = (
@@ -620,7 +620,7 @@ class EqusercoMod(GamsClass):
             + uc_com_mod_tminus_prd
             + uc_com_mod_tminus_bal
             + uc_ire_mod_tminus
-            + Sum(Domain(*arg7_rep, g.UcGmapU[g.r, g.ucn, g.ucn]), inner_sum)
+            + Sum(Domain(*arg7_rep, g.UcGmapU[g.r, g.ucn, g.ucnA]), inner_sum)
         )
         uc_cli_mod_tminus: Expression | Sum | int = 0
         if is_cli:

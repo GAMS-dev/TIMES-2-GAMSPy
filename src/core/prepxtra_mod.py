@@ -322,7 +322,7 @@ class PrepxtraMod(GamsClass):
             # * Rename and move saved data GDX file
             # Compute and pad timestamps in Python (Replaces JSTART math and PAD loop)
             now = datetime.datetime.now()
-            py_gdate = now.strftime("%Y%m%d")  # E.g., '20260324'
+            py_gdate = now.strftime("%y%m%d")  # E.g., '260324'
             py_gtime = now.strftime("%H%M%S")  # E.g., '093000'
 
             self.tc.enqueue(
@@ -348,12 +348,14 @@ class PrepxtraMod(GamsClass):
                 self.tc.save_test_state(env=self.env, checkpoint="prepxtra_mod_save")
 
             if rf"{self.env.g2x6}{self.arg1}{self.env.x2}".upper() == "YESSAVE5":
+                # Leading 1 mirrors (%GTIME%+10**6) / (%GDATE%+10**6): the
+                # overlays at @(Z+5) and @Z overwrite it with "_" / '~Data_'
                 self.tc.enqueue(
                     self.exec4,
                     gdxpath=self.env.gdxpath,
                     run_name=self.env.run_name,
-                    gtime=py_gtime,
-                    gdate=py_gdate,
+                    gtime=f"1{py_gtime}",
+                    gdate=f"1{py_gdate}",
                 )
             else:
                 self.tc.enqueue(
