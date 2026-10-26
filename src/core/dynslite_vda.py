@@ -249,10 +249,10 @@ class DynsliteVda(GamsClass):
             ] = 3.0
             # fmt: off
             batincludes: list[FillparmGmsConfig] = [
-                FillparmGmsConfig(arg1=g.flo_func, arg2=(g.r,), arg3=(g.p, g.cg, g.cg2, g.Annual),       arg4=("",) * 2,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg8="X_RPGGS",   arg9="X_RPGGS"  ),
-                FillparmGmsConfig(arg1=g.act_eff,  arg2=(g.r,), arg3=(g.p, g.cg, g.Annual),              arg4=("",) * 3,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg8="X_RPGS",    arg9="X_RPGS"   ),
-                FillparmGmsConfig(arg1=g.act_flo,  arg2=(g.r,), arg3=(g.p, g.cg, g.Annual),              arg4=("",) * 3,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg8="X_RPGS",    arg9="X_RPGS"   ),
-                FillparmGmsConfig(arg1=g.flo_sum,  arg2=(g.r,), arg3=(g.p, g.cg1, g.c, g.cg2, g.Annual), arg4=("",) * 1,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg8="X_RPGCGS",  arg9="X_RPGCGS" )
+                FillparmGmsConfig(arg1=g.flo_func, arg2=(g.r,), arg3=(g.p, g.cg, g.cg2, g.Annual),       arg4=("",) * 2,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg7_op=">", arg8="X_RPGGS",   arg9="X_RPGGS"  ),
+                FillparmGmsConfig(arg1=g.act_eff,  arg2=(g.r,), arg3=(g.p, g.cg, g.Annual),              arg4=("",) * 3,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg7_op=">", arg8="X_RPGS",    arg9="X_RPGS"   ),
+                FillparmGmsConfig(arg1=g.act_flo,  arg2=(g.r,), arg3=(g.p, g.cg, g.Annual),              arg4=("",) * 3,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg7_op=">", arg8="X_RPGS",    arg9="X_RPGS"   ),
+                FillparmGmsConfig(arg1=g.flo_sum,  arg2=(g.r,), arg3=(g.p, g.cg1, g.c, g.cg2, g.Annual), arg4=("",) * 1,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg7_op=">", arg8="X_RPGCGS",  arg9="X_RPGCGS" )
             ]
             # fmt: on
             # FLO_FUNC first, the others after RVP is reduced to ANNUAL processes
