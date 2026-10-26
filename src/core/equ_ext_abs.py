@@ -28,7 +28,7 @@ from utils.macros import macro_config as macro
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from gamspy import Alias, Expression, Parameter, Set
+    from gamspy import Alias, Expression, Set
     from gamspy._algebra.condition import Condition
     from gamspy._symbols.implicits import ImplicitSet
 
@@ -241,25 +241,6 @@ class EquExtAbs(GamsClass):
 
         g.BsRvt[r, g.Vnt[v, t]] = sparse(
             Sum(g.Rc[r, c].where[g.bs_lambda[r, t, c]], 1.0)
-        )
-
-    def _coef_af(
-        self,
-        mx: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
-    ) -> Parameter:
-        """COEF_AF%MX% -- MX selects a variant COEF_AF symbol (see eqactups_vda.py)."""
-        g = self.tc
-        if mx == ():
-            return g.coef_af
-        if isinstance(mx, tuple):
-            if mx[0] not in ("UPS", ""):
-                raise NotImplementedError(
-                    f"Expected mx to be one of ['UPS',''] got {mx}"
-                )
-            # GAMS macro expands COEF_AF%MX% by literal string concatenation.
-            return g.get_parameter(f"COEF_AF{''.join(str(x) for x in mx)}")
-        raise TypeError(
-            f"mx must be a tuple of strings for COEF_AF lookup, got {type(mx)}"
         )
 
     # -----------------------------------------------------------------------
@@ -532,7 +513,6 @@ class EquExtAbs(GamsClass):
         g = self.tc
         r, t, c, s, p = g.r, g.t, g.c, g.s, g.p
         rtc = g.Rtc
-        coef_af = self._coef_af(mx)
 
         g.eq_bs04[g.RhsCombal[g.Rtc[*r_t, c], rts], p, *swx].where[
             swtx * (g.Rtp[r, t, p] & g.gr_genmap[r, p, "SI"] & g.bs_omega[rtc, s])
@@ -543,7 +523,10 @@ class EquExtAbs(GamsClass):
             tmp
             * Sum(
                 g.PrcTs[r, p, g.ts].where[g.rs_fr[r, g.ts, s]],
-                Sum(g.Bdupx[g.bd], coef_af[r, g.v, t, p, g.ts, g.bd])
+                Sum(
+                    g.Bdupx[g.bd],
+                    macro.coef_af_mx.coef_af_GP(mx, r, g.v, t, p, g.ts, g.bd),
+                )
                 * g.rs_fr[r, g.ts, s],
             ),
         )
@@ -671,7 +654,6 @@ class EquExtAbs(GamsClass):
         g = self.tc
         r, v, t, p, s = g.r, g.v, g.t, g.p, g.s
         VAR_ACT = g.get_variable(f"{var}_ACT")
-        coef_af = self._coef_af(mx)
 
         g.eq_bs09[g.RtpVintyr[*r_v_t, p], rts, g.lA["UP"], *swx].where[
             swtx.where[g.BsPrs[r, p, s].where[(~g.RpDp[r, p]).where[g.BsSupp[r, p]]]]
@@ -683,7 +665,10 @@ class EquExtAbs(GamsClass):
             * g.prc_capact[r, p]
             + (
                 g.prc_capact[r, p]
-                * (coef_af[r, v, t, p, s, g.lA] - g.act_minld[r, v, p])
+                * (
+                    macro.coef_af_mx.coef_af_GP(mx, r, v, t, p, s, g.lA)
+                    - g.act_minld[r, v, p]
+                )
                 * macro.eqlducs.v_u_GP("UPS", r, v, t, p, s, g.lA)
                 * Min(
                     1.0,
@@ -694,7 +679,7 @@ class EquExtAbs(GamsClass):
             ).where[g.RpsUps[r, p, s]]
         ) <= (
             g.prc_capact[r, p]
-            * coef_af[r, v, t, p, s, g.lA]
+            * macro.coef_af_mx.coef_af_GP(mx, r, v, t, p, s, g.lA)
             * macro.var_bs.var_bson_GP(r, v, t, p, s)
             - (
                 VAR_ACT[r, v, t, p, s, *sow].where[g.RpStd[r, p]]
@@ -962,7 +947,6 @@ class EquExtAbs(GamsClass):
         g = self.tc
         r, v, t, p, s = g.r, g.v, g.t, g.p, g.s
         VAR_ACT = g.get_variable(f"{var}_ACT")
-        coef_af = self._coef_af(mx)
 
         g.eq_bs24[g.RtpVintyr[*r_w_t, p], rts, *swx].where[
             swtx
@@ -981,7 +965,8 @@ class EquExtAbs(GamsClass):
             <=
             # * available process capacity - activity level
             (
-                macro.var_bs.var_bson_GP(r, v, t, p, s) * coef_af[r, v, t, p, s, "UP"]
+                macro.var_bs.var_bson_GP(r, v, t, p, s)
+                * macro.coef_af_mx.coef_af_GP(mx, r, v, t, p, s, "UP")
                 - VAR_ACT[r, v, t, p, s, *sow] / g.prc_capact[r, p] / g.g_yrfr[r, s]
             )
             * Sum(
@@ -1126,7 +1111,6 @@ class EquExtAbs(GamsClass):
         """Maintenence 1 - entrance to maintenance"""
         g = self.tc
         r, v, t, p, s = g.r, g.v, g.t, g.p, g.s
-        coef_af = self._coef_af(mx)
 
         diag_ok = (~g.PrcVint[r, p]) | diag(v, g.k)
 
@@ -1159,7 +1143,7 @@ class EquExtAbs(GamsClass):
                 + rcapsbm
             )
             * (
-                (1.0 - coef_af[r, g.k, t, p, s, "UP"]).where[
+                (1.0 - macro.coef_af_mx.coef_af_GP(mx, r, g.k, t, p, s, "UP")).where[
                     g.act_ups[r, t, p, s, "N"] == 0.0
                 ]
                 + g.act_ups[r, t, p, s, "N"]
@@ -1178,7 +1162,6 @@ class EquExtAbs(GamsClass):
         """Maintenence 2 - continuous duration"""
         g = self.tc
         r, v, t, p, s = g.r, g.v, g.t, g.p, g.s
-        coef_af = self._coef_af(mx)
 
         g.eq_bs28[g.RtpVintyr[*r_v_t, p], rts, *swx].where[
             swtx * (g.PrcTs[r, p, s] & g.bs_maint[r, v, p, s])
@@ -1187,6 +1170,7 @@ class EquExtAbs(GamsClass):
             macro.var_bs.var_bsmup_GP(r, v, t, p, g.sl).where[
                 g.rs_modus[r, s, g.Js, g.sl] < abs(g.bs_maint[r, v, p, s]) / 8760.0
             ],
-        ) <= tmp * (1.0 - coef_af[r, v, t, p, s, "UP"]) - (
-            macro.upscaps.render_GP() * coef_af[r, v, t, p, s, "UP"]
+        ) <= tmp * (1.0 - macro.coef_af_mx.coef_af_GP(mx, r, v, t, p, s, "UP")) - (
+            macro.upscaps.render_GP()
+            * macro.coef_af_mx.coef_af_GP(mx, r, v, t, p, s, "UP")
         )

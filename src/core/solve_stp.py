@@ -43,7 +43,8 @@ from core.pextlevs_stc import pextlevs_stc
 from core.solve_mod import set_model_param, solve_mod_GP
 
 if TYPE_CHECKING:
-    from gamspy import Alias
+    from gamspy import Alias, Expression
+    from gamspy._algebra.condition import Condition
     from gamspy._symbols.implicits import ImplicitParameter, ImplicitSet
 
     from core.utils import SET_OR_ALIAS, SowGPType
@@ -196,7 +197,7 @@ class SolveStp(GamsClass):
             swt=self.env.swt_GP,
             reduce=self.env.reduce,
             dflbl=self.env.dflbl,
-            mx=self.env.mx,
+            mx_GP=self.env.mx_GP,
             pgprim=self.env.pgprim,
             swd_GP=self.env.swd_GP,
             r_t_GP=self.env.r_t_GP,
@@ -504,7 +505,7 @@ class SolveStp(GamsClass):
         sow: SowGPType,
         swt: tuple[SET_OR_ALIAS, ...] | tuple[()],
         reduce: str,
-        mx: str,
+        mx_GP: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
         pgprim: str,
         swd_GP: tuple[Set | Alias] | tuple[()],
         r_t_GP: tuple[Set | Alias | ImplicitSet, Set | Alias | ImplicitSet],
@@ -1271,7 +1272,7 @@ OPTION SOLVEOPT=MERGE;
                 timesed=timesed,
                 reduce=reduce,
                 dflbl=dflbl,
-                mx=mx,
+                mx_GP=mx_GP,
                 pgprim=pgprim,
                 eotime=eotime,
                 cufscal=cufscal,
