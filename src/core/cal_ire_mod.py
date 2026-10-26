@@ -105,12 +105,12 @@ def cal_ire_mod_GP(
             ),
         )
 
-    if cc.is_ireauxbal:
-        # take arg1 from powerflow.vda since if this is called its always IREAUX
-        # from `$ SETGLOBAL IREAUXBAL $BATINCLUDE powerflo.vda IREAUX` in powerflow.vda
-        terms = terms + powerflo_vda_ireaux_GP(
-            g=g, arg1="IREAUX", arg2=cc.arg2, arg3=cc.arg5, var=cc.var, sow=cc.sow
-        )
+        if cc.is_ireauxbal:
+            # take arg1 from powerflow.vda since if this is called its always IREAUX
+            # from `$ SETGLOBAL IREAUXBAL $BATINCLUDE powerflo.vda IREAUX` in powerflow.vda
+            terms = terms + powerflo_vda_ireaux_GP(
+                g=g, arg1="IREAUX", arg2=cc.arg2, arg3=cc.arg5, var=cc.var, sow=cc.sow
+            )
 
     # AUXONLY
     # *V0.5b handle auxiliary commodity flows too

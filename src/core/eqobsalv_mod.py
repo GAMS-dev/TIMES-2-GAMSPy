@@ -262,6 +262,12 @@ def eqobsalv_prepro_GP(
     declif: str,
     vnret_defined: bool,
 ) -> None:
+    if timestep_is_set:
+        g.ObjSums.setRecords(None)
+        g.ObjSums3.setRecords(None)
+        g.salv_inv.setRecords(None)
+        g.objscc.setRecords(None)
+
     if stepped == "+" and arg1.upper() == "MOD":
         return
 
@@ -269,12 +275,6 @@ def eqobsalv_prepro_GP(
     if not vnret_defined and ctst != "":
         # string replacement was used to set the domain
         pft = g.v[g.t]
-
-    if timestep_is_set:
-        g.ObjSums.setRecords(None)
-        g.ObjSums3.setRecords(None)
-        g.salv_inv.setRecords(None)
-        g.objscc.setRecords(None)
 
     # * Salvaging of Investments; LL is investment year, K is commissioning year
     # *[UR] 19.12.2003 added -1 in line below, since lifetime starts at the beginning of year K

@@ -325,8 +325,11 @@ def apply_sw_stvars(
 
 def generate_equation(lhs: Any, type: EquationSenseTypes, rhs: Any) -> Any:
     match type:
-        case "E" | "N":
+        case "E":
             return lhs == rhs
+        case "N":
+            eq = lhs == rhs
+            return Expression(eq.left, "=n=", eq.right)
         case "L":
             return lhs <= rhs
         case "G":

@@ -70,7 +70,7 @@ def mod_ext_vda(
             ]
         )
 
-    if f"{duc}{solmip}".upper() == "YESYES":
+    if f"{duc}{obmac}".upper() == "YESYES":
         equations.extend([tc.eq_sdind_1, tc.eq_sdind_0])
 
     if def_uc_flobet:

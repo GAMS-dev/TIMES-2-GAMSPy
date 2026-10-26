@@ -252,7 +252,7 @@ def bndmain_mod_GP(
     # prevent new investment if turned off explicitly by the user
     g.ncap_bnd[g.RtpOff, "UP"] = SpecialValues.EPS
     g.ncap_bnd[g.Rtp[r, t, p], "LO"].where[
-        g.ncap_bnd[g.Rtp, "UP"] * g.ncap_bnd[g.Rtp, "LO"]
+        g.ncap_bnd[g.Rtp, "UP"].where[g.ncap_bnd[g.Rtp, "LO"]]
     ] = Smin(g.Bdneq, g.ncap_bnd[g.Rtp, g.Bdneq])
 
     bnd_set_mod_GP(

@@ -610,17 +610,19 @@ def rptmisc_rpt_GP(
             )
         )
         # Marginals
-        par_ucsm[*arg2, g.ucn, g.r, g.t, g.Annual].where[g.UcRSum[g.r, g.ucn]] = sparse(
-            wrap_in_sum(
-                target=VART_UCT.m[g.ucn, g.t, *cc.arg4] * cc.arg4_weight,
-                domain=vart_domain,
-            )
-            * g.r_df[g.r, g.t]
-        )
-        par_ucsm[*arg2, g.ucn, g.r, g.t, g.s].where[g.UcTsEach[g.r, g.ucn, g.s]] = (
+        par_ucsm[*arg2, g.ucnA, g.r, g.t, g.Annual].where[g.UcRSum[g.r, g.ucnA]] = (
             sparse(
                 wrap_in_sum(
-                    target=VART_UCTS.m[g.ucn, g.t, g.s, *cc.arg4] * cc.arg4_weight,
+                    target=VART_UCT.m[g.ucnA, g.t, *cc.arg4] * cc.arg4_weight,
+                    domain=vart_domain,
+                )
+                * g.r_df[g.r, g.t]
+            )
+        )
+        par_ucsm[*arg2, g.ucnA, g.r, g.t, g.s].where[g.UcTsEach[g.r, g.ucnA, g.s]] = (
+            sparse(
+                wrap_in_sum(
+                    target=VART_UCTS.m[g.ucnA, g.t, g.s, *cc.arg4] * cc.arg4_weight,
                     domain=vart_domain,
                 )
                 * g.r_df[g.r, g.t]

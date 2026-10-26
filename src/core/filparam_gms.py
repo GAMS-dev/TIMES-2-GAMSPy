@@ -142,7 +142,7 @@ def filparam_gms_gp(g: TimesModelClass, cc: FilparamGmsConfig, dflbl: str) -> No
                 g.my_fyear[...] = g.z[...]
 
             # Do back/forward extrapolate
-            with If(g.dfunc >= 1):
+            with If(g.dfunc > 1):
                 g.dfunc[...] = mod(g.dfunc, 10)
                 with If(g.dfunc == 2):
                     g.first_val[...] = SpecialValues.EPS

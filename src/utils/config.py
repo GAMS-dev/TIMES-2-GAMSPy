@@ -513,6 +513,9 @@ class EnvironmentVariableSchema(BaseModel):
     cucscal: int = Field(
         description="Capacity optimization cost scaling factors modifier parameter."
     )
+    trivint: float = Field(
+        description="Trivial vintage interval (years) for simplified vintaging processes in coef_csv.mod (default 6)."
+    )
     semicont: str = Field(
         description="Semi-continuous limits tracking property mapped to variables."
     )

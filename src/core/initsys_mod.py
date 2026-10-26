@@ -36,7 +36,7 @@ class InitsysMod(GamsClass):
 
     # Instance attributes
     module_name: str = "initsys_mod"
-    gams_source: str = "inisys.mod"
+    gams_source: str = "initsys.mod"
 
     def __init__(self, tc: TimesModelClass, env: CompileEnvironment):
         self.env = env.fork()

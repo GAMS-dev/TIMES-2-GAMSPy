@@ -443,7 +443,7 @@ class CoefObjMod(GamsClass):
         # set discounting factor OBJ_DISC in 'cumulative' way, covering EACHYEAR
         # First, initialize the discount factor for YR_V1 to 1.0:
         obj_disc[r, ll, cur].where[Rdcur[r, cur].where[yearval[ll] == yr_v1]] = 1
-        if g_dyear.toValue() == 0:
+        with If(g_dyear == 0):
             g_dyear[...] = Sum(Miyr1[t], yearval[t])
         # Calculate all discount factors with respect to YR_V1:
         with Loop(Fil[ll - 1]):

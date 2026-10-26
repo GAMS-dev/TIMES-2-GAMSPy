@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from gamspy import Domain, Loop, Number, Set, Smax, Smin, SpecialValues, Sum, sparse
+from gamspy import Domain, If, Loop, Number, Set, Smax, Smin, SpecialValues, Sum, sparse
 from gamspy.math import Max, Min, abs, exp, log, power, project
 
 from core.base_class import GamsClass
@@ -194,7 +194,7 @@ class PpChpMod(GamsClass):
                 ).where[g.flo_eff[g.Rvp, g.Com, g.c, g.s]]
             )
         ] = g.flo_eff[g.Rvp, g.Com, g.c, g.s] / g.prc_actflo[g.Rvp, g.c]
-        if Sum(g.Chp[g.RpXred], 1.0).toValue():
+        with If(Sum(g.Chp[g.RpXred], 1.0)):
             g.prc_actflo[g.Rvp[*rvp], g.c].where[g.RpcAflo[*rpc]] = 1.0
             g.RpcAct[g.RpcAflo[g.Chp[g.RpXred], g.c]] = True
         # *-----------------------------------------------------------------------------
