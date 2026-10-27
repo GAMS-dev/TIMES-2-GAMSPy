@@ -136,15 +136,16 @@ def build_model(
 def set_model_param(module: GamsClass, model_name: str) -> None:
     """solve.mod's model attributes that GAMSPy cannot express.
 
-    GAMSPy has no option for TOLPROJ, and it only sets OPTFILE for its own
-    solves when given solver_options, while solve_times and the raw SOLVEs in
-    rpt_ext.mlf rely on the attribute. GAMSPy does not reset either before its
+    TODO: GAMSPy has no option for TOLPROJ. OPTFILE cannot move to solver_options
+    either: the raw SOLVEs that solve.stc's SOW loops emit (solve_mod()) read
+    the attribute, and once set it overrides the optfile GAMSPy passes with
+    solver_options, also for native solves. GAMSPy does not reset either before its
     solves, so each includer of solve.mod (SolveMod, solve.stc, solve.stp) sets
     them once at its top level instead of solve.mod setting them before every
     solve: inside the LOOPs that solve.stc/solve.stp wrap around solve.mod, raw
-    GAMS cannot be added. solve.msa never includes solve.mod, so its SOLVEs keep
-    GAMS's defaults. Nothing changes OPTFILEID after eqlducs.vda, which runs
-    before any solve.
+    GAMS cannot be added. solve.msa never includes solve.mod; rpt_ext.msa sets
+    OPTFILE=1 for its SOLVEs (RptExtMsa.exec_optfile). Nothing changes OPTFILEID
+    after eqlducs.vda, which runs before any solve.
     """
     module.tc.add_gams_code(
         module=module,

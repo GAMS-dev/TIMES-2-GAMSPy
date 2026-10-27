@@ -179,7 +179,9 @@ class SolveStc(GamsClass):
 
         #     async_ext_code = rpt_ext_mca(arg1="MCA", arg2="solve")
 
-        # solve.mod's model attributes, set once ahead of the SOW loops
+        # solve.mod's model attributes, set once ahead of the SOW loops.
+        # TODO: OPTFILE/TOLPROJ stay raw GAMS: the SOW loops below emit raw SOLVEs
+        # (solve_mod()) that read them, and GAMSPy has no TOLPROJ option.
         self.tc.enqueue(set_model_param, module=self, model_name=self.model_name)
         self.tc.enqueue(
             self.exec_main,

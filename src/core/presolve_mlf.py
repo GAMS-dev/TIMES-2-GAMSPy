@@ -269,9 +269,5 @@ class PresolveMlf(GamsClass):
         g.VAR_D.lo[g.Mr, g.t, g.Mag] = 0.0
         g.VAR_D.fx[g.Mr, g.t, "LAB"] = g.tm_l[g.Mr, g.t]
         g.VAR_C.up[g.Mr[g.r], g.t].where[(~(g.TmPp[g.r, g.t]))] = g.VAR_C.l[g.r, g.t]
-        # NOTE: OPTION BRATIO=1 is a GAMS model-solve-option statement meant to
-        # affect the next SOLVE elsewhere in the run. GAMSPy runs every
-        # statement as its own job, so it cannot be captured natively here
-        # (see dynslite_vda.py's exec_solve_stp docstring); kept as the one
-        # raw fragment, emitted only for traceability, matching initmty_tm.py.
-        self.tc.add_gams_code(module=self, phase="run", code="OPTION BRATIO=1;")
+        # OPTION BRATIO=1;
+        g.solve_options.basis_detection_threshold = 1
