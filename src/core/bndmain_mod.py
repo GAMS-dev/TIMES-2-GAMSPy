@@ -68,11 +68,11 @@ class BndmainMod(GamsClass):
         var = self.env.var
 
         if self.arg2 == "0":
-            self.tc.add_gams_code(
-                module=self,
-                phase="init",
-                code=f"$CLEAR {var}_IRE {var}_UPS {var}_UDP {var}_UPT {var}_SCAP",
-            )
+            self.tc.get_variable(f"{var}_IRE").setRecords(None)
+            self.tc.get_variable(f"{var}_UPS").setRecords(None)
+            self.tc.get_variable(f"{var}_UDP").setRecords(None)
+            self.tc.get_variable(f"{var}_UPT").setRecords(None)
+            self.tc.get_variable(f"{var}_SCAP").setRecords(None)
 
         self.tc.enqueue(
             self.exec_bndmain_mod,

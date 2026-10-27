@@ -150,11 +150,7 @@ class InitExtVda(GamsClass):
         )
 
         if self.env.stages == "YES":
-            self.tc.add_gams_code(
-                module=self,
-                phase="init",
-                code="$CLEAR GG_KGF",
-            )
+            self.tc.gg_kgf.setRecords(None)
 
         if self.tc.defined("PRC_REACT"):
             self.env.set_global("powerflo", "YES")

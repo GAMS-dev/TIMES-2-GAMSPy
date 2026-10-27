@@ -70,10 +70,10 @@ class InitExtDsc(GamsClass):
             self.env.set_global("solmip", "YES")
 
         if not self.tc.defined("NCAP_DISC"):
-            self.tc.add_gams_code(module=self, phase="init", code="$CLEAR NCAP_DISC")
+            self.tc.ncap_disc.setRecords(None)
 
         if not self.tc.defined("RCAP_BLK"):
-            self.tc.add_gams_code(module=self, phase="init", code="$CLEAR RCAP_BLK")
+            self.tc.rcap_blk.setRecords(None)
 
         self.env.set_global("dsc", self.env.dsc)
 
