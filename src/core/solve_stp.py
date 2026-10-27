@@ -1164,20 +1164,12 @@ class SolveStp(GamsClass):
                 fix_forward_levels()
 
             # *-----------------------------------------------------------------
-            # BRATIO / SOLVEOPT are GAMS solve options. GAMSPy runs every
-            # statement as its own GAMS job, so an OPTION statement here cannot
-            # reach the solve; main.py pins basis_detection_threshold/
-            # merge_strategy on the shared Options instead. Emitted verbatim to
-            # keep the generated source in step with solve.stp.
-            self.tc.add_gams_code(
-                module=self,
-                phase="run",
-                code="""
-* Reject starting basis if equations were removed:
-IF(CARD(NO_RT)+CARD(FORWARD), OPTION BRATIO=1);
-OPTION SOLVEOPT=MERGE;
-""",
-            )
+            # * Reject starting basis if equations were removed:
+            # IF(CARD(NO_RT)+CARD(FORWARD), OPTION BRATIO=1);
+            if no_rt.number_records + Forward.number_records:
+                g.solve_options.basis_detection_threshold = 1
+            # OPTION SOLVEOPT=MERGE;
+            g.solve_options.merge_strategy = "merge"
             # * Save last cum marginal
             if g.presol.toValue() == 0:
                 g.par_cumflom[r, p, c, year, ll] = sparse(

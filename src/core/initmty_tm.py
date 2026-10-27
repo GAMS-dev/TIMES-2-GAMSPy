@@ -51,7 +51,8 @@ class InitmtyTm(GamsClass):
 
         # * As in original IER implementation, disable warm start in MACRO
         # * This may be overridden in the RUN file after the INITMTY call
-        self.tc.add_gams_code(module=self, phase=phase, code="OPTION BRATIO=1;")
+        # OPTION BRATIO=1;
+        self.tc.solve_options.basis_detection_threshold = 1
 
         g.tm_qfac = Parameter(
             m,
