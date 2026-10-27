@@ -289,8 +289,7 @@ def prepparm(
             arg1_param[*cc.arg2, cc.arg5, *cc.arg3] = sparse(
                 arg9_param[*cc.arg2, *cc.arg3, cc.arg5]
             )
-            module.tc.add_gams_code(
-                module=module, phase="run", code=f"OPTION KILL={cc.arg9};"
-            )
+            # OPTION KILL (execution time), not tc.kill ($KILL, compile time)
+            arg9_param.setRecords(None)
 
     arg1_param[*cc.arg2, "EMPTY", *cc.arg3] = 0
