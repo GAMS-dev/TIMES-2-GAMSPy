@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 from gamspy import Container, Equation, Model, ModelStatus, Options, set_options
 
 from core.base_class import GamsClass
-from core.err_stat_mod import ErrStatMod
+from core.err_stat_mod import ErrStatMod, ErrStatModConfig
 from core.pp_clean_mod import pp_clean_mod
 from core.utils import model_status_symbol
 
@@ -358,8 +358,10 @@ def solve_mod_GP(
             ErrStatMod(
                 module.tc,
                 module.env,
-                arg1="SOLVE",
-                arg2="*** ERRORS DURING SOLUTION ***",
+                config=ErrStatModConfig(
+                    arg1="SOLVE",
+                    arg2="*** ERRORS DURING SOLUTION ***",
+                ),
             )
         )
         # NOTE: www_out.cgi does not exist. Skipping

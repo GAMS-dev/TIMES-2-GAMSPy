@@ -39,7 +39,7 @@ from core.equ_ext_ier import EquExtIer
 from core.equ_ext_mlf import EquExtMlf
 from core.equ_ext_msa import EquExtMsa
 from core.equ_ext_vda import EquExtVda
-from core.err_stat_mod import ErrStatMod
+from core.err_stat_mod import ErrStatMod, ErrStatModConfig
 from core.init_ext_abs import InitExtAbs
 from core.init_ext_dsc import InitExtDsc
 from core.init_ext_vda import InitExtVda
@@ -187,7 +187,11 @@ class MainDrvMod(GamsClass):
         arg2 = "ABORT"
         arg3 = "*** ERRORS IN INPUT DATA/COMPILE ***"
         self.include(
-            ErrStatMod(tc=self.tc, env=self.env, arg1=arg1, arg2=arg2, arg3=arg3)
+            ErrStatMod(
+                tc=self.tc,
+                env=self.env,
+                config=ErrStatModConfig(arg1=arg1, arg2=arg2, arg3=arg3),
+            )
         )
 
         # perform preprocessor tasks
@@ -421,18 +425,22 @@ class MainDrvMod(GamsClass):
             ErrStatMod(
                 tc=self.tc,
                 env=self.env,
-                arg1="$IF NOT ERRORFREE",
-                arg2="ABORT",
-                arg3="*** ERRORS IN GAMS COMPILE ***",
+                config=ErrStatModConfig(
+                    arg1="$IF NOT ERRORFREE",
+                    arg2="ABORT",
+                    arg3="*** ERRORS IN GAMS COMPILE ***",
+                ),
             )
         )
         self.include(
             ErrStatMod(
                 tc=self.tc,
                 env=self.env,
-                arg1="ABORT",
-                arg2="EXECERROR",
-                arg3="*** ERRORS IN GAMS EXECUTION ***",
+                config=ErrStatModConfig(
+                    arg1="ABORT",
+                    arg2="EXECERROR",
+                    arg3="*** ERRORS IN GAMS EXECUTION ***",
+                ),
             )
         )
 
@@ -543,18 +551,22 @@ class MainDrvMod(GamsClass):
             ErrStatMod(
                 tc=self.tc,
                 env=self.env,
-                arg1="$IF NOT ERRORFREE",
-                arg2="ABORT",
-                arg3="*** ERRORS IN GAMS COMPILE ***",
+                config=ErrStatModConfig(
+                    arg1="$IF NOT ERRORFREE",
+                    arg2="ABORT",
+                    arg3="*** ERRORS IN GAMS COMPILE ***",
+                ),
             )
         )
         self.include(
             ErrStatMod(
                 tc=self.tc,
                 env=self.env,
-                arg1="ABORT",
-                arg2="EXECERROR",
-                arg3="*** ERRORS IN GAMS EXECUTION ***",
+                config=ErrStatModConfig(
+                    arg1="ABORT",
+                    arg2="EXECERROR",
+                    arg3="*** ERRORS IN GAMS EXECUTION ***",
+                ),
             )
         )
 
