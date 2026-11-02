@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from gamspy import Card, Domain, Loop, Number, Parameter, SpecialValues, Sum, sparse
+from gamspy import Card, Domain, Loop, Number, SpecialValues, Sum, sparse
 from gamspy.math import project
 
 from core.base_class import GamsClass
@@ -140,18 +140,23 @@ class PrepExtStc(GamsClass):
 
         self.include(RecurrinStc(self.tc, self.env, arg1="MXPAR"))
 
-        m = g.container
-        if self.tc.defined(g.s_dam_cost) and not self.tc.defined(g.dam_cost):
-            g.dam_cost = Parameter(m, name="DAM_COST")
-        if self.tc.defined(g.dam_cost) and not self.tc.defined(g.s_dam_cost):
-            g.s_dam_cost = Parameter(m, name="S_DAM_COST")
-
         self.tc.enqueue(
-            self.prep_ext_stc_exec,
+            self.prep_ext_stc_exec1,
             have_s_flo_func=self.tc.defined("S_FLO_FUNC"),
         )
 
-    def prep_ext_stc_exec(self: PrepExtStc, have_s_flo_func: bool) -> None:
+        # $IF DEFINED S_DAM_COST PARAMETER DAM_COST //;
+        # $IF DEFINED DAM_COST   PARAMETER S_DAM_COST //;
+        # Both are declared already (initmty.mod/initmty.stc); GAMS counts the
+        # empty '//' data statement as DEFINED.
+        if self.tc.defined(g.s_dam_cost):
+            g.register_assignment(g.dam_cost)
+        if self.tc.defined(g.dam_cost):
+            g.register_assignment(g.s_dam_cost)
+
+        self.tc.enqueue(self.prep_ext_stc_exec2)
+
+    def prep_ext_stc_exec1(self: PrepExtStc, have_s_flo_func: bool) -> None:
         g = self.tc
         # * commodities involved in CUM constraints
         g.s_com_cum[
@@ -210,6 +215,9 @@ class PrepExtStc(GamsClass):
             ]
         ):
             g.RtpVarp[g.r, g.t, g.p] = True
+
+    def prep_ext_stc_exec2(self: PrepExtStc) -> None:
+        g = self.tc
         # * Set flags for Phased UC_N
         g.UcRSum[g.r, "OBJZ"] = True
         g.UcREach[g.r, "OBJZ"] = True

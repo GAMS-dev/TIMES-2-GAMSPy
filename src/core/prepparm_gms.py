@@ -119,8 +119,9 @@ def prepparm(
     arg9_param = g.get_parameter(cc.arg9) if cc.arg9 is not None else None
 
     data = g.my_fil2[cc.arg5]
-    opt = cc.arg7 != 0
-    c_ll = (dflbl,) if cc.arg7 != 0 else ()
+    # $IF NOT %7 == 0 compares text, so EPS (-0.0 here) counts as nonzero
+    opt = cc.arg7 != 0 or SpecialValues.isEps(cc.arg7)
+    c_ll = (dflbl,) if opt else ()
 
     if cc.arg8:
         def_iebd = cc.arg8

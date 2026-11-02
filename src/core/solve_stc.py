@@ -172,6 +172,15 @@ class SolveStc(GamsClass):
             if self.env.cli.upper() == "YES"
             else ""
         )
+        # $IF %CLI%==YES $BATINCLUDE rpt_par.cli LOOP(SOW, ); (and $IFI in the OBMAC
+        # part) puts its literal labels into the universe at compile time
+        if self.env.stages != "YES" and (
+            self.env.cli == "YES"
+            or (self.env.obmac == "YES" and self.env.cli.upper() == "YES")
+        ):
+            self.add_records_to_universe_item(
+                ["FORC+CO2", "FORC+TOT", "DELTA+ATM", "DELTA+LO"]
+            )
         # TODO: rpt_ext_mca.py does not exist
         async_ext_code = ""
         # if self.env.mca.upper() == "YES":

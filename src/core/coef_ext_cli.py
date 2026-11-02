@@ -245,27 +245,28 @@ class CoefExtCli(GamsClass):
 
         self.tc.enqueue(self.exec15)
 
-        if self.env.stages.upper() != "YES":
-            self.tc.enqueue(self.exec_slope)
-            return
+        # $IFI NOT %STAGES%==YES $GOTO SLOPE
+        if self.env.stages.upper() == "YES":
+            self.tc.enqueue(self.exec16)
 
-        self.tc.enqueue(self.exec16)
-
-        self.include(
-            FillsowStc(
-                self.tc,
-                self.env,
-                config=FillsowStcConfig(
-                    arg1="CM_MAXC",
-                    arg2=(),
-                    arg3=(g.cg,),
-                    arg4=(g.ll,),
-                    arg5=True,
-                    arg6=g.Superyr[g.t, g.ll],
-                    arg7=True,
-                ),
+            self.include(
+                FillsowStc(
+                    self.tc,
+                    self.env,
+                    config=FillsowStcConfig(
+                        arg1="CM_MAXC",
+                        arg2=(),
+                        arg3=(g.cg,),
+                        arg4=(g.ll,),
+                        arg5=True,
+                        arg6=g.Superyr[g.t, g.ll],
+                        arg7=True,
+                    ),
+                )
             )
-        )
+
+        # $LABEL SLOPE: reached on both paths
+        self.tc.enqueue(self.exec_slope)
 
     def exec_slope(self: CoefExtCli) -> None:
         coef_ext_cli_slope_GP(self.tc)

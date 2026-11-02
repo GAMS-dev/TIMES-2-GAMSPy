@@ -287,7 +287,7 @@ def exec1(
     SUM(COM_TS(R,C,S),DAM_COEF(R,T,C,S) *
     ({vart}_COMNET.L(R,T,C,S{sws})$(NOT DAM_ELAST(R,C,'N'))+{vart}_COMPRD.L(R,T,C,S{sws})$DAM_ELAST(R,C,'N')));
 {swp}DAM_OBJ({sw1}RXX(R,T,C),CUR)$RDCUR(R,CUR) =
-{"DAM_COST(R,T,C,CUR) *" if stages != "YES" else "SUM(SWW(SOW,W)$(SW_TSW(SOW,T,W)$(NOT WWDAM(C))+SWW(W,SOW)$WWDAM(C)),S_DAM_COST(R,T,C,CUR,'1',W)) *"}
+{"DAM_COST(R,T,C,CUR) *" if stages.upper() != "YES" else "SUM(SWW(SOW,W)$(SW_TSW(SOW,T,W)$(NOT WWDAM(C))+SWW(W,SOW)$WWDAM(C)),S_DAM_COST(R,T,C,CUR,'1',W)) *"}
 (DAM_TVOC(R,T,C,'N')*(MIN({swp}CST_DAM({sw1}R,T,C),DAM_SIZE(R,T,C,'N'))+DAM_SIZE(R,T,C,'N')*DAM_ELAST(R,C,'N')) +
     ((MIN(DAM_TQTY(R,T,C),{swp}CST_DAM({sw1}R,T,C))**(DAM_ELAST(R,C,'LO')+1) +
 * Subtract full LO costs if DAM_ELAST(N) = -1 (constant term)
