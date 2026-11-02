@@ -41,6 +41,7 @@ from core.coef_alt_lin import CoefAltLin
 from core.eqobsalv_mod import eqobsalv_prepro_GP
 from core.pextlevs_stc import pextlevs_stc
 from core.solve_mod import set_model_param, solve_mod_GP
+from core.solve_stc import SolveStc
 
 if TYPE_CHECKING:
     from gamspy import Alias, Expression
@@ -170,6 +171,17 @@ class SolveStp(GamsClass):
             )
             self.include(module)
 
+        # $ SET EXT mod / $IFI %STAGES%==YES $SET EXT stc / $IFI %SPINES%==YES $SET EXT mod
+        # $ BATINCLUDE solve.%EXT%: solve.stc is compiled here, its statements are
+        # replayed at the include point inside the stepped loop
+        solve_stc: DeferredQueue = []
+        if self.env.stages.upper() == "YES" and self.env.spines.upper() != "YES":
+            module, solve_stc = capture_deferred(
+                self.tc,
+                lambda: SolveStc(tc=self.tc, env=self.env, model_name=self.model_name),
+            )
+            self.include(module)
+
         # solve.mod's model attributes, set once ahead of the stepped loop
         self.tc.enqueue(set_model_param, module=self, model_name=self.model_name)
         self.tc.enqueue(
@@ -225,6 +237,7 @@ class SolveStp(GamsClass):
             sw1=sw1,
             sw2=sw2,
             coef_alt_lin_stp=coef_alt_lin_stp,
+            solve_stc=solve_stc,
         )
 
         self.tc.enqueue(
@@ -526,6 +539,7 @@ class SolveStp(GamsClass):
         sw2: tuple[str | Set | Alias, ...],
         cli: str,
         coef_alt_lin_stp: DeferredQueue,
+        solve_stc: DeferredQueue,
     ) -> None:
         g = self.tc
         # $ SETLOCAL TOLR '3E-6' SETLOCAL TOLA '1E-4' SETLOCAL TOLX '1E-5'
@@ -1194,7 +1208,7 @@ class SolveStp(GamsClass):
                     macro=macro,
                 )
             elif ext == "stc":
-                raise NotImplementedError("Still needs implementation")
+                replay(solve_stc)
             else:
                 raise ValueError(f"Unexpected value {ext} for solve_<ext>.")
 

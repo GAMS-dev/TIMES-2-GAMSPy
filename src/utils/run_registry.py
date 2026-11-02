@@ -3552,6 +3552,74 @@ REGISTRY.update(
                 ]
             }
         ),
+        # reaches: solve.stc's tradeoff Phase 1 under SENSIS (SW_PHASE=-9 ->
+        # S_UCOBJ('OBJ1','1')>0 -> "Phase 1 deterministic scenarios."), the
+        # S_UCOBJ('OBJ1',ALLSOW) EQ 4 branch (SOWs 3..9 inherit SOW 2's weights
+        # and skip their solve, copying SPAR_UCSL), the per-SOW rpt_dam.mod
+        # (S_DAM_COST -> DAM_COST defined) and IF(SW_PHASE,SW_PROB(SOW)=EPS).
+        "StochDemosSensi_tradeoff": derive_from(
+            "StochDemosSensi", run_name="demos7-sensi-tradeoff", damage="LP"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["StochDemosSensi"].data_modules,
+                    Path("z_tradeoff_uc.dd"),
+                    Path("z_tradeoff_sensi.dd"),
+                ]
+            }
+        ),
+        # reaches: solve.stc's per-SOW rpt_par.cli reporting in the DOITER loop
+        # (CLI=YES) and sensis.stc's CLI branches (CM_MAXC <- S_CM_MAXC).
+        "StochDemosSensi_cli": derive_from(
+            "StochDemosSensi", run_name="demos7-sensi-cli", cli="YES"
+        ),
+        # reaches: solve.stp (FIXBOH -> STEPPED '-') including solve.stc in
+        # SENSIS mode, sensis.stc with REG_FIXT non-empty (EQ_OBJ.M kept, so
+        # clearsol.stp runs with $EQ_OBJ.M true) and sensis.stc's RTP_FFCS /
+        # RP_DCGG remap block (S_FLO_FUNC under SENSIS). The LPOINT GDX is a copy
+        # of the StochDemosSensi GAMS reference execute GDX.
+        "StochDemosSensi_fixboh": derive_from(
+            "StochDemosSensi",
+            run_name="demos7-sensi-fixboh",
+            fixboh=2016,
+            lpoint="src/data/StochDemos/demos7-sensi_lpoint",
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["StochDemosSensi"].data_modules,
+                    Path("z_stoch_flofunc.dd"),
+                ]
+            }
+        ),
+        # reaches: solve.stc's multiphase tradeoff (STAGES=YES, set-up E):
+        # "Multiphase tradeoff scenarios." (SW_PHASE=-1), the deviation-bounds
+        # block for ORD(ALLSOW)>1 with bnd_ucw.mod '' M, the EQ 4 skip (SOW 3)
+        # and the Phase-2 loop (SW_PARM=2) with bnd_ucw.mod '' I.
+        "StochDemosStoc_tradeoff_multi": derive_from(
+            "StochDemosStoc", run_name="demos7-stoc-tradeoff-multi"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["StochDemosStoc"].data_modules[:-1],
+                    Path("z_tradeoff_uc.dd"),
+                    Path("z_tradeoff_multi.dd"),
+                ]
+            }
+        ),
+        # reaches: solve.stc's two-phase tradeoff set-up D (STAGES=YES,
+        # S_UCOBJ('OBJ1','1')=EPS): Phase 1 over two SOWs, then the Phase-2
+        # ELSE branch (SW_PARM=-2) with deviation bounds and a single solve.
+        "StochDemosStoc_tradeoff_single": derive_from(
+            "StochDemosStoc", run_name="demos7-stoc-tradeoff-single"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["StochDemosStoc"].data_modules[:-1],
+                    Path("z_tradeoff_uc.dd"),
+                    Path("z_tradeoff_single.dd"),
+                ]
+            }
+        ),
     }
 )
 

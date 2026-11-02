@@ -27,6 +27,7 @@ from gamspy import (
     Product,
     Set,
     Smax,
+    SpecialValues,
     Sum,
     sparse,
 )
@@ -461,7 +462,9 @@ class StagesStc(GamsClass):
                     g.s_ucobj[g.ucn, g.Sow] = sparse(g.s_ucobj[g.ucn, g.w])
                     g.s_ucobj["OBJ1", g.Sow] = 4.0 + Number(2.0).where[g.cnt]
             # * Check setups with single terminal SOW:
-            if ((g.first_val) * 1).toValue():
+            # IF(FIRST_VAL, ...) also holds for EPS, which toValue() reads as -0.0
+            first_val = g.first_val.toValue()
+            if first_val or SpecialValues.isEps(first_val):
                 if self.env.stages == "YES":
                     if (((g.first_val == 0.0).where[(~(g.sw_parm))]) * 1).toValue():
                         g.sw_parm[...] = 1.0

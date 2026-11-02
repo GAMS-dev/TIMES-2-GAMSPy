@@ -2026,5 +2026,5 @@ $ GDXIN
             raise KeyError(f"Invalid Control: TIMESTEP = {timestep}")
 
     def catch_invalid_fixboh_control(self, fixboh: str) -> None:
-        if not self.tc.allyear[fixboh]:
+        if str(fixboh) not in self.tc.allyear.toList():
             raise KeyError(f"Invalid Control: FIXBOH = {fixboh}")
