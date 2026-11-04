@@ -52,23 +52,3 @@ def pp_off_GP(
             ]
         )
     ] = arg5
-
-
-def pp_off(
-    arg1: str = "",
-    arg2: str = "",
-    arg3: str = "",
-    arg4: str = "",
-    arg5: str = "",
-) -> str:
-    return rf"""
-*$ONLISTING
-* Cope with multiple OFF-ranges
-      OPTION CLEAR=FIL;
-      LOOP({arg1}(R,{arg2},BOHYEAR,EOHYEAR){arg3}, STARTOFF=ORD(BOHYEAR)-2; ENDOFF=ORD(EOHYEAR);
-* set the flags of the shutoff period
-        FIL(EOHYEARS(LL))$((ORD(LL) > STARTOFF)$(ORD(LL) < ENDOFF)) = YES);
-* open (
-      {arg4}(SUM(PERIODYR(T,FIL),1)/D(T) GE G_OFFTHD(T))$FIL(T)) = {arg5};
-*$OFFLISTING
-"""
