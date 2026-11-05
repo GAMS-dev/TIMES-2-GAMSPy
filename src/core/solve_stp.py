@@ -39,7 +39,7 @@ from core.clearsol_stc import ClearsolStc
 from core.clearsol_stp import clearsol_stp_GP
 from core.coef_alt_lin import CoefAltLin
 from core.eqobsalv_mod import eqobsalv_prepro_GP
-from core.pextlevs_stc import pextlevs_stc
+from core.pextlevs_stc import pextlevs_stc_GP
 from core.solve_mod import set_model_param, solve_mod_GP
 from core.solve_stc import SolveStc
 
@@ -1240,29 +1240,35 @@ class SolveStp(GamsClass):
             UcTSum[r, ucn, t] = sparse(g.stp_uct["1", r, ucn, t])
             UcTSucc[r, ucn, t] = sparse(g.stp_uct["2", r, ucn, t])
             UcTEach[r, ucn, t] = sparse(g.stp_uct["3", r, ucn, t])
-            if spines.upper() == "YES":
-                # pextlevs.stc has no GAMSPy twin for the period control (arg2),
-                # so the fragment - including its LOOP(R,...) wrapper - stays raw.
-                loop_open = "LOOP(R, BACKWARD(T)=NO_RT(R,T);" if rtpx == "X" else ""
-                loop_close = ");" if rtpx == "X" else ""
-                self.tc.add_gams_code(
-                    module=self,
-                    phase="run",
-                    code=loop_open
-                    + pextlevs_stc(
-                        arg1="'1'",
-                        arg2="(BACKWARD)",
-                        eq=eq,
-                        var=var,
-                        timesed=timesed,
-                        var_dam_defined=var_dam_defined,
-                        var_scap_defined=var_scap_defined,
-                    )
-                    + loop_close,
-                )
-            elif rtpx == "X":
+            # $IF '%RTPX%'==X LOOP(R, BACKWARD(T)=NO_RT(R,T);
+            # $ IFI %SPINES%==YES $BATINCLUDE pextlevs.stc "'1'" (BACKWARD)
+            # $IF '%RTPX%'==X );
+            # T%2 = T(BACKWARD) is equivalent to BACKWARD(T), emitted by Backward[t]
+            if rtpx == "X":
                 with Loop(r):
                     Backward[t] = no_rt[r, t]
+                    if spines.upper() == "YES":
+                        pextlevs_stc_GP(
+                            g=g,
+                            arg1_GP=("1",),
+                            arg2_GP=Backward[t],
+                            eq=eq,
+                            var=var,
+                            timesed=timesed,
+                            var_dam_defined=var_dam_defined,
+                            var_scap_defined=var_scap_defined,
+                        )
+            elif spines.upper() == "YES":
+                pextlevs_stc_GP(
+                    g=g,
+                    arg1_GP=("1",),
+                    arg2_GP=Backward[t],
+                    eq=eq,
+                    var=var,
+                    timesed=timesed,
+                    var_dam_defined=var_dam_defined,
+                    var_scap_defined=var_scap_defined,
+                )
             # * Reset bounds
             # $BATINCLUDE bndmain.%1 %1 1
             bndmain_mod_GP(
