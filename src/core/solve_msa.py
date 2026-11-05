@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from gamspy import (
@@ -38,7 +39,7 @@ from core.preppm_msa import preppm_msa_label_tolp_GP
 from core.rptlite_rpt import RptliteRpt, RptliteRptConfig
 from core.solprep_msa import SolprepMsaConfig, solprep_msa_GP
 from core.solve_mod import solver_for_method, write_run_solver_options
-from core.writeddf_msa import writeddf_msa
+from core.writeddf_msa import writeddf_msa_GP
 
 if TYPE_CHECKING:
     from gamspy import Number
@@ -217,11 +218,8 @@ class SolveMsa(GamsClass):
         self.tc.enqueue(self.exec_writeddf_msa)
 
     def exec_writeddf_msa(self) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=writeddf_msa(arg1="MSADDF", arg2="PAR_GRGDP"),
-        )
+        # $BATINCLUDE writeddf.msa MSADDF PAR_GRGDP
+        writeddf_msa_GP(self.tc, path=Path("MSADDF.DD"), gr=self.tc.par_grgdp)
 
     def exec_tm_ycheck(self) -> None:
         g = self.tc
