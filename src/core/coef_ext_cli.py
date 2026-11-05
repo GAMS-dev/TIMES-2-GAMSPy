@@ -403,7 +403,7 @@ class CoefExtCli(GamsClass):
             (Sum(g.ll.where[g.cm_maxc[g.ll, "DELTA-ATM"]], 1) + (Card(g.CmEmis) > 1))
         ]
         # since Card is not zero if records exist
-        if g.uc_cli.records:
+        if g.uc_cli.number_records:
             g.CmKind["FORCING"] = True
         g.CmTkind[g.CmKind] = True
         with Loop(

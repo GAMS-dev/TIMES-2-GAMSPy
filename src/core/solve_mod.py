@@ -20,7 +20,15 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from gamspy import Container, Equation, Model, ModelStatus, Options, set_options
+from gamspy import (
+    Container,
+    Equation,
+    Model,
+    ModelStatus,
+    Options,
+    SpecialValues,
+    set_options,
+)
 
 from core.base_class import GamsClass
 from core.err_stat_mod import ErrStatMod, ErrStatModConfig
@@ -131,6 +139,9 @@ def build_model(
         objective=objective,
     )
     tc.model_status_GP = model_status_symbol(tc.model_GP)
+    # GAMS gives a model that was never solved MODELSTAT = NA, GAMSPy's scalar
+    # starts at 0. Read before any solve by rptmisc.rpt in an RPOINT run.
+    tc.model_status_GP[...] = SpecialValues.NA
 
 
 def set_model_param(module: GamsClass, model_name: str) -> None:

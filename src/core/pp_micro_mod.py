@@ -238,7 +238,7 @@ class PpMicroMod(GamsClass):
         g.rd_nlp[g.Trackc[r, c]].where[Product(g.Fil[t], g.mi_rho[r, t, c])] = 3
         with Loop(g.MiDmas[r, c, com].where[g.rd_nlp[r, c] > 2]):
             g.rd_nlp[r, com] = -1
-        g.Rcj[g.Rc, j, bd].where[g.rd_nlp[r, c]] = False
+        g.Rcj[g.Rc, j, bd].where[g.rd_nlp[g.Rc]] = False
         g.Trackc.setRecords(None)
         # -----------------------------------------------------------------------------
         # Calculate demand function parameters

@@ -161,7 +161,7 @@ class EnvironmentVariableSchema(BaseModel):
     r_t: str = Field(
         description="Tracking string substitution index layer representing the baseline active multi-region mapping node."
     )
-    r_t_GP: tuple[Set | Alias | ImplicitSet, Set | Alias | ImplicitSet] = Field(
+    r_t_GP: tuple[Set | Alias | ImplicitSet, ...] = Field(
         description="Tracking string substitution index layer representing the baseline active multi-region mapping node."
     )
 
@@ -762,15 +762,18 @@ class UserConfig(BaseModel):
     eotime: int = 2200
     vedavdd: Literal["YES", "%vedavdd%"] = "%vedavdd%"
     timesed: Literal["YES", "NO", "%timesed%"] = "%timesed%"
+    micro: Literal["YES", "NO", "%micro%"] = "%micro%"
     anncost: Literal["LEV", "%anncost%"] = "%anncost%"
     macro: Literal["YES", "Yes", "MLF", "MSA", "CSA", "%macro%"] = "%macro%"
     qsf: Literal["YES", "NO", "%qsf%"] = "%qsf%"
     cli: Literal["YES", "%cli%"] = "%cli%"
     etl: Literal["YES", "NO", "%etl%"] = "%etl%"
     waver: Literal["YES", "%waver%"] = "%waver%"
+    duc: Literal["YES", "%duc%"] = "%duc%"
     dynts: Literal["YES", "%dynts%"] = "%dynts%"
     fixboh: int | Literal["%fixboh%"] = "%fixboh%"
     lpoint: str = "%lpoint%"
+    rpoint: str = "%rpoint%"
     spoint: Literal["1", "2", "3", "YES", "%spoint%"] = "%spoint%"
     dsc: str = "%dsc%"
     timestep: int | str = "%timestep%"

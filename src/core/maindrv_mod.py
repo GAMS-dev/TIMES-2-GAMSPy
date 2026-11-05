@@ -178,7 +178,7 @@ class MainDrvMod(GamsClass):
             r_t = self.env.r_t
             r_v_t = self.env.r_v_t
             self.env.set_scoped("r_t", f"RT_PP({r_t})")
-            self.env.set_scoped("r_t_GP", g.RtPp[*self.env.r_t_GP])
+            self.env.set_scoped("r_t_GP", (g.RtPp[*self.env.r_t_GP],))
             self.env.set_scoped("r_v_t", f"RVT({r_v_t})")
             self.env.set_scoped("r_v_t_GP", (g.Rvt[*self.env.r_v_t_GP],))
             self.env.set_scoped("rtpx", "X")
