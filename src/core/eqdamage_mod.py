@@ -343,6 +343,10 @@ SET OBV / 'OBJDAM' /;
             self._label_bdnlp()
             return
 
+        # %VAR%_DAM.UP is only assigned in the enqueued bounds below; GAMS'
+        # $IF DEFINED %VAR%_DAM (clearsol.stc, pextlevs.stc) sees the assignment
+        # at parse time
+        self.tc.register_assignment(self.tc.get_variable(f"{self.env.var}_DAM"))
         self.tc.enqueue(
             self.damage_var_bounds,
             var=self.env.var,
@@ -353,6 +357,9 @@ SET OBV / 'OBJDAM' /;
         self._label_finish()
 
     def _label_bdnlp(self) -> None:
+        # %VAR%_DAM.UP is only assigned in the enqueued bounds below, see
+        # _label_bound
+        self.tc.register_assignment(self.tc.get_variable(f"{self.env.var}_DAM"))
         self.tc.enqueue(
             self.damage_var_bounds_bdnlp,
             var=self.env.var,

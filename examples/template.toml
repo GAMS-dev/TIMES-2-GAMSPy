@@ -53,6 +53,7 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # waver      = "YES"       # period-average interpolation of residual capacity (VDA)
 # dsc        = "YES"       # lumpy investments, solved as a MIP (DSC)
 # dscauto    = "YES"       # DSC with automatic settings
+# duc        = "YES"       # discrete unit commitment formulation
 # etl        = "YES"       # endogenous technology learning, solved as a MIP   [YES, NO]
 # cli        = "YES"       # climate module
 # abs        = "YES"       # ancillary balancing services   [YES, NO]   default: NO
@@ -62,6 +63,7 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 
 # --- Equilibrium ------------------------------------------------------------
 # timesed    = "YES"       # elastic demands, reads com_bprice.gdx   [YES, NO]
+# micro      = "YES"       # non-linear elastic demands (with timesed), solved as an NLP   [YES, NO]
 # macro      = "YES"       # TIMES-MACRO   [YES, MLF = linearized, MSA/CSA = decomposed]
 # qsf        = "YES"       # MSA/CSA: write MACRO transfer data to MSAQSF.DD   [YES, NO]
 
@@ -74,6 +76,7 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # timestep   = 10          # solve in steps of this many years (limited foresight)
 # fixboh     = 2020        # fix the solution up to this year to the one of lpoint
 # lpoint     = "base"      # previous run's GDX to start from and to fix to
+# rpoint     = "base"      # report a previous run's GDX without solving
 # spoint     = "1"         # 1 (or YES): save solution point, 2: load it, 3: both   [1, 2, 3, YES]
 # gdxpath    = "gamssave/" # folder of previous runs' GDX   default: gamssave/ if present
 # gdx_irebnd = "base"      # GDX under gdxpath with trade bounds to load (VDA)

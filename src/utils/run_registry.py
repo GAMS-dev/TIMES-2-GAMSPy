@@ -3305,6 +3305,9 @@ REGISTRY.update(
         "demos_007b_timesed": derive_from(
             "demos_007b", run_name="demos_007b_timesed", timesed="YES"
         ),
+        "demos_007b_tsmicro": derive_from(
+            "demos_007b", run_name="demos_007b_tsmicro", timesed="YES", micro="YES"
+        ),
         # reaches: bnd_ire_vda.py (init_ext_vda's GDX_IREBND restart-bounds
         # branch loads real records into PREMILE, so equ_ext_vda's
         # `self.tc.defined("PREMILE")` gate now includes BndIreVda).
@@ -3398,6 +3401,9 @@ REGISTRY.update(
         "demo12BaseMLF_csa": derive_from(
             "demo12BaseMLF", run_name="demo12BaseMLF_csa", macro="CSA"
         ),
+        "demo12BaseMLF_msa": derive_from(
+            "demo12BaseMLF", run_name="demo12BaseMLF_msa", macro="MSA"
+        ).model_copy(update={"data_dir": Path("src/data/Demo12BaseMLF_msa")}),
         # reaches: solve_msa.py exec3 (solve.msa's OBJANN==YES branch: TM_CAL=2,
         # COEF_PVT update, TIMES re-solve, solprep.msa) and the OBJANN lines of
         # solprep_msa.py (MACST('VAR')=NO, VAR_ANNCST('OBJVAR')). QSF=YES also
@@ -3468,6 +3474,13 @@ REGISTRY.update(
             "demos_003",
             run_name="demos_003_lpoint",
             lpoint="src/data/DemoS_003/times_p2_demos_003",
+        ),
+        # reaches: spoint.mod's RPOINT branch (reporting only, maindrv skips the
+        # solve: $GOTO REPORT) and pp_clean.mod. No convert GDX on either side.
+        "demos_003_rpoint": derive_from(
+            "demos_003",
+            run_name="demos_003_rpoint",
+            rpoint="src/data/DemoS_003/times_p2_demos_003",
         ),
         # reaches: spoint.mod's FINISH block (REG_BDNCAP defined and the LPOINT
         # solution loaded), which fixes the new capacities up to 2010 to the
@@ -3631,6 +3644,102 @@ REGISTRY.update(
         # the EQE/EQG/EQL user constraints are reported from the equations).
         "demos_003_tm_nouc": derive_from(
             "demos_003_tm", run_name="demos_003_tm_nouc", var_uc="%var_uc%"
+        ),
+        # reaches: coef_alt.lin's STP path in solve.stp (CTST=**EPS -> LINFLO=1:
+        # trapezoidal-period capacity-value adjustment, OBLONG=NO extra block)
+        # and solve.stp's ALTOBJ>1 STP_DIV save (OBJ=LIN -> ALTOBJ=3).
+        "TimeStep_objlin": derive_from(
+            "TimeStep", run_name="fod_ts_05_50_objlin", obj="LIN", oblong="NO"
+        ),
+        # reaches: eqdamage.mod's DAMAGE=NLP formulation (NLPDAM cost equation,
+        # BDNLP bounds); solve.mod solves it as an NLP.
+        "demo12_damage_nlp": derive_from(
+            "demo12_damage", run_name="demo12_damage_nlp", damage="NLP"
+        ),
+        # reaches: eqdamage.mod and rpt_dam.mod with STAGES=YES (S_DAM_COST
+        # weighted over the SOWs) in a stochastic run.
+        "StochDemosStoc_damage": derive_from(
+            "StochDemosStoc", run_name="demos7-stoc-damage", damage="LP"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["StochDemosStoc"].data_modules,
+                    Path("z_stoch_damage.dd"),
+                ]
+            }
+        ),
+        # reaches: equcrtp.vda's dynamic UC bounds (UC_DYNBND): INIT_EXT move to
+        # PRC_DYNUC/UC_COM, PREP_EXT defaults and interpolation, EQ_UCRTP and
+        # EQ_UCRTC growth constraints.
+        "demos_007_dynuc": derive_from(
+            "demos_007", run_name="demos_007_dynuc"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_007"].data_modules,
+                    Path("demos_007_dynuc.dd"),
+                ]
+            }
+        ),
+        # reaches: eqlducs.vda's discrete unit commitment (DUC=YES -> SOLMIP=YES:
+        # semi-continuous unit sizes, VAR_ONIND indicators, EQ_SDIND_0/1).
+        # NOTE: PowFlow has no dispatching processes (RP_DP needs ACT_CSTSD; adding
+        # some makes the MIP integer infeasible), so DP_UNS stays empty and the
+        # EQ_SDIND equations have no rows: the code runs, but without data.
+        "PowFlow_duc": derive_from("PowFlow", run_name="power_demo_duc", duc="YES"),
+        # reaches: powerflo.vda's PTDF formulation (DFUNC>0: complete PTDF
+        # processing, candidate lines and GR_CAPUP bounds, EQ_GR_PTDFLO).
+        # ptdf.dd holds the DC PTDFs computed from elc_grid.dd's PRC_REACT.
+        "PowFlow_ptdf": derive_from("PowFlow", run_name="power_demo_ptdf").model_copy(
+            update={
+                "data_modules": [*REGISTRY["PowFlow"].data_modules, Path("ptdf.dd")]
+            }
+        ),
+        # reaches: uc_cli.mod (UC_CLI defined: climate variables in user
+        # constraints) and coef_ext.cli's CM_KIND('FORCING') for UC_CLI.
+        "AdvDemo_uccli": derive_from("AdvDemo", run_name="ref_1w_uccli").model_copy(
+            update={
+                "data_modules": [*REGISTRY["AdvDemo"].data_modules, Path("ucs_cli.dd")]
+            }
+        ),
+        # reaches: eqdamage.mod / rpt_dam.mod with CLI=YES (damage costs on the
+        # climate module's atmospheric CO2 mass).
+        "AdvDemo_damcli": derive_from(
+            "AdvDemo", run_name="ref_1w_damcli", damage="LP"
+        ).model_copy(
+            update={
+                "data_modules": [*REGISTRY["AdvDemo"].data_modules, Path("dam_cli.dd")]
+            }
+        ),
+        # reaches: rpt_dam.mod with SCUM=1 (SPINES + SOLVEDA=1: recurrin.stc
+        # sets SCUM=1) and eqdamage.mod under SPINES.
+        "StochDemosSpine_damage": derive_from(
+            "StochDemosSpine", run_name="demos7-spine-damage", damage="LP"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["StochDemosSpine"].data_modules,
+                    Path("z_spine_damage.dd"),
+                ]
+            }
+        ),
+        # reaches: deterministic solve.stp FIXBOH mode with REG_FIXT data
+        # (maindrv.mod's DEFINED REG_FIXT -> RTPX=X): the per-region LOOP(R,...)
+        # level fixing and the MY_FYEAR IRE relaxation for the two trading
+        # regions (REG2 fixed to 2015, REG1 to FIXBOH=2010). The LPOINT GDX is
+        # demos_007's savepoint.
+        "demos_007_fixboh": derive_from(
+            "demos_007",
+            run_name="demos_007_fixboh",
+            fixboh=2010,
+            lpoint="src/data/DemoS_007/times_p2_demos_007",
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_007"].data_modules,
+                    Path("demos_007_fixboh.dd"),
+                ]
+            }
         ),
     }
 )

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from gamspy import (
@@ -30,6 +31,7 @@ from gamspy.math import Max, Min, Round, abs, aggregate, diag, power
 from core.base_class import GamsClass
 from core.filparam_gms import FilparamGms, FilparamGmsConfig
 from core.forcupd_cli import forcupd_cli_GP
+from core.read_dd import read_dd_file
 
 # from core.MSADDF_dd import MSADDF
 from core.rpt_dam_mod import rpt_dam_mod_GP
@@ -84,9 +86,8 @@ class PreppmMsa(GamsClass):
         self.tc.kill(g.tm_udf)
 
         if self.env.msa.upper() == "MSA":
-            # TODO: $BATINCLUDE MSADDF.dd
-            # self.include(MSADDF(self.tc, self.env))
-            raise Exception("TODO: MSADDF.dd not implemented")
+            # $BATINCLUDE MSADDF.dd
+            read_dd_file(tc=g, dd_path=Path(g.config.data_dir, "MSADDF.dd"))
 
         m = g.container
         g.mdm = Alias(m, name="MDM", alias_with=g.ips)
