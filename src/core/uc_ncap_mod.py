@@ -49,10 +49,10 @@ class UcNcapModConfig:
     sws: tuple[Set | Alias, ...]
     arg1: Domain | ImplicitSet | None
     arg2: (
-        None
-        | SET_OR_ALIAS
+        SET_OR_ALIAS
         | Condition
         | tuple[Condition | ImplicitSet, ImplicitParameter]
+        | None
     )
     arg3: SET_OR_ALIAS  # T or TT
     arg4: SET_OR_ALIAS | str  # SIDE or 'LHS'
