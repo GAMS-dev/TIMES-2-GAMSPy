@@ -182,15 +182,9 @@ class ModVarsAbs(GamsClass):
         )
 
         if self.env.obmac.upper() == "YES":
-            self.tc.add_gams_code(
-                module=self,
-                phase="init",
-                code=r"""
-* Spines macros
-$ macro Z_COMLV VAS_COMLV
-$ macro Z_BSPRS VAS_BSPRS
-""",
-            )
+            # Spines macros
+            self.tc.Z_COMLV = self.tc.VAS_COMLV
+            self.tc.Z_BSPRS = self.tc.VAS_BSPRS
 
     def mod_vars_abs_exec(
         self: ModVarsAbs,

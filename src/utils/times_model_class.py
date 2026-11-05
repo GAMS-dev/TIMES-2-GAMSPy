@@ -1068,8 +1068,10 @@ class TimesModelClass:
     Z_RLD: Variable = None  # type: ignore[assignment]  # SPINES-only alias of VAS_RLD ($macro Z_RLD)
     VAR_COMLV: Variable = None  # type: ignore[assignment]  # [clvt,r,year,c,s] VAR_COMLV: Commodity levels
     VAS_COMLV: Variable = None  # type: ignore[assignment]  # [clvt,r,year,c,s] VAS_COMLV: Commodity levels
+    Z_COMLV: Variable = None  # type: ignore[assignment]  # SPINES-only alias of VAS_COMLV ($macro Z_COMLV)
     VAR_BSPRS: Variable = None  # type: ignore[assignment]  # [r,year,t,p,c,s,l] VAR_BSPRS: Balancing services
     VAS_BSPRS: Variable = None  # type: ignore[assignment]  # [r,year,t,p,c,s,l] VAS_BSPRS: Balancing services
+    Z_BSPRS: Variable = None  # type: ignore[assignment]  # SPINES-only alias of VAS_BSPRS ($macro Z_BSPRS)
     VAR_ANNCST: Variable = None  # type: ignore[assignment]# [obv,r,allyear,cur] VAR_ANNCST: Annualized objective costs
     VAR_EC: Variable = None  # type: ignore[assignment]  # [r,allyear] VAR_EC: Annual energy costs in MACRO
     VAR_C: Variable = None  # type: ignore[assignment]  # [r,t] VAR_C: Annual consumption in MACRO
