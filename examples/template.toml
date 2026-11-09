@@ -102,6 +102,7 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # model_name = "TIMES"     # name of the GAMS model   default: TIMES
 # validate   = "NO"        # only NO is accepted
 # gams_cgi   = "WWW"       # output for the TIMES web interface   [NO, WWW]   default: NO
+# runtimes   = "4.9.2"     # run-time shell version, appended to the $TITLE (.ANT header)
 
 
 # =============================================================================

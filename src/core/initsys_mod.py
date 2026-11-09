@@ -50,9 +50,17 @@ class InitsysMod(GamsClass):
         m = self.tc.container
         g = self.tc
 
-        self.env.set_scoped("tmp", "restart")
+        # $TITLE  TIMES -- VERSION 4.9.2
+        self.env.set_global("title", "TIMES -- VERSION 4.9.2")
+
+        self.env.set_scoped("tmp", "Restart")
         # TODO: $ IF %SYSTEM.LICENSELEVEL%==2 $SET TMP Runtime
-        # TODO: $ IF SET RunTimes $TITLE %SYSTEM.TITLE% -- %TMP% (v%RunTimes%)
+        # $ IF SET RunTimes $TITLE %SYSTEM.TITLE% -- %TMP% (v%RunTimes%)
+        if self.env.is_set("runtimes"):
+            self.env.set_global(
+                "title",
+                f"{self.env.title} -- {self.env.tmp} (v{self.env.runtimes})",
+            )
 
         # $ PHANTOM EMPTY
         g.phantom = Set(m, "PHANTOM", records=["EMPTY"])

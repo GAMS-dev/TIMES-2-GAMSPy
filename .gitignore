@@ -10,6 +10,8 @@ __pycache__
 *.gdx
 /*.etl
 /*.ETL
+/*.ant
+/*.ANT
 test_output/
 .env
 *.egg-info

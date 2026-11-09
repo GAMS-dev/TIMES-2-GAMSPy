@@ -34,7 +34,7 @@ from core.rptlite_rpt import RptliteRpt, RptliteRptConfig
 from core.rptmain_rpt import RptmainRpt
 from core.rptmain_stc import RptmainStc, RptmainStcConfig
 from core.rptmain_tm import RptmainTm, RptmainTmConfig
-from core.solputta_ans import SolputtaAns
+from core.solputta_ans import SolputtaAns, SolputtaAnsConfig
 from core.solsetv_v3 import SolsetvV3
 
 if TYPE_CHECKING:
@@ -163,7 +163,13 @@ class RptmainMod(GamsClass):
 
         if self.env.solans.upper() == "YES":
             self.include(
-                SolputtaAns(self.tc, self.env, arg1="S", arg2="WW,", arg3="SOW,")
+                SolputtaAns(
+                    self.tc,
+                    self.env,
+                    config=SolputtaAnsConfig(
+                        arg1="S", arg2=(self.tc.ww,), arg3=(self.tc.Sow,)
+                    ),
+                )
             )
 
         if self.env.vda.upper() == "YES":

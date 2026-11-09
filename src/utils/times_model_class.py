@@ -2157,6 +2157,32 @@ class TimesModelClass:
     Vtv: Set = None  # type: ignore[assignment] # [ll, ll, t] VTV:
     # endregion
 
+    # region ANSWER report (solputta.ans / solsubta.ans, the .ANT file)
+    # (ww): the leading %2 index, WW with the SOW prefix S, else none
+    Putit: Set = None  # type: ignore[assignment] # [(ww),r,t,p] PUTIT
+    Puti1: Set = None  # type: ignore[assignment] # [(ww),r,allyear,t,p] PUTI1
+    Puti2: Set = None  # type: ignore[assignment] # [(ww),r,allyear,t,p,ts] PUTI2
+    Puti3: Set = None  # type: ignore[assignment] # [(ww),r,allyear,t,p,c,s] PUTI3
+    Puti4: Set = None  # type: ignore[assignment] # [(ww),r,t,c,ts] PUTI4
+    Puti5: Set = None  # type: ignore[assignment] # [(ww),r,t,p,ts] PUTI5
+    Puti6: Set = None  # type: ignore[assignment] # [(ww),r,t,p,c,s] PUTI6
+    Puti7: Set = None  # type: ignore[assignment] # [(ww),r,t,p,c] PUTI7
+    Ucitem3: Set = None  # type: ignore[assignment] # [(ww),ucn,item,item,item] UCITEM3
+    Cumitem4: Set = None  # type: ignore[assignment] # [(ww),r,item,item,item,item] CUMITEM4
+    Xrt: Set = None  # type: ignore[assignment] # [(ww),item,u2,t] XRT
+    par_ret: Parameter = None  # type: ignore[assignment] # [r,allyear,t,p] PAR_RET: Retirement results
+    spar_ret: Parameter = None  # type: ignore[assignment] # [ww,r,allyear,t,p] SPAR_RET
+    par_cumcoml: Parameter = None  # type: ignore[assignment] # [r,c,com_var,allyear,allyear] PAR_CUMCOML: CumCom results
+    spar_cumcoml: Parameter = None  # type: ignore[assignment] # [ww,r,c,com_var,allyear,allyear] SPAR_CUMCOML
+    par_cumcomm: Parameter = None  # type: ignore[assignment] # [r,c,com_var,allyear,allyear] PAR_CUMCOMM: CumCom results
+    spar_cumcomm: Parameter = None  # type: ignore[assignment] # [ww,r,c,com_var,allyear,allyear] SPAR_CUMCOMM
+    aparrtp: Parameter = None  # type: ignore[assignment] # [(ww),r,t,p] APARRTP
+    nv_actl: Parameter = None  # type: ignore[assignment] # [(ww),r,t,p,s] NV_ACTL: non/vintage process split
+    nv_actm: Parameter = None  # type: ignore[assignment] # [(ww),r,t,p,s] NV_ACTM: non/vintage process split
+    nv_flol: Parameter = None  # type: ignore[assignment] # [(ww),r,t,p,c,s] NV_FLOL: split in/out
+    reg_obj2: Parameter = None  # type: ignore[assignment] # [(ww),Reg,item] REG_OBJ2: Objective by component
+    # endregion
+
     # region DUMPSOL extension (dumpsol.mod solution dump)
     varact: Parameter = None  # type: ignore[assignment] # [r,t,p] VARACT
     # endregion

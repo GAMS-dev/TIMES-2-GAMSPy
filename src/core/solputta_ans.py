@@ -14,16 +14,35 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal
+
+from gamspy import Domain, Loop, Number, Ord, Parameter, Set, Smin, Sum, sparse
+from gamspy.math import Max, abs, project
 
 from core.base_class import GamsClass
-from core.solsubta_ans import SolsubtaAns
+from core.solsubta_ans import SolsubtaAns, SolsubtaAnsConfig
+from core.utils import extract_var_domain, wrap_in_sum
 
 if TYPE_CHECKING:
+    from gamspy import Alias, UniverseAlias
+    from gamspy._symbols.implicits import ImplicitParameter, ImplicitSet
+
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class SolputtaAnsConfig:
+    # %1 - prefix for the SOW-specific parameter names, e.g. "S"
+    arg1: Literal["", "S"] = ""
+    # %2 - leading index of the %1-prefixed declarations, e.g. (WW,)
+    arg2: tuple[Alias | Set, ...] = ()
+    # %3 - leading index of the %1-prefixed references, e.g. (SOW,)
+    arg3: tuple[Alias | Set, ...] = ()
 
 
 class SolputtaAns(GamsClass):
@@ -34,388 +53,470 @@ class SolputtaAns(GamsClass):
     gams_source: str = "solputta.ans"
 
     def __init__(
-        self,
-        tc: TimesModelClass,
-        env: CompileEnvironment,
-        arg1: str = "",
-        arg2: str = "",
-        arg3: str = "",
+        self, tc: TimesModelClass, env: CompileEnvironment, config: SolputtaAnsConfig
     ):
         self.env = env.fork()
         self._sub_modules = {}
         self.tc = tc
-        self.arg1 = arg1
-        self.arg2 = arg2
-        self.arg3 = arg3
+        self.config = config
         self.compile()
 
     def compile(self) -> None:
+        g = self.tc
+        m = g.container
+        cc = self.config
+        r, t, tt, p, c, s, v, allyear = g.r, g.t, g.tt, g.p, g.c, g.s, g.v, g.allyear
+        ts, ucn, item, ll, year, Annual = g.ts, g.ucn, g.item, g.ll, g.year, g.Annual
+        # TT(T--ORD(T)) is the last T: assigned to it, a row of the control set
+        # is put only once, with the values of all T
+        tt_once = tt[t.lag(Ord(t), "circular")]
+
         if self.env.scum == "1":
             self.tc.enqueue(self.exec1)
 
+        # *---------------------------------------------------------------------
+        arg1, arg2, arg3 = cc.arg1, cc.arg2, cc.arg3
         if self.env.solveda != "1" and self.env.stages.upper() != "YES":
             # with only three args $SHIFT SHIFT SHIFT removes all
-            self.arg1 = ""
-            self.arg2 = ""
-            self.arg3 = ""
+            arg1, arg2, arg3 = "", (), ()
 
-        self.env.set_local("item2", ",ITEM")
-        if self.arg1 == "S":
-            self.env.set_local("item2", "")
+        # $SETLOCAL ITEM2 ',ITEM'
+        item2: tuple[UniverseAlias] | tuple[()] = (item,)
+        if arg1 == "S":
+            item2 = ()
 
-        self.tc.enqueue(self.exec2, run_name=self.env.run_name)
+        # *---------------------------------------------------------------------
+        # * reconstruct variable levels and marginals for those eliminated by the REDUCE option
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=rf"""
-SET PUTIT({self.arg2}R,T,P);
-SET PUTI1({self.arg2}R,ALLYEAR,T,P);
-SET PUTI2({self.arg2}R,ALLYEAR,T,P,TS);
-SET PUTI3({self.arg2}R,ALLYEAR,T,P,C,S);
-SET PUTI4({self.arg2}R,T,C,TS);
-SET PUTI5({self.arg2}R,T,P,TS);
-SET PUTI6({self.arg2}R,T,P,C,S);
-SET PUTI7({self.arg2}R,T,P,C);
-SET UCITEM3({self.arg2}UC_N,ITEM,ITEM,ITEM);
-SET CUMITEM4({self.arg2}R,ITEM,ITEM,ITEM,ITEM);
-* --- Retirement results ---
-PARAMETER {self.arg1}PAR_RET({self.arg2}R,ALLYEAR,T,P) //;
-* --- CumCom results ---
-PARAMETER {self.arg1}PAR_CUMCOML({self.arg2}R,C,COM_VAR,ALLYEAR,ALLYEAR) //;
-PARAMETER {self.arg1}PAR_CUMCOMM({self.arg2}R,C,COM_VAR,ALLYEAR,ALLYEAR) //;
-""",
+        # * Scenario name for run coming from $SET RUN_NAME in *.DD or .RUN file
+        self.tc.enqueue(self.exec2, run_name=self.env.run_name, title=self.env.title)
+
+        g.Putit = Set(m, name="PUTIT", domain=[*arg2, r, t, p])
+        g.Puti1 = Set(m, name="PUTI1", domain=[*arg2, r, allyear, t, p])
+        g.Puti2 = Set(m, name="PUTI2", domain=[*arg2, r, allyear, t, p, ts])
+        g.Puti3 = Set(m, name="PUTI3", domain=[*arg2, r, allyear, t, p, c, s])
+        g.Puti4 = Set(m, name="PUTI4", domain=[*arg2, r, t, c, ts])
+        g.Puti5 = Set(m, name="PUTI5", domain=[*arg2, r, t, p, ts])
+        g.Puti6 = Set(m, name="PUTI6", domain=[*arg2, r, t, p, c, s])
+        g.Puti7 = Set(m, name="PUTI7", domain=[*arg2, r, t, p, c])
+        g.Ucitem3 = Set(m, name="UCITEM3", domain=[*arg2, ucn, item, item, item])
+        g.Cumitem4 = Set(m, name="CUMITEM4", domain=[*arg2, r, item, item, item, item])
+        # * --- Retirement results ---
+        g.set_parameter(
+            name=f"{arg1}PAR_RET",
+            parameter=Parameter(
+                m, name=f"{arg1}PAR_RET", domain=[*arg2, r, allyear, t, p]
+            ),
+        )
+        # * --- CumCom results ---
+        g.set_parameter(
+            name=f"{arg1}PAR_CUMCOML",
+            parameter=Parameter(
+                m,
+                name=f"{arg1}PAR_CUMCOML",
+                domain=[*arg2, r, c, g.comvar, allyear, allyear],
+            ),
+        )
+        g.set_parameter(
+            name=f"{arg1}PAR_CUMCOMM",
+            parameter=Parameter(
+                m,
+                name=f"{arg1}PAR_CUMCOMM",
+                domain=[*arg2, r, c, g.comvar, allyear, allyear],
+            ),
         )
 
         # *---------------------------------------------------------------------
         # * Output of VAR_NCAP, units of capacity
         # *---------------------------------------------------------------------
-
-        # fmt: off
-        batincludes: list[tuple[str,str, str, str, str, str, str, str, str, str, str, str, str]] = [
-            #*                        ATTR       R        P     COM     V        TS     P/D
-            ("PUTIT", "RTP(R,T,P)", "VAR_NCAP", "R.TL", "P.TL", "' '", "'  '", "'  '", '.L', f"{self.arg1}PAR_NCAPL({self.arg3}R,T,P)", f"({self.arg3}R,TT,P)", f"({self.arg3}R,TT(T--ORD(T)),P)", ""),
-            ("PUTIT", "RTP(R,T,P)", "VAR_NCAP", "R.TL", "P.TL", "' '", "'  '", "'  '", '.M', f"{self.arg1}PAR_NCAPM({self.arg3}R,T,P)", f"({self.arg3}R,TT,P)", f"({self.arg3}R,TT(T--ORD(T)),P)", ""),
+        # *                                              ATTR       R     P     COM     V        TS    P/D
+        batincludes = [
+            SolsubtaAnsConfig(
+                control_set=g.Putit,
+                qualifier=g.Rtp[r, t, p],
+                attribute="VAR_NCAP",
+                region=r,
+                process=p,
+                commodity=" ",
+                vintage="  ",
+                timeslice="  ",
+                suffix=".L",
+                result=g.get_parameter(f"{arg1}PAR_NCAPL")[*arg3, r, t, p],
+                loop=(*arg3, r, tt, p),
+                assigned=(*arg3, r, tt_once, p),
+            ),
+            SolsubtaAnsConfig(
+                control_set=g.Putit,
+                qualifier=g.Rtp[r, t, p],
+                attribute="VAR_NCAP",
+                region=r,
+                process=p,
+                commodity=" ",
+                vintage="  ",
+                timeslice="  ",
+                suffix=".M",
+                result=g.get_parameter(f"{arg1}PAR_NCAPM")[*arg3, r, t, p],
+                loop=(*arg3, r, tt, p),
+                assigned=(*arg3, r, tt_once, p),
+            ),
         ]
-        # fmt: on
-        for arg in batincludes:
-            self.include(
-                SolsubtaAns(
-                    self.tc,
-                    self.env,
-                    arg1=arg[0],
-                    arg2=arg[1],
-                    arg3=arg[2],
-                    arg4=arg[3],
-                    arg5=arg[4],
-                    arg6=arg[5],
-                    arg7=arg[6],
-                    arg8=arg[7],
-                    arg9=arg[8],
-                    arg10=arg[9],
-                    arg11=arg[10],
-                    arg12=arg[11],
-                    arg13=arg[12],
-                )
-            )
+        for config in batincludes:
+            self.include(SolsubtaAns(self.tc, self.env, config=config))
 
         # *---------------------------------------------------------------------
         # * Output of VAR_ACT, units of activity
-        # *--------------------------------------------------------------------
+        # *---------------------------------------------------------------------
+        # * split out non/vintage processes
+        g.aparrtp = Parameter(m, name="APARRTP", domain=[*arg2, r, t, p])
+        g.nv_actl = Parameter(m, name="NV_ACTL", domain=[*arg2, r, t, p, s])
+        g.nv_actm = Parameter(m, name="NV_ACTM", domain=[*arg2, r, t, p, s])
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=rf"""
-* split out non/vintage processes
-  PARAMETER APARRTP({self.arg2}R,T,P);
-  PARAMETERS NV_ACTL({self.arg2}R,T,P,S);
-  PARAMETERS NV_ACTM({self.arg2}R,T,P,S);
-""",
-        )
+        self.tc.enqueue(self.exec3, arg1=arg1, arg3=arg3)
 
-        self.tc.enqueue(self.exec3, arg1=self.arg1, arg3=self.arg3)
-
-        # fmt: off
         batincludes = [
-            #* ALL-vintage
-            ("PUTI5", "(RTP_VARA(R,T,P)*PRC_TS(R,P,S))", "VAR_ACT", "R.TL", "P.TL", "' '", "' '", "S.TL", '.L', f"NV_ACTL({self.arg3}R,T,P,S)", f"({self.arg3}R,TT,P,S)", f"({self.arg3}R,TT(T--ORD(T)),P,S)", ""),
-            ("PUTI5", "(RTP_VARA(R,T,P)*PRC_TS(R,P,S))", "VAR_ACT", "R.TL", "P.TL", "' '", "' '", "S.TL", '.M', f"NV_ACTM({self.arg3}R,T,P,S)", f"({self.arg3}R,TT,P,S)", f"({self.arg3}R,TT(T--ORD(T)),P,S)", ""),
-            #* by vintage for PRC_VINT
-            ("PUTI2", "((RTP_VINTYR(R,V,T,P)*PRC_TS(R,P,S))$PRC_VINT(R,P))", "VAR_ACTV", "R.TL", "P.TL", "' '", "V.TL", "S.TL", '.L', f"{self.arg1}PAR_ACTL({self.arg3}R,V,T,P,S)", f"({self.arg3}R,V,TT,P,S)", f"({self.arg3}R,V,TT(T--ORD(T)),P,S)", ""),
-            ("PUTI2", "((RTP_VINTYR(R,V,T,P)*PRC_TS(R,P,S))$PRC_VINT(R,P))", "VAR_ACTV", "R.TL", "P.TL", "' '", "V.TL", "S.TL", '.M', f"{self.arg1}PAR_ACTM({self.arg3}R,V,T,P,S)", f"({self.arg3}R,V,TT,P,S)", f"({self.arg3}R,V,TT(T--ORD(T)),P,S)", ""),
+            # * ALL-vintage
+            SolsubtaAnsConfig(
+                control_set=g.Puti5,
+                qualifier=g.RtpVara[r, t, p] * g.PrcTs[r, p, s],
+                attribute="VAR_ACT",
+                region=r,
+                process=p,
+                commodity=" ",
+                vintage=" ",
+                timeslice=s,
+                suffix=".L",
+                result=g.nv_actl[*arg3, r, t, p, s],
+                loop=(*arg3, r, tt, p, s),
+                assigned=(*arg3, r, tt_once, p, s),
+            ),
+            SolsubtaAnsConfig(
+                control_set=g.Puti5,
+                qualifier=g.RtpVara[r, t, p] * g.PrcTs[r, p, s],
+                attribute="VAR_ACT",
+                region=r,
+                process=p,
+                commodity=" ",
+                vintage=" ",
+                timeslice=s,
+                suffix=".M",
+                result=g.nv_actm[*arg3, r, t, p, s],
+                loop=(*arg3, r, tt, p, s),
+                assigned=(*arg3, r, tt_once, p, s),
+            ),
+            # * by vintage for PRC_VINT
+            SolsubtaAnsConfig(
+                control_set=g.Puti2,
+                qualifier=(g.RtpVintyr[r, v, t, p] * g.PrcTs[r, p, s]).where[
+                    g.PrcVint[r, p]
+                ],
+                attribute="VAR_ACTV",
+                region=r,
+                process=p,
+                commodity=" ",
+                vintage=v,
+                timeslice=s,
+                suffix=".L",
+                result=g.get_parameter(f"{arg1}PAR_ACTL")[*arg3, r, v, t, p, s],
+                loop=(*arg3, r, v, tt, p, s),
+                assigned=(*arg3, r, v, tt_once, p, s),
+            ),
+            SolsubtaAnsConfig(
+                control_set=g.Puti2,
+                qualifier=(g.RtpVintyr[r, v, t, p] * g.PrcTs[r, p, s]).where[
+                    g.PrcVint[r, p]
+                ],
+                attribute="VAR_ACTV",
+                region=r,
+                process=p,
+                commodity=" ",
+                vintage=v,
+                timeslice=s,
+                suffix=".M",
+                result=g.get_parameter(f"{arg1}PAR_ACTM")[*arg3, r, v, t, p, s],
+                loop=(*arg3, r, v, tt, p, s),
+                assigned=(*arg3, r, v, tt_once, p, s),
+            ),
         ]
-        # fmt: on
-        for arg in batincludes:
-            self.include(
-                SolsubtaAns(
-                    self.tc,
-                    self.env,
-                    arg1=arg[0],
-                    arg2=arg[1],
-                    arg3=arg[2],
-                    arg4=arg[3],
-                    arg5=arg[4],
-                    arg6=arg[5],
-                    arg7=arg[6],
-                    arg8=arg[7],
-                    arg9=arg[8],
-                    arg10=arg[9],
-                    arg11=arg[10],
-                    arg12=arg[11],
-                    arg13=arg[12],
-                )
-            )
+        for config in batincludes:
+            self.include(SolsubtaAns(self.tc, self.env, config=config))
 
         # * For retirements
         if self.tc.defined("VNRET"):
+            par_ret = g.get_parameter(f"{arg1}PAR_RET")
             self.tc.enqueue(
                 self.exec4,
-                arg1=self.arg1,
-                arg3=self.arg3,
-                vart=self.env.vart,
-                sws=self.env.sws,
+                arg1=arg1,
+                arg3=arg3,
+                vart=self.env.vart_GP,
+                sws=self.env.sws_GP,
             )
             self.include(
                 SolsubtaAns(
                     self.tc,
                     self.env,
-                    arg1="PUTI1",
-                    arg2="(RTP_CPTYR(R,V,T,P)$PRC_RCAP(R,P))",
-                    arg3="VAR_RCAPGV",
-                    arg4="R.TL",
-                    arg5="P.TL",
-                    arg6="' '",
-                    arg7="V.TL",
-                    arg8="' '",
-                    arg9=".L",
-                    arg10=f"{self.arg1}PAR_RET({self.arg3}R,V,T,P)",
-                    arg11=f"({self.arg3}R,V,TT,P)",
-                    arg12=f"({self.arg3}R,V,TT(T--ORD(T)),P)",
-                    arg13="",
+                    config=SolsubtaAnsConfig(
+                        control_set=g.Puti1,
+                        qualifier=g.RtpCptyr[r, v, t, p].where[g.PrcRcap[r, p]],
+                        attribute="VAR_RCAPGV",
+                        region=r,
+                        process=p,
+                        commodity=" ",
+                        vintage=v,
+                        timeslice=" ",
+                        suffix=".L",
+                        result=par_ret[*arg3, r, v, t, p],
+                        loop=(*arg3, r, v, tt, p),
+                        assigned=(*arg3, r, v, tt_once, p),
+                    ),
                 )
             )
             self.tc.enqueue(
                 self.exec5,
-                arg1=self.arg1,
-                arg3=self.arg3,
-                vart=self.env.vart,
-                sws=self.env.sws,
+                arg1=arg1,
+                arg3=arg3,
+                vart=self.env.vart_GP,
+                sws=self.env.sws_GP,
             )
             self.include(
                 SolsubtaAns(
                     self.tc,
                     self.env,
-                    arg1="PUTI1",
-                    arg2="(RTP_CPTYR(R,V,T,P)$VNRET(V,T)$PRC_RCAP(R,P))",
-                    arg3="VAR_RCAPV",
-                    arg4="R.TL",
-                    arg5="P.TL",
-                    arg6="' '",
-                    arg7="V.TL",
-                    arg8="' '",
-                    arg9=".L",
-                    arg10=f"{self.arg1}PAR_RET({self.arg3}R,V,T,P)",
-                    arg11=f"({self.arg3}R,V,TT,P)",
-                    arg12=f"({self.arg3}R,V,TT(T--ORD(T)),P)",
-                    arg13="",
+                    config=SolsubtaAnsConfig(
+                        control_set=g.Puti1,
+                        qualifier=g.RtpCptyr[r, v, t, p].where[
+                            g.Vnret[v, t].where[g.PrcRcap[r, p]]
+                        ],
+                        attribute="VAR_RCAPV",
+                        region=r,
+                        process=p,
+                        commodity=" ",
+                        vintage=v,
+                        timeslice=" ",
+                        suffix=".L",
+                        result=par_ret[*arg3, r, v, t, p],
+                        loop=(*arg3, r, v, tt, p),
+                        assigned=(*arg3, r, v, tt_once, p),
+                    ),
                 )
             )
             self.tc.enqueue(
                 self.exec6,
-                arg1=self.arg1,
-                arg3=self.arg3,
-                vart=self.env.vart,
-                sws=self.env.sws,
+                arg1=arg1,
+                arg3=arg3,
+                vart=self.env.vart_GP,
+                sws=self.env.sws_GP,
             )
             self.include(
                 SolsubtaAns(
                     self.tc,
                     self.env,
-                    arg1="PUTI1",
-                    arg2="(RTP_CPTYR(R,V,T,P)$VNRET(V,T)$PRC_RCAP(R,P))",
-                    arg3="VAR_RCAPV",
-                    arg4="R.TL",
-                    arg5="P.TL",
-                    arg6="' '",
-                    arg7="V.TL",
-                    arg8="' '",
-                    arg9=".M",
-                    arg10=f"{self.arg1}PAR_RET({self.arg3}R,V,T,P)",
-                    arg11=f"({self.arg3}R,V,TT,P)",
-                    arg12=f"({self.arg3}R,V,TT(T--ORD(T)),P)",
-                    arg13="",
+                    config=SolsubtaAnsConfig(
+                        control_set=g.Puti1,
+                        qualifier=g.RtpCptyr[r, v, t, p].where[
+                            g.Vnret[v, t].where[g.PrcRcap[r, p]]
+                        ],
+                        attribute="VAR_RCAPV",
+                        region=r,
+                        process=p,
+                        commodity=" ",
+                        vintage=v,
+                        timeslice=" ",
+                        suffix=".M",
+                        result=par_ret[*arg3, r, v, t, p],
+                        loop=(*arg3, r, v, tt, p),
+                        assigned=(*arg3, r, v, tt_once, p),
+                    ),
                 )
             )
 
         # *---------------------------------------------------------------------
         # * Output of VAR_FLO, units of activity
         # *---------------------------------------------------------------------
-        self.env.set_scoped("flots", "RPCS_VAR(R,P,C,S)")
+        flots: ImplicitSet = g.RpcsVar[r, p, c, s]
         if self.env.rpt_flots.upper() == "ANNUAL":
-            self.env.set_scoped("flots", "ANNUAL(S)")
+            flots = Annual[s]
         if self.env.rpt_flots.upper() == "COM":
-            self.env.set_scoped("flots", "COM_TS(R,C,S)")
+            flots = g.ComTs[r, c, s]
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=rf"""
-* split in/out
-  PARAMETER NV_FLOL({self.arg2}R,T,P,C,S);
-""",
-        )
+        # * split in/out
+        g.nv_flol = Parameter(m, name="NV_FLOL", domain=[*arg2, r, t, p, c, s])
+        nv_flol = g.nv_flol[*arg3, r, t, p, c, s]
+        # *                                                                           ATTR       R      P     COM     V      TS   L/M   DATA                  LOOP         ASSIGN
         # * VAR_FLO: ALL-vintage
-        self.tc.enqueue(self.exec7, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec7, arg1=arg1, arg3=arg3)
+        batincludes = [
+            SolsubtaAnsConfig(
+                control_set=g.Puti6,
+                qualifier=g.Top[r, p, c, "IN"] * flots,
+                attribute="VAR_FIN",
+                region=r,
+                process=p,
+                commodity=c,
+                vintage=" ",
+                timeslice=s,
+                suffix=".L",
+                result=nv_flol,
+                loop=(*arg3, r, tt, p, c, s),
+                assigned=(*arg3, r, tt_once, p, c, s),
+            ),
+            SolsubtaAnsConfig(
+                control_set=g.Puti6,
+                qualifier=(~(g.Top[r, p, c, "IN"] + g.RpcIre[r, p, c, "EXP"])).where[
+                    nv_flol
+                ],
+                attribute="VAR_FIN",
+                region=r,
+                process=p,
+                commodity=c,
+                vintage=" ",
+                timeslice=s,
+                suffix=".L",
+                result=nv_flol,
+                loop=(*arg3, r, tt, p, c, s),
+                assigned=(*arg3, r, tt_once, p, c, s),
+            ),
+        ]
+        for config in batincludes:
+            self.include(SolsubtaAns(self.tc, self.env, config=config))
 
-        # fmt: off
+        self.tc.enqueue(self.exec8, arg1=arg1, arg3=arg3)
         batincludes = [
-            ("PUTI6", f"(TOP(R,P,C,'IN')*{self.env.flots})", "VAR_FIN", "R.TL", "P.TL", "C.TL", "' '", "S.TL", '.L', f"NV_FLOL({self.arg3}R,T,P,C,S)", f"({self.arg3}R,TT,P,C,S)", f"({self.arg3}R,TT(T--ORD(T)),P,C,S)", ""),
-            ("PUTI6", f"((NOT TOP(R,P,C,'IN')+RPC_IRE(R,P,C,'EXP'))$NV_FLOL({self.arg3}R,T,P,C,S))", "VAR_FIN", "R.TL", "P.TL", "C.TL", "' '", "S.TL", '.L', f"NV_FLOL({self.arg3}R,T,P,C,S)", f"({self.arg3}R,TT,P,C,S)", f"({self.arg3}R,TT(T--ORD(T)),P,C,S)", ""),
+            SolsubtaAnsConfig(
+                control_set=g.Puti6,
+                qualifier=g.Top[r, p, c, "OUT"] * flots,
+                attribute="VAR_FOUT",
+                region=r,
+                process=p,
+                commodity=c,
+                vintage=" ",
+                timeslice=s,
+                suffix=".L",
+                result=nv_flol,
+                loop=(*arg3, r, tt, p, c, s),
+                assigned=(*arg3, r, tt_once, p, c, s),
+            ),
+            SolsubtaAnsConfig(
+                control_set=g.Puti6,
+                qualifier=(~(g.Top[r, p, c, "OUT"] + g.RpcIre[r, p, c, "IMP"])).where[
+                    nv_flol
+                ],
+                attribute="VAR_FOUT",
+                region=r,
+                process=p,
+                commodity=c,
+                vintage=" ",
+                timeslice=s,
+                suffix=".L",
+                result=nv_flol,
+                loop=(*arg3, r, tt, p, c, s),
+                assigned=(*arg3, r, tt_once, p, c, s),
+            ),
         ]
-        # fmt: on
-        for arg in batincludes:
-            self.include(
-                SolsubtaAns(
-                    self.tc,
-                    self.env,
-                    arg1=arg[0],
-                    arg2=arg[1],
-                    arg3=arg[2],
-                    arg4=arg[3],
-                    arg5=arg[4],
-                    arg6=arg[5],
-                    arg7=arg[6],
-                    arg8=arg[7],
-                    arg9=arg[8],
-                    arg10=arg[9],
-                    arg11=arg[10],
-                    arg12=arg[11],
-                    arg13=arg[12],
-                )
-            )
-        self.tc.enqueue(self.exec8, arg1=self.arg1, arg3=self.arg3)
-        # fmt: off
-        batincludes = [
-            ("PUTI6", f"(TOP(R,P,C,'OUT')*{self.env.flots})", "VAR_FOUT", "R.TL", "P.TL", "C.TL", "' '", "S.TL", '.L', f"NV_FLOL({self.arg3}R,T,P,C,S)", f"({self.arg3}R,TT,P,C,S)", f"({self.arg3}R,TT(T--ORD(T)),P,C,S)", ""),
-            ("PUTI6", f"((NOT TOP(R,P,C,'OUT')+RPC_IRE(R,P,C,'IMP'))$NV_FLOL({self.arg3}R,T,P,C,S))", "VAR_FOUT", "R.TL", "P.TL", "C.TL", "' '", "S.TL", '.L', f"NV_FLOL({self.arg3}R,T,P,C,S)", f"({self.arg3}R,TT,P,C,S)", f"({self.arg3}R,TT(T--ORD(T)),P,C,S)", ""),
-        ]
-        # fmt: on
-        for arg in batincludes:
-            self.include(
-                SolsubtaAns(
-                    self.tc,
-                    self.env,
-                    arg1=arg[0],
-                    arg2=arg[1],
-                    arg3=arg[2],
-                    arg4=arg[3],
-                    arg5=arg[4],
-                    arg6=arg[5],
-                    arg7=arg[6],
-                    arg8=arg[7],
-                    arg9=arg[8],
-                    arg10=arg[9],
-                    arg11=arg[10],
-                    arg12=arg[11],
-                    arg13=arg[12],
-                )
-            )
+        for config in batincludes:
+            self.include(SolsubtaAns(self.tc, self.env, config=config))
+
         # * VAR_FLO marginals: ALL-vintage (only non-substituted and PG flows)
-
-        if self.arg1.upper() != "S":
-            self.tc.enqueue(self.exec9, arg1=self.arg1, arg3=self.arg3)
-            # fmt: off
-            batincludes= [
-                ("PUTI6", f"(TOP(R,P,C,'IN')*{self.env.flots})", "VAR_FIN", "R.TL", "P.TL", "C.TL", "' '", "S.TL", '.M', f"NV_FLOL({self.arg3}R,T,P,C,S)", f"({self.arg3}R,TT,P,C,S)", f"({self.arg3}R,TT(T--ORD(T)),P,C,S)", ""),
-                ("PUTI6", f"(TOP(R,P,C,'OUT')*{self.env.flots})", "VAR_FOUT", "R.TL", "P.TL", "C.TL", "' '", "S.TL", '.M', f"NV_FLOL({self.arg3}R,T,P,C,S)", f"({self.arg3}R,TT,P,C,S)", f"({self.arg3}R,TT(T--ORD(T)),P,C,S)", ""),
+        if arg1.upper() != "S":
+            self.tc.enqueue(self.exec9, arg1=arg1, arg3=arg3)
+            batincludes = [
+                SolsubtaAnsConfig(
+                    control_set=g.Puti6,
+                    qualifier=g.Top[r, p, c, "IN"] * flots,
+                    attribute="VAR_FIN",
+                    region=r,
+                    process=p,
+                    commodity=c,
+                    vintage=" ",
+                    timeslice=s,
+                    suffix=".M",
+                    result=nv_flol,
+                    loop=(*arg3, r, tt, p, c, s),
+                    assigned=(*arg3, r, tt_once, p, c, s),
+                ),
+                SolsubtaAnsConfig(
+                    control_set=g.Puti6,
+                    qualifier=g.Top[r, p, c, "OUT"] * flots,
+                    attribute="VAR_FOUT",
+                    region=r,
+                    process=p,
+                    commodity=c,
+                    vintage=" ",
+                    timeslice=s,
+                    suffix=".M",
+                    result=nv_flol,
+                    loop=(*arg3, r, tt, p, c, s),
+                    assigned=(*arg3, r, tt_once, p, c, s),
+                ),
             ]
-            # fmt: on
-            for arg in batincludes:
-                self.include(
-                    SolsubtaAns(
-                        self.tc,
-                        self.env,
-                        arg1=arg[0],
-                        arg2=arg[1],
-                        arg3=arg[2],
-                        arg4=arg[3],
-                        arg5=arg[4],
-                        arg6=arg[5],
-                        arg7=arg[6],
-                        arg8=arg[7],
-                        arg9=arg[8],
-                        arg10=arg[9],
-                        arg11=arg[10],
-                        arg12=arg[11],
-                        arg13=arg[12],
-                    )
-                )
-
+            for config in batincludes:
+                self.include(SolsubtaAns(self.tc, self.env, config=config))
             self.tc.enqueue(self.exec10)
 
         # * VAR_IRE: ALL-vintage
-        self.tc.enqueue(self.exec11, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec11, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTI6",
-                arg2=f"(RPC_IRE(R,P,C,'EXP')*{self.env.flots})",
-                arg3="VAR_XEXP",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="C.TL",
-                arg7="' '",
-                arg8="S.TL",
-                arg9=".L",
-                arg10=f"NV_FLOL({self.arg3}R,T,P,C,S)",
-                arg11=f"({self.arg3}R,TT,P,C,S)",
-                arg12=f"({self.arg3}R,TT(T--ORD(T)),P,C,S)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Puti6,
+                    qualifier=g.RpcIre[r, p, c, "EXP"] * flots,
+                    attribute="VAR_XEXP",
+                    region=r,
+                    process=p,
+                    commodity=c,
+                    vintage=" ",
+                    timeslice=s,
+                    suffix=".L",
+                    result=nv_flol,
+                    loop=(*arg3, r, tt, p, c, s),
+                    assigned=(*arg3, r, tt_once, p, c, s),
+                ),
             )
         )
-        self.tc.enqueue(self.exec12, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec12, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTI6",
-                arg2=f"(RPC_IRE(R,P,C,'IMP')*{self.env.flots})",
-                arg3="VAR_XIMP",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="C.TL",
-                arg7="' '",
-                arg8="S.TL",
-                arg9=".L",
-                arg10=f"NV_FLOL({self.arg3}R,T,P,C,S)",
-                arg11=f"({self.arg3}R,TT,P,C,S)",
-                arg12=f"({self.arg3}R,TT(T--ORD(T)),P,C,S)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Puti6,
+                    qualifier=g.RpcIre[r, p, c, "IMP"] * flots,
+                    attribute="VAR_XIMP",
+                    region=r,
+                    process=p,
+                    commodity=c,
+                    vintage=" ",
+                    timeslice=s,
+                    suffix=".L",
+                    result=nv_flol,
+                    loop=(*arg3, r, tt, p, c, s),
+                    assigned=(*arg3, r, tt_once, p, c, s),
+                ),
             )
         )
 
-        if self.arg1.upper() != "S":
+        if arg1.upper() != "S":
             # * VAR_IRE marginals: All vintage
             self.tc.enqueue(self.exec13)
             self.include(
                 SolsubtaAns(
                     self.tc,
                     self.env,
-                    arg1="PUTI6",
-                    arg2="(RPC_IRE(R,P,C,'EXP')*RPCS_VAR(R,P,C,S))",
-                    arg3="VAR_XEXP",
-                    arg4="R.TL",
-                    arg5="P.TL",
-                    arg6="C.TL",
-                    arg7="' '",
-                    arg8="S.TL",
-                    arg9=".M",
-                    arg10="NV_FLOL(R,T,P,C,S)",
-                    arg11="(R,TT,P,C,S)",
-                    arg12="(R,TT(T--ORD(T)),P,C,S)",
-                    arg13="",
+                    config=SolsubtaAnsConfig(
+                        control_set=g.Puti6,
+                        qualifier=g.RpcIre[r, p, c, "EXP"] * g.RpcsVar[r, p, c, s],
+                        attribute="VAR_XEXP",
+                        region=r,
+                        process=p,
+                        commodity=c,
+                        vintage=" ",
+                        timeslice=s,
+                        suffix=".M",
+                        result=g.nv_flol[r, t, p, c, s],
+                        loop=(r, tt, p, c, s),
+                        assigned=(r, tt_once, p, c, s),
+                    ),
                 )
             )
             self.tc.enqueue(self.exec14)
@@ -423,83 +524,87 @@ PARAMETER {self.arg1}PAR_CUMCOMM({self.arg2}R,C,COM_VAR,ALLYEAR,ALLYEAR) //;
                 SolsubtaAns(
                     self.tc,
                     self.env,
-                    arg1="PUTI6",
-                    arg2="(RPC_IRE(R,P,C,'IMP')*RPCS_VAR(R,P,C,S))",
-                    arg3="VAR_XIMP",
-                    arg4="R.TL",
-                    arg5="P.TL",
-                    arg6="C.TL",
-                    arg7="' '",
-                    arg8="S.TL",
-                    arg9=".M",
-                    arg10="NV_FLOL(R,T,P,C,S)",
-                    arg11="(R,TT,P,C,S)",
-                    arg12="(R,TT(T--ORD(T)),P,C,S)",
-                    arg13="",
+                    config=SolsubtaAnsConfig(
+                        control_set=g.Puti6,
+                        qualifier=g.RpcIre[r, p, c, "IMP"] * g.RpcsVar[r, p, c, s],
+                        attribute="VAR_XIMP",
+                        region=r,
+                        process=p,
+                        commodity=c,
+                        vintage=" ",
+                        timeslice=s,
+                        suffix=".M",
+                        result=g.nv_flol[r, t, p, c, s],
+                        loop=(r, tt, p, c, s),
+                        assigned=(r, tt_once, p, c, s),
+                    ),
                 )
             )
 
         # * EQIRE marginals: ALL-vintage
-        self.tc.enqueue(self.exec15, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec15, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTI6",
-                arg2="(RPC_IRE(R,P,C,'EXP')*RPCS_VAR(R,P,C,S))",
-                arg3="EQIRE_EXP",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="C.TL",
-                arg7="' '",
-                arg8="S.TL",
-                arg9=".M",
-                arg10=f"NV_FLOL({self.arg3}R,T,P,C,S)",
-                arg11=f"({self.arg3}R,TT,P,C,S)",
-                arg12=f"({self.arg3}R,TT(T--ORD(T)),P,C,S)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Puti6,
+                    qualifier=g.RpcIre[r, p, c, "EXP"] * g.RpcsVar[r, p, c, s],
+                    attribute="EQIRE_EXP",
+                    region=r,
+                    process=p,
+                    commodity=c,
+                    vintage=" ",
+                    timeslice=s,
+                    suffix=".M",
+                    result=nv_flol,
+                    loop=(*arg3, r, tt, p, c, s),
+                    assigned=(*arg3, r, tt_once, p, c, s),
+                ),
             )
         )
-        self.tc.enqueue(self.exec16, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec16, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTI6",
-                arg2="(RPC_IRE(R,P,C,'IMP')*RPCS_VAR(R,P,C,S))",
-                arg3="EQIRE_IMP",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="C.TL",
-                arg7="' '",
-                arg8="S.TL",
-                arg9=".M",
-                arg10=f"NV_FLOL({self.arg3}R,T,P,C,S)",
-                arg11=f"({self.arg3}R,TT,P,C,S)",
-                arg12=f"({self.arg3}R,TT(T--ORD(T)),P,C,S)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Puti6,
+                    qualifier=g.RpcIre[r, p, c, "IMP"] * g.RpcsVar[r, p, c, s],
+                    attribute="EQIRE_IMP",
+                    region=r,
+                    process=p,
+                    commodity=c,
+                    vintage=" ",
+                    timeslice=s,
+                    suffix=".M",
+                    result=nv_flol,
+                    loop=(*arg3, r, tt, p, c, s),
+                    assigned=(*arg3, r, tt_once, p, c, s),
+                ),
             )
         )
 
         # * ELC supply by source
-        self.tc.enqueue(self.exec17, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec17, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTI6",
-                arg2="KEEP_FLOF(R,P,C)",
-                arg3="ELC-",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="C.TL",
-                arg7="''",
-                arg8="''",
-                arg9="BY-SRC",
-                arg10=f"NV_FLOL({self.arg3}R,T,P,C,'ANNUAL')",
-                arg11=f"({self.arg3}R,TT,P,C,ANNUAL)",
-                arg12=f"({self.arg3}R,TT(T--ORD(T)),P,C,ANNUAL)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Puti6,
+                    qualifier=g.KeepFlof[r, p, c],
+                    attribute="ELC-",
+                    region=r,
+                    process=p,
+                    commodity=c,
+                    vintage="",
+                    timeslice="",
+                    suffix="BY-SRC",
+                    result=g.nv_flol[*arg3, r, t, p, c, "ANNUAL"],
+                    loop=(*arg3, r, tt, p, c, Annual),
+                    assigned=(*arg3, r, tt_once, p, c, Annual),
+                ),
             )
         )
 
@@ -507,975 +612,991 @@ PARAMETER {self.arg1}PAR_CUMCOMM({self.arg2}R,C,COM_VAR,ALLYEAR,ALLYEAR) //;
         # * Output of VAR_CAP, units of capacity
         # *---------------------------------------------------------------------
         # *                                                                   ATTR      R      P     COM    V    TS   L/M
-        self.tc.enqueue(self.exec18, arg1=self.arg1, arg3=self.arg3)
-        # fmt: off
+        self.tc.enqueue(self.exec18, arg1=arg1, arg3=arg3)
+        par_capm = g.get_parameter(f"{arg1}PAR_CAPM")[*arg3, r, t, p]
         batincludes = [
-            ("PUTIT", "(RTP(R,T,P)*PRC_CAP(R,P))", "VAR_CAP", "R.TL", "P.TL", "' '", "' '", "' '", '.L', f"APARRTP({self.arg3}R,T,P)", f"({self.arg3}R,TT,P)", f"({self.arg3}R,TT(T--ORD(T)),P)", ""),
-            ("PUTIT", f"(RTP(R,T,P)*{self.arg1}PAR_CAPM({self.arg3}R,T,P))", "VAR_CAP", "R.TL", "P.TL", "' '", "' '", "' '", '.M', f"{self.arg1}PAR_CAPM({self.arg3}R,T,P)", f"({self.arg3}R,TT,P)", f"({self.arg3}R,TT(T--ORD(T)),P)", ""),
+            SolsubtaAnsConfig(
+                control_set=g.Putit,
+                qualifier=g.Rtp[r, t, p] * g.PrcCap[r, p],
+                attribute="VAR_CAP",
+                region=r,
+                process=p,
+                commodity=" ",
+                vintage=" ",
+                timeslice=" ",
+                suffix=".L",
+                result=g.aparrtp[*arg3, r, t, p],
+                loop=(*arg3, r, tt, p),
+                assigned=(*arg3, r, tt_once, p),
+            ),
+            SolsubtaAnsConfig(
+                control_set=g.Putit,
+                qualifier=g.Rtp[r, t, p] * par_capm,
+                attribute="VAR_CAP",
+                region=r,
+                process=p,
+                commodity=" ",
+                vintage=" ",
+                timeslice=" ",
+                suffix=".M",
+                result=par_capm,
+                loop=(*arg3, r, tt, p),
+                assigned=(*arg3, r, tt_once, p),
+            ),
         ]
-        # fmt: on
-        for arg in batincludes:
-            self.include(
-                SolsubtaAns(
-                    self.tc,
-                    self.env,
-                    arg1=arg[0],
-                    arg2=arg[1],
-                    arg3=arg[2],
-                    arg4=arg[3],
-                    arg5=arg[4],
-                    arg6=arg[5],
-                    arg7=arg[6],
-                    arg8=arg[7],
-                    arg9=arg[8],
-                    arg10=arg[9],
-                    arg11=arg[10],
-                    arg12=arg[11],
-                    arg13=arg[12],
-                )
-            )
+        for config in batincludes:
+            self.include(SolsubtaAns(self.tc, self.env, config=config))
 
         # *---------------------------------------------------------------------
         # * Output of Commodity and peaking balance, commodity units
         # *---------------------------------------------------------------------
         # *                                                                       ATTR       R    P    COM     V    TS    L/M
         if f"{self.env.stages}{self.env.scum}".upper() != "YES":
-            # fmt: off
             batincludes = [
-                ("PUTI4", "RCS_COMBAL(R,T,C,S,'LO')", "EQ_COMBAL", "R.TL", "' '", "C.TL", "' '", "S.TL", '.L', "EQG_COMBAL.L(R,T,C,S)", f"({self.arg3}R,TT,C,S)", f"({self.arg3}R,TT(T--ORD(T)),C,S)", ""),
-                ("PUTI4", "RCS_COMBAL(R,T,C,S,'FX')", "EQ_COMBAL", "R.TL", "' '", "C.TL", "' '", "S.TL", '.L', "EQE_COMBAL.L(R,T,C,S)", f"({self.arg3}R,TT,C,S)", f"({self.arg3}R,TT(T--ORD(T)),C,S)", ""),
-                ("PUTI4", "(RTCS_VARC(R,T,C,S)$COM_PKTS(R,C,S))", "EQ_PEAK", "R.TL", "' '", "C.TL", "' '", "S.TL", '.L', "EQ_PEAK.L(R,T,C,S)", f"({self.arg3}R,TT,C,S)", f"({self.arg3}R,TT(T--ORD(T)),C,S)", ""),
+                SolsubtaAnsConfig(
+                    control_set=g.Puti4,
+                    qualifier=g.RcsCombal[r, t, c, s, "LO"],
+                    attribute="EQ_COMBAL",
+                    region=r,
+                    process=" ",
+                    commodity=c,
+                    vintage=" ",
+                    timeslice=s,
+                    suffix=".L",
+                    result=g.eqg_combal.l[r, t, c, s],
+                    loop=(*arg3, r, tt, c, s),
+                    assigned=(*arg3, r, tt_once, c, s),
+                ),
+                SolsubtaAnsConfig(
+                    control_set=g.Puti4,
+                    qualifier=g.RcsCombal[r, t, c, s, "FX"],
+                    attribute="EQ_COMBAL",
+                    region=r,
+                    process=" ",
+                    commodity=c,
+                    vintage=" ",
+                    timeslice=s,
+                    suffix=".L",
+                    result=g.eqe_combal.l[r, t, c, s],
+                    loop=(*arg3, r, tt, c, s),
+                    assigned=(*arg3, r, tt_once, c, s),
+                ),
+                SolsubtaAnsConfig(
+                    control_set=g.Puti4,
+                    qualifier=g.RtcsVarc[r, t, c, s].where[g.ComPkts[r, c, s]],
+                    attribute="EQ_PEAK",
+                    region=r,
+                    process=" ",
+                    commodity=c,
+                    vintage=" ",
+                    timeslice=s,
+                    suffix=".L",
+                    result=g.eq_peak.l[r, t, c, s],
+                    loop=(*arg3, r, tt, c, s),
+                    assigned=(*arg3, r, tt_once, c, s),
+                ),
             ]
-            # fmt: on
-            for arg in batincludes:
-                self.include(
-                    SolsubtaAns(
-                        self.tc,
-                        self.env,
-                        arg1=arg[0],
-                        arg2=arg[1],
-                        arg3=arg[2],
-                        arg4=arg[3],
-                        arg5=arg[4],
-                        arg6=arg[5],
-                        arg7=arg[6],
-                        arg8=arg[7],
-                        arg9=arg[8],
-                        arg10=arg[9],
-                        arg11=arg[10],
-                        arg12=arg[11],
-                        arg13=arg[12],
-                    )
-                )
-        # fmt: off
+            for config in batincludes:
+                self.include(SolsubtaAns(self.tc, self.env, config=config))
+
         batincludes = [
-            ("PUTI4", "RTCS_VARC(R,T,C,S)", "EQ_COMBAL", "R.TL", "' '", "C.TL", "' '", "S.TL", '.L', f"{self.arg1}PAR_COMBALEM({self.arg3}R,T,C,S)", f"({self.arg3}R,TT,C,S)", f"({self.arg3}R,TT(T--ORD(T)),C,S)", ""),
-            ("PUTI4", "(RTCS_VARC(R,T,C,S)$COM_PKTS(R,C,S))", "EQ_PEAK", "R.TL", "' '", "C.TL", "' '", "S.TL", '.L', f"{self.arg1}PAR_PEAKM({self.arg3}R,T,C,S)", f"({self.arg3}R,TT,C,S)", f"({self.arg3}R,TT(T--ORD(T)),C,S)", ""),
+            SolsubtaAnsConfig(
+                control_set=g.Puti4,
+                qualifier=g.RtcsVarc[r, t, c, s],
+                attribute="EQ_COMBAL",
+                region=r,
+                process=" ",
+                commodity=c,
+                vintage=" ",
+                timeslice=s,
+                suffix=".M",
+                result=g.get_parameter(f"{arg1}PAR_COMBALEM")[*arg3, r, t, c, s],
+                loop=(*arg3, r, tt, c, s),
+                assigned=(*arg3, r, tt_once, c, s),
+            ),
+            SolsubtaAnsConfig(
+                control_set=g.Puti4,
+                qualifier=g.RtcsVarc[r, t, c, s].where[g.ComPkts[r, c, s]],
+                attribute="EQ_PEAK",
+                region=r,
+                process=" ",
+                commodity=c,
+                vintage=" ",
+                timeslice=s,
+                suffix=".M",
+                result=g.get_parameter(f"{arg1}PAR_PEAKM")[*arg3, r, t, c, s],
+                loop=(*arg3, r, tt, c, s),
+                assigned=(*arg3, r, tt_once, c, s),
+            ),
         ]
-        # fmt: on
-        for arg in batincludes:
-            self.include(
-                SolsubtaAns(
-                    self.tc,
-                    self.env,
-                    arg1=arg[0],
-                    arg2=arg[1],
-                    arg3=arg[2],
-                    arg4=arg[3],
-                    arg5=arg[4],
-                    arg6=arg[5],
-                    arg7=arg[6],
-                    arg8=arg[7],
-                    arg9=arg[8],
-                    arg10=arg[9],
-                    arg11=arg[10],
-                    arg12=arg[11],
-                    arg13=arg[12],
-                )
-            )
+        for config in batincludes:
+            self.include(SolsubtaAns(self.tc, self.env, config=config))
+
         # * Balance variables
-        self.tc.enqueue(self.exec19, arg1=self.arg1, arg3=self.arg3)
-        # fmt: off
+        self.tc.enqueue(self.exec19, arg1=arg1, arg3=arg3)
         batincludes = [
-            ("PUTI4", "RHS_COMBAL(R,T,C,S)", "VAR_COMNET", "R.TL", "' '", "C.TL", "' '", "S.TL", '.L', f"{self.arg1}PAR_COMNETL({self.arg3}R,T,C,S)", f"({self.arg3}R,TT,C,S)", f"({self.arg3}R,TT(T--ORD(T)),C,S)", ""),
-            ("PUTI4", "RHS_COMBAL(R,T,C,S)", "VAR_COMNET", "R.TL", "' '", "C.TL", "' '", "S.TL", '.M', f"{self.arg1}PAR_COMNETM({self.arg3}R,T,C,S)", f"({self.arg3}R,TT,C,S)", f"({self.arg3}R,TT(T--ORD(T)),C,S)", ""),
-            ("PUTI4", "RHS_COMPRD(R,T,C,S)", "VAR_COMPRD", "R.TL", "' '", "C.TL", "' '", "S.TL", '.L', f"{self.arg1}PAR_COMPRDL({self.arg3}R,T,C,S)", f"({self.arg3}R,TT,C,S)", f"({self.arg3}R,TT(T--ORD(T)),C,S)", ""),
-            ("PUTI4", "RHS_COMPRD(R,T,C,S)", "VAR_COMPRD", "R.TL", "' '", "C.TL", "' '", "S.TL", '.M', f"{self.arg1}PAR_COMPRDM({self.arg3}R,T,C,S)", f"({self.arg3}R,TT,C,S)", f"({self.arg3}R,TT(T--ORD(T)),C,S)", ""),
+            SolsubtaAnsConfig(
+                control_set=g.Puti4,
+                qualifier=g.RhsCombal[r, t, c, s],
+                attribute="VAR_COMNET",
+                region=r,
+                process=" ",
+                commodity=c,
+                vintage=" ",
+                timeslice=s,
+                suffix=".L",
+                result=g.get_parameter(f"{arg1}PAR_COMNETL")[*arg3, r, t, c, s],
+                loop=(*arg3, r, tt, c, s),
+                assigned=(*arg3, r, tt_once, c, s),
+            ),
+            SolsubtaAnsConfig(
+                control_set=g.Puti4,
+                qualifier=g.RhsCombal[r, t, c, s],
+                attribute="VAR_COMNET",
+                region=r,
+                process=" ",
+                commodity=c,
+                vintage=" ",
+                timeslice=s,
+                suffix=".M",
+                result=g.get_parameter(f"{arg1}PAR_COMNETM")[*arg3, r, t, c, s],
+                loop=(*arg3, r, tt, c, s),
+                assigned=(*arg3, r, tt_once, c, s),
+            ),
+            SolsubtaAnsConfig(
+                control_set=g.Puti4,
+                qualifier=g.RhsComprd[r, t, c, s],
+                attribute="VAR_COMPRD",
+                region=r,
+                process=" ",
+                commodity=c,
+                vintage=" ",
+                timeslice=s,
+                suffix=".L",
+                result=g.get_parameter(f"{arg1}PAR_COMPRDL")[*arg3, r, t, c, s],
+                loop=(*arg3, r, tt, c, s),
+                assigned=(*arg3, r, tt_once, c, s),
+            ),
+            SolsubtaAnsConfig(
+                control_set=g.Puti4,
+                qualifier=g.RhsComprd[r, t, c, s],
+                attribute="VAR_COMPRD",
+                region=r,
+                process=" ",
+                commodity=c,
+                vintage=" ",
+                timeslice=s,
+                suffix=".M",
+                result=g.get_parameter(f"{arg1}PAR_COMPRDM")[*arg3, r, t, c, s],
+                loop=(*arg3, r, tt, c, s),
+                assigned=(*arg3, r, tt_once, c, s),
+            ),
         ]
-        # fmt: on
-        for arg in batincludes:
-            self.include(
-                SolsubtaAns(
-                    self.tc,
-                    self.env,
-                    arg1=arg[0],
-                    arg2=arg[1],
-                    arg3=arg[2],
-                    arg4=arg[3],
-                    arg5=arg[4],
-                    arg6=arg[5],
-                    arg7=arg[6],
-                    arg8=arg[7],
-                    arg9=arg[8],
-                    arg10=arg[9],
-                    arg11=arg[10],
-                    arg12=arg[11],
-                    arg13=arg[12],
-                )
-            )
+        for config in batincludes:
+            self.include(SolsubtaAns(self.tc, self.env, config=config))
+
         # *---------------------------------------------------------------------
         # * Output of user constraints
         # *---------------------------------------------------------------------
+        par_ucsl = g.get_parameter(f"{arg1}PAR_UCSL")
+        par_ucsm = g.get_parameter(f"{arg1}PAR_UCSM")
+        par_ucmrk = g.get_parameter(f"{arg1}PAR_UCMRK")[*arg3, r, t, item, c, s]
         # fmt: off
         batincludes = [
-            ("UCITEM3", f"{self.arg1}PAR_UCSL({self.arg3}UC_N,'NONE','NONE','NONE')",                   "UC.L", "''", "UC_N.TL", "' '", "' '", "' '", "' '", f"{self.arg1}PAR_UCSL({self.arg3}UC_N,'NONE','NONE','NONE')", f"({self.arg3}UC_N,ITEM,ITEM,ITEM)", f"({self.arg3}UC_N,'','','')", ""),
-            ("UCITEM3", f"{self.arg1}PAR_UCSL({self.arg3}UC_N,R,'NONE','NONE')",                        "UCR.L", "R.TL", "UC_N.TL", "' '", "' '", "' '", "' '", f"{self.arg1}PAR_UCSL({self.arg3}UC_N,R,'NONE','NONE')", f"({self.arg3}UC_N,R,ITEM,ITEM)", f"({self.arg3}UC_N,R,'','')", ""),
-            ("UCITEM3", f"{self.arg1}PAR_UCSL({self.arg3}UC_N,'NONE',T,'NONE')",                        "UCT", "''", "UC_N.TL", "' '", "' '", "' '", ".L", f"{self.arg1}PAR_UCSL({self.arg3}UC_N,'NONE',T,'NONE')", f"({self.arg3}UC_N,ITEM,TT,ITEM)", f"({self.arg3}UC_N,'',TT(T--ORD(T)),'')", ""),
-            ("UCITEM3", f"{self.arg1}PAR_UCSL({self.arg3}UC_N,R,T,'NONE')",                             "UCRT", "R.TL", "UC_N.TL", "' '", "' '", "' '", ".L", f"{self.arg1}PAR_UCSL({self.arg3}UC_N,R,T,'NONE')", f"({self.arg3}UC_N,R,TT,ITEM)", f"({self.arg3}UC_N,R,TT(T--ORD(T)),'')", ""),
-            ("UCITEM3", f"{self.arg1}PAR_UCSL({self.arg3}UC_N,'NONE',T,S)",                             "UCTS", "''", "UC_N.TL", "' '", "' '", "S.TL", ".L", f"{self.arg1}PAR_UCSL({self.arg3}UC_N,'NONE',T,S)", f"({self.arg3}UC_N,ITEM,TT,S)", f"({self.arg3}UC_N,'',TT(T--ORD(T)),S)", ""),
-            ("UCITEM3", f"{self.arg1}PAR_UCSL({self.arg3}UC_N,R,T,S)",                                  "UCRTS", "R.TL", "UC_N.TL", "' '", "' '", "S.TL", ".L", f"{self.arg1}PAR_UCSL({self.arg3}UC_N,R,T,S)", f"({self.arg3}UC_N,R,TT,S)", f"({self.arg3}UC_N,R,TT(T--ORD(T)),S)", ""),
-            ("UCITEM3", f"{self.arg1}PAR_UCSM({self.arg3}UC_N,'NONE','NONE','NONE')",                   "UC.M", "''", "UC_N.TL", "' '", "' '", "' '", "' '", f"{self.arg1}PAR_UCSM({self.arg3}UC_N,'NONE','NONE','NONE')", f"({self.arg3}UC_N,ITEM,ITEM,ITEM)", f"({self.arg3}UC_N,'','','')", ""),
-            ("UCITEM3", f"{self.arg1}PAR_UCSM({self.arg3}UC_N,R,'NONE','NONE')",                        "UCR.M", "R.TL", "UC_N.TL", "' '", "' '", "' '", "' '", f"{self.arg1}PAR_UCSM({self.arg3}UC_N,R,'NONE','NONE')", f"({self.arg3}UC_N,R,ITEM,ITEM)", f"({self.arg3}UC_N,R,'','')", ""),
-            ("UCITEM3", f"{self.arg1}PAR_UCSM({self.arg3}UC_N,'NONE',T,'NONE')",                        "UCT", "''", "UC_N.TL", "' '", "' '", "' '", ".M", f"{self.arg1}PAR_UCSM({self.arg3}UC_N,'NONE',T,'NONE')", f"({self.arg3}UC_N,ITEM,TT,ITEM)", f"({self.arg3}UC_N,'',TT(T--ORD(T)),'')", ""),
-            ("UCITEM3", f"{self.arg1}PAR_UCSM({self.arg3}UC_N,R,T,'NONE')",                             "UCRT", "R.TL", "UC_N.TL", "' '", "' '", "' '", ".M", f"{self.arg1}PAR_UCSM({self.arg3}UC_N,R,T,'NONE')", f"({self.arg3}UC_N,R,TT,ITEM)", f"({self.arg3}UC_N,R,TT(T--ORD(T)),'')", ""),
-            ("UCITEM3", f"{self.arg1}PAR_UCSM({self.arg3}UC_N,'NONE',T,S)",                             "UCTS", "''", "UC_N.TL", "' '", "' '", "S.TL", ".M", f"{self.arg1}PAR_UCSM({self.arg3}UC_N,'NONE',T,S)", f"({self.arg3}UC_N,ITEM,TT,S)", f"({self.arg3}UC_N,'',TT(T--ORD(T)),S)", ""),
-            ("UCITEM3", f"{self.arg1}PAR_UCSM({self.arg3}UC_N,R,T,S)",                                  "UCRTS", "R.TL", "UC_N.TL", "' '", "' '", "S.TL", ".M", f"{self.arg1}PAR_UCSM({self.arg3}UC_N,R,T,S)", f"({self.arg3}UC_N,R,TT,S)", f"({self.arg3}UC_N,R,TT(T--ORD(T)),S)", ""),
-            ("CUMITEM4", f"{self.arg1}PAR_UCMRK({self.arg3}R,T,ITEM,C,S)",                              "UC_MARK", "R.TL", "ITEM.TL", "C.TL", "' '", "S.TL", ".M", f"{self.arg1}PAR_UCMRK({self.arg3}R,T,ITEM,C,S)", f"({self.arg3}R,TT,ITEM,C,S)", f"({self.arg3}R,TT(T--ORD(T)),ITEM,C,S)", ""),
+            SolsubtaAnsConfig(control_set=g.Ucitem3, qualifier=par_ucsl[*arg3, ucn, "NONE", "NONE", "NONE"], attribute="UC.L", region="", process=ucn, commodity=" ", vintage=" ", timeslice=" ", suffix="", result=par_ucsl[*arg3, ucn, "NONE", "NONE", "NONE"], loop=(*arg3, ucn, item, item, item), assigned=(*arg3, ucn, "", "", "")),
+            SolsubtaAnsConfig(control_set=g.Ucitem3, qualifier=par_ucsl[*arg3, ucn, r, "NONE", "NONE"], attribute="UCR.L", region=r, process=ucn, commodity=" ", vintage=" ", timeslice=" ", suffix="", result=par_ucsl[*arg3, ucn, r, "NONE", "NONE"], loop=(*arg3, ucn, r, item, item), assigned=(*arg3, ucn, r, "", "")),
+            SolsubtaAnsConfig(control_set=g.Ucitem3, qualifier=par_ucsl[*arg3, ucn, "NONE", t, "NONE"], attribute="UCT", region="", process=ucn, commodity=" ", vintage=" ", timeslice=" ", suffix=".L", result=par_ucsl[*arg3, ucn, "NONE", t, "NONE"], loop=(*arg3, ucn, item, tt, item), assigned=(*arg3, ucn, "", tt_once, "")),
+            SolsubtaAnsConfig(control_set=g.Ucitem3, qualifier=par_ucsl[*arg3, ucn, r, t, "NONE"], attribute="UCRT", region=r, process=ucn, commodity=" ", vintage=" ", timeslice=" ", suffix=".L", result=par_ucsl[*arg3, ucn, r, t, "NONE"], loop=(*arg3, ucn, r, tt, item), assigned=(*arg3, ucn, r, tt_once, "")),
+            SolsubtaAnsConfig(control_set=g.Ucitem3, qualifier=par_ucsl[*arg3, ucn, "NONE", t, s], attribute="UCTS", region="", process=ucn, commodity=" ", vintage=" ", timeslice=s, suffix=".L", result=par_ucsl[*arg3, ucn, "NONE", t, s], loop=(*arg3, ucn, item, tt, s), assigned=(*arg3, ucn, "", tt_once, s)),
+            SolsubtaAnsConfig(control_set=g.Ucitem3, qualifier=par_ucsl[*arg3, ucn, r, t, s], attribute="UCRTS", region=r, process=ucn, commodity=" ", vintage=" ", timeslice=s, suffix=".L", result=par_ucsl[*arg3, ucn, r, t, s], loop=(*arg3, ucn, r, tt, s), assigned=(*arg3, ucn, r, tt_once, s)),
+            SolsubtaAnsConfig(control_set=g.Ucitem3, qualifier=par_ucsm[*arg3, ucn, "NONE", "NONE", "NONE"], attribute="UC.M", region="", process=ucn, commodity=" ", vintage=" ", timeslice=" ", suffix="", result=par_ucsm[*arg3, ucn, "NONE", "NONE", "NONE"], loop=(*arg3, ucn, item, item, item), assigned=(*arg3, ucn, "", "", "")),
+            SolsubtaAnsConfig(control_set=g.Ucitem3, qualifier=par_ucsm[*arg3, ucn, r, "NONE", "NONE"], attribute="UCR.M", region=r, process=ucn, commodity=" ", vintage=" ", timeslice=" ", suffix="", result=par_ucsm[*arg3, ucn, r, "NONE", "NONE"], loop=(*arg3, ucn, r, item, item), assigned=(*arg3, ucn, r, "", "")),
+            SolsubtaAnsConfig(control_set=g.Ucitem3, qualifier=par_ucsm[*arg3, ucn, "NONE", t, "NONE"], attribute="UCT", region="", process=ucn, commodity=" ", vintage=" ", timeslice=" ", suffix=".M", result=par_ucsm[*arg3, ucn, "NONE", t, "NONE"], loop=(*arg3, ucn, item, tt, item), assigned=(*arg3, ucn, "", tt_once, "")),
+            SolsubtaAnsConfig(control_set=g.Ucitem3, qualifier=par_ucsm[*arg3, ucn, r, t, "NONE"], attribute="UCRT", region=r, process=ucn, commodity=" ", vintage=" ", timeslice=" ", suffix=".M", result=par_ucsm[*arg3, ucn, r, t, "NONE"], loop=(*arg3, ucn, r, tt, item), assigned=(*arg3, ucn, r, tt_once, "")),
+            SolsubtaAnsConfig(control_set=g.Ucitem3, qualifier=par_ucsm[*arg3, ucn, "NONE", t, s], attribute="UCTS", region="", process=ucn, commodity=" ", vintage=" ", timeslice=s, suffix=".M", result=par_ucsm[*arg3, ucn, "NONE", t, s], loop=(*arg3, ucn, item, tt, s), assigned=(*arg3, ucn, "", tt_once, s)),
+            SolsubtaAnsConfig(control_set=g.Ucitem3, qualifier=par_ucsm[*arg3, ucn, r, t, s], attribute="UCRTS", region=r, process=ucn, commodity=" ", vintage=" ", timeslice=s, suffix=".M", result=par_ucsm[*arg3, ucn, r, t, s], loop=(*arg3, ucn, r, tt, s), assigned=(*arg3, ucn, r, tt_once, s)),
+            SolsubtaAnsConfig(control_set=g.Cumitem4, qualifier=par_ucmrk, attribute="UC_MARK", region=r, process=item, commodity=c, vintage=" ", timeslice=s, suffix=".M", result=par_ucmrk, loop=(*arg3, r, tt, item, c, s), assigned=(*arg3, r, tt_once, item, c, s)),
         ]
         # fmt: on
-        for arg in batincludes:
-            self.include(
-                SolsubtaAns(
-                    self.tc,
-                    self.env,
-                    arg1=arg[0],
-                    arg2=arg[1],
-                    arg3=arg[2],
-                    arg4=arg[3],
-                    arg5=arg[4],
-                    arg6=arg[5],
-                    arg7=arg[6],
-                    arg8=arg[7],
-                    arg9=arg[8],
-                    arg10=arg[9],
-                    arg11=arg[10],
-                    arg12=arg[11],
-                    arg13=arg[12],
-                )
-            )
+        for config in batincludes:
+            self.include(SolsubtaAns(self.tc, self.env, config=config))
+
         # *---------------------------------------------------------------------
         # * Output of cumulatives
         # *---------------------------------------------------------------------
         self.tc.enqueue(
             self.exec20,
-            arg1=self.arg1,
-            arg3=self.arg3,
+            arg1=arg1,
+            arg3=arg3,
             var=self.env.var,
-            sow=self.env.sow,
+            sow=self.env.sow_GP,
             cucscal=self.env.cucscal,
         )
-
+        par_cumcoml = g.get_parameter(f"{arg1}PAR_CUMCOML")
+        par_cumcomm = g.get_parameter(f"{arg1}PAR_CUMCOMM")
+        par_cumflol = g.get_parameter(f"{arg1}PAR_CUMFLOL")[*arg3, r, p, c, year, ll]
+        par_cumflom = g.get_parameter(f"{arg1}PAR_CUMFLOM")[*arg3, r, p, c, year, ll]
         # fmt: off
         batincludes = [
-            ("CUMITEM4", "RC_CUMCOM(R,COM_VAR,YEAR,LL,C)", "VAR_CUMNET.L", "R.TL", '" "', "C.TL", 'YEAR.TL,"-",LL.TL', "' '", "' '", f'{self.arg1}PAR_CUMCOML({self.arg3}R,C,"NET",YEAR,LL)', f"({self.arg3}R,C,COM_VAR,YEAR,LL)", f'({self.arg3}R,C,COM_VAR("NET"),YEAR,LL)', ""),
-            ("CUMITEM4", "RC_CUMCOM(R,COM_VAR,YEAR,LL,C)", "VAR_CUMNET.M", "R.TL", '" "', "C.TL", 'YEAR.TL,"-",LL.TL', "' '", "' '", f'{self.arg1}PAR_CUMCOMM({self.arg3}R,C,"NET",YEAR,LL)', f"({self.arg3}R,C,COM_VAR,YEAR,LL)", f'({self.arg3}R,C,COM_VAR("NET"),YEAR,LL)', ""),
-            ("CUMITEM4", "RC_CUMCOM(R,COM_VAR,YEAR,LL,C)", "VAR_CUMPRD.L", "R.TL", '" "', "C.TL", 'YEAR.TL,"-",LL.TL', "' '", "' '", f'{self.arg1}PAR_CUMCOML({self.arg3}R,C,"PRD",YEAR,LL)', f"({self.arg3}R,C,COM_VAR,YEAR,LL)", f'({self.arg3}R,C,COM_VAR("PRD"),YEAR,LL)', ""),
-            ("CUMITEM4", "RC_CUMCOM(R,COM_VAR,YEAR,LL,C)", "VAR_CUMPRD.M", "R.TL", '" "', "C.TL", 'YEAR.TL,"-",LL.TL', "' '", "' '", f'{self.arg1}PAR_CUMCOMM({self.arg3}R,C,"PRD",YEAR,LL)', f"({self.arg3}R,C,COM_VAR,YEAR,LL)", f'({self.arg3}R,C,COM_VAR("PRD"),YEAR,LL)', ""),
-            ("CUMITEM4", "RPC_CUMFLO(R,P,C,YEAR,LL)", "VAR_CUMFLO.L", "R.TL", 'P.TL', "C.TL", 'YEAR.TL,"-",LL.TL', "' '", "' '", f'{self.arg1}PAR_CUMFLOL({self.arg3}R,P,C,YEAR,LL)', f"({self.arg3}R,P,C,YEAR,LL)", f'({self.arg3}R,P,C,YEAR,LL)', ""),
-            ("CUMITEM4", "RPC_CUMFLO(R,P,C,YEAR,LL)", "VAR_CUMFLO.M", "R.TL", 'P.TL', "C.TL", 'YEAR.TL,"-",LL.TL', "' '", "' '", f'{self.arg1}PAR_CUMFLOM({self.arg3}R,P,C,YEAR,LL)', f"({self.arg3}R,P,C,YEAR,LL)", f'({self.arg3}R,P,C,YEAR,LL)', ""),
+            SolsubtaAnsConfig(control_set=g.Cumitem4, qualifier=g.RcCumcom[r, g.comvar, year, ll, c], attribute="VAR_CUMNET.L", region=r, process=" ", commodity=c, vintage=(year, "-", ll), timeslice=" ", suffix="", result=par_cumcoml[*arg3, r, c, "NET", year, ll], loop=(*arg3, r, c, g.comvar, year, ll), assigned=(*arg3, r, c, g.comvar["NET"], year, ll)),
+            SolsubtaAnsConfig(control_set=g.Cumitem4, qualifier=g.RcCumcom[r, g.comvar, year, ll, c], attribute="VAR_CUMNET.M", region=r, process=" ", commodity=c, vintage=(year, "-", ll), timeslice=" ", suffix="", result=par_cumcomm[*arg3, r, c, "NET", year, ll], loop=(*arg3, r, c, g.comvar, year, ll), assigned=(*arg3, r, c, g.comvar["NET"], year, ll)),
+            SolsubtaAnsConfig(control_set=g.Cumitem4, qualifier=g.RcCumcom[r, g.comvar, year, ll, c], attribute="VAR_CUMPRD.L", region=r, process=" ", commodity=c, vintage=(year, "-", ll), timeslice=" ", suffix="", result=par_cumcoml[*arg3, r, c, "PRD", year, ll], loop=(*arg3, r, c, g.comvar, year, ll), assigned=(*arg3, r, c, g.comvar["PRD"], year, ll)),
+            SolsubtaAnsConfig(control_set=g.Cumitem4, qualifier=g.RcCumcom[r, g.comvar, year, ll, c], attribute="VAR_CUMPRD.M", region=r, process=" ", commodity=c, vintage=(year, "-", ll), timeslice=" ", suffix="", result=par_cumcomm[*arg3, r, c, "PRD", year, ll], loop=(*arg3, r, c, g.comvar, year, ll), assigned=(*arg3, r, c, g.comvar["PRD"], year, ll)),
+            SolsubtaAnsConfig(control_set=g.Cumitem4, qualifier=g.RpcCumflo[r, p, c, year, ll], attribute="VAR_CUMFLO.L", region=r, process=p, commodity=c, vintage=(year, "-", ll), timeslice=" ", suffix="", result=par_cumflol, loop=(*arg3, r, p, c, year, ll), assigned=(*arg3, r, p, c, year, ll)),
+            SolsubtaAnsConfig(control_set=g.Cumitem4, qualifier=g.RpcCumflo[r, p, c, year, ll], attribute="VAR_CUMFLO.M", region=r, process=p, commodity=c, vintage=(year, "-", ll), timeslice=" ", suffix="", result=par_cumflom, loop=(*arg3, r, p, c, year, ll), assigned=(*arg3, r, p, c, year, ll)),
         ]
         # fmt: on
-        for arg in batincludes:
-            self.include(
-                SolsubtaAns(
-                    self.tc,
-                    self.env,
-                    arg1=arg[0],
-                    arg2=arg[1],
-                    arg3=arg[2],
-                    arg4=arg[3],
-                    arg5=arg[4],
-                    arg6=arg[5],
-                    arg7=arg[6],
-                    arg8=arg[7],
-                    arg9=arg[8],
-                    arg10=arg[9],
-                    arg11=arg[10],
-                    arg12=arg[11],
-                    arg13=arg[12],
-                )
-            )
+        for config in batincludes:
+            self.include(SolsubtaAns(self.tc, self.env, config=config))
+
         # *---------------------------------------------------------------------
         # * Output of various cost components - only non-zero series
         # *---------------------------------------------------------------------
         self.env.set_scoped("supzero", "YES")
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=rf"""
-PARAMETER REG_OBJ2({self.arg2}REG,ITEM);
-""",
-        )
-        self.tc.enqueue(self.exec21, arg1=self.arg1, arg3=self.arg3)
+        # *---------------------------------------------------------------------
+        # * Objective by component
+        g.reg_obj2 = Parameter(m, name="REG_OBJ2", domain=[*arg2, g.Reg, item])
+        self.tc.enqueue(self.exec21, arg1=arg1, arg3=arg3)
         if self.env.stages.upper() != "YES":
             self.include(
                 SolsubtaAns(
                     self.tc,
                     self.env,
-                    arg1="UNCD1",
-                    arg2="YES",
-                    arg3="OBJZ",
-                    arg4="''",
-                    arg5="''",
-                    arg6="''",
-                    arg7="''",
-                    arg8="''",
-                    arg9="",
-                    arg10="OBJZ.L",
-                    arg11="(ANNUAL)",
-                    arg12="(ANNUAL)",
-                    arg13="",
+                    config=SolsubtaAnsConfig(
+                        control_set=g.uncd1,
+                        qualifier=Number(1),
+                        attribute="OBJZ",
+                        region=" ",
+                        process=" ",
+                        commodity=" ",
+                        vintage=" ",
+                        timeslice="",
+                        suffix="",
+                        result=g.OBJZ.l,
+                        loop=(Annual,),
+                        assigned=(Annual,),
+                    ),
                 )
             )
-
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="RXX",
-                arg2=f"REG_OBJ2({self.arg3}R,ITEM)",
-                arg3="REG_OBJ",
-                arg4="R.TL",
-                arg5="''",
-                arg6="ITEM.TL",
-                arg7="''",
-                arg8="''",
-                arg9="",
-                arg10=f"REG_OBJ2({self.arg3}R,ITEM)",
-                arg11=f"(R,{self.arg3}ITEM{self.env.item2})",
-                arg12=f"(R,{self.arg3}ITEM{self.env.item2})",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Rxx,
+                    qualifier=g.reg_obj2[*arg3, r, item],
+                    attribute="REG_OBJ",
+                    region=r,
+                    process=" ",
+                    commodity=item,
+                    vintage=" ",
+                    timeslice="",
+                    suffix="",
+                    result=g.reg_obj2[*arg3, r, item],
+                    loop=(r, *arg3, item, *item2),
+                    assigned=(r, *arg3, item, *item2),
+                ),
             )
         )
 
         # *                                                            ATTR       R      P     COM    V     TS    L/M
         # * Annualized investment costs
-        self.tc.enqueue(self.exec22, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec22, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTIT",
-                arg2="RTP(R,T,P)",
-                arg3="COST_",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="''",
-                arg7="''",
-                arg8="''",
-                arg9="INV",
-                arg10=f"NV_ACTL({self.arg3}R,T,P,'ANNUAL')",
-                arg11=f"({self.arg3}R,TT,P)",
-                arg12=f"({self.arg3}R,TT(T--ORD(T)),P)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Putit,
+                    qualifier=g.Rtp[r, t, p],
+                    attribute="COST_",
+                    region=r,
+                    process=p,
+                    commodity=" ",
+                    vintage=" ",
+                    timeslice="",
+                    suffix="INV",
+                    result=g.nv_actl[*arg3, r, t, p, "ANNUAL"],
+                    loop=(*arg3, r, tt, p),
+                    assigned=(*arg3, r, tt_once, p),
+                ),
             )
         )
         # * Annualized investment taxes/subsidies
-        self.tc.enqueue(self.exec23, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec23, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTIT",
-                arg2="RTP(R,T,P)",
-                arg3="COST_",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="''",
-                arg7="''",
-                arg8="''",
-                arg9="INVX",
-                arg10=f"NV_ACTL({self.arg3}R,T,P,'ANNUAL')",
-                arg11=f"({self.arg3}R,TT,P)",
-                arg12=f"({self.arg3}R,TT(T--ORD(T)),P)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Putit,
+                    qualifier=g.Rtp[r, t, p],
+                    attribute="COST_",
+                    region=r,
+                    process=p,
+                    commodity=" ",
+                    vintage=" ",
+                    timeslice="",
+                    suffix="INVX",
+                    result=g.nv_actl[*arg3, r, t, p, "ANNUAL"],
+                    loop=(*arg3, r, tt, p),
+                    assigned=(*arg3, r, tt_once, p),
+                ),
             )
         )
         # * Total salvage value at EOH+1
-        self.tc.enqueue(self.exec24, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec24, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTIT",
-                arg2="RP(R,P)",
-                arg3="COST_SALV",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="''",
-                arg7="''",
-                arg8="''",
-                arg9="",
-                arg10=f"NV_ACTL({self.arg3}R,T,P,'ANNUAL')",
-                arg11=f"({self.arg3}R,T,P)",
-                arg12=f"({self.arg3}R,T(MIYR_1),P)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Putit,
+                    qualifier=g.Rp[r, p],
+                    attribute="COST_SALV",
+                    region=r,
+                    process=p,
+                    commodity=" ",
+                    vintage=" ",
+                    timeslice="",
+                    suffix="",
+                    result=g.nv_actl[*arg3, r, t, p, "ANNUAL"],
+                    loop=(*arg3, r, t, p),
+                    assigned=(*arg3, r, t[g.Miyr1], p),
+                ),
             )
         )
         # * Annualized decommissioning costs
-        self.tc.enqueue(self.exec25, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec25, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTIT",
-                arg2="RTP(R,T,P)",
-                arg3="COST_",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="''",
-                arg7="''",
-                arg8="''",
-                arg9="DEC",
-                arg10=f"NV_ACTL({self.arg3}R,T,P,'ANNUAL')",
-                arg11=f"({self.arg3}R,TT,P)",
-                arg12=f"({self.arg3}R,TT(T--ORD(T)),P)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Putit,
+                    qualifier=g.Rtp[r, t, p],
+                    attribute="COST_",
+                    region=r,
+                    process=p,
+                    commodity=" ",
+                    vintage=" ",
+                    timeslice="",
+                    suffix="DEC",
+                    result=g.nv_actl[*arg3, r, t, p, "ANNUAL"],
+                    loop=(*arg3, r, tt, p),
+                    assigned=(*arg3, r, tt_once, p),
+                ),
             )
         )
         # * Annualized fixed costs
-        self.tc.enqueue(self.exec26, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec26, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTIT",
-                arg2="RTP(R,T,P)",
-                arg3="COST_",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="''",
-                arg7="''",
-                arg8="''",
-                arg9="FOM",
-                arg10=f"NV_ACTL({self.arg3}R,T,P,'ANNUAL')",
-                arg11=f"({self.arg3}R,TT,P)",
-                arg12=f"({self.arg3}R,TT(T--ORD(T)),P)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Putit,
+                    qualifier=g.Rtp[r, t, p],
+                    attribute="COST_",
+                    region=r,
+                    process=p,
+                    commodity=" ",
+                    vintage=" ",
+                    timeslice="",
+                    suffix="FOM",
+                    result=g.nv_actl[*arg3, r, t, p, "ANNUAL"],
+                    loop=(*arg3, r, tt, p),
+                    assigned=(*arg3, r, tt_once, p),
+                ),
             )
         )
         # * Annualized fixed taxes/subsidies
-        self.tc.enqueue(self.exec27, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec27, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTIT",
-                arg2="RTP(R,T,P)",
-                arg3="COST_",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="''",
-                arg7="''",
-                arg8="''",
-                arg9="FIXX",
-                arg10=f"NV_ACTL({self.arg3}R,T,P,'ANNUAL')",
-                arg11=f"({self.arg3}R,TT,P)",
-                arg12=f"({self.arg3}R,TT(T--ORD(T)),P)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Putit,
+                    qualifier=g.Rtp[r, t, p],
+                    attribute="COST_",
+                    region=r,
+                    process=p,
+                    commodity=" ",
+                    vintage=" ",
+                    timeslice="",
+                    suffix="FIXX",
+                    result=g.nv_actl[*arg3, r, t, p, "ANNUAL"],
+                    loop=(*arg3, r, tt, p),
+                    assigned=(*arg3, r, tt_once, p),
+                ),
             )
         )
         # * Annualized activity costs
-        self.tc.enqueue(self.exec28, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec28, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTIT",
-                arg2="RTP(R,T,P)",
-                arg3="COST_",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="''",
-                arg7="''",
-                arg8="''",
-                arg9="ACT",
-                arg10=f"NV_ACTL({self.arg3}R,T,P,'ANNUAL')",
-                arg11=f"({self.arg3}R,TT,P)",
-                arg12=f"({self.arg3}R,TT(T--ORD(T)),P)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Putit,
+                    qualifier=g.Rtp[r, t, p],
+                    attribute="COST_",
+                    region=r,
+                    process=p,
+                    commodity=" ",
+                    vintage=" ",
+                    timeslice="",
+                    suffix="ACT",
+                    result=g.nv_actl[*arg3, r, t, p, "ANNUAL"],
+                    loop=(*arg3, r, tt, p),
+                    assigned=(*arg3, r, tt_once, p),
+                ),
             )
         )
         # * Annualized flow costs
-        self.tc.enqueue(self.exec29, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec29, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTI6",
-                arg2="RPC(R,P,C)",
-                arg3="COST_",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="C.TL",
-                arg7="''",
-                arg8="''",
-                arg9="FLO",
-                arg10=f"NV_FLOL({self.arg3}R,T,P,C,'ANNUAL')",
-                arg11=f"({self.arg3}R,TT,P,C,ANNUAL)",
-                arg12=f"({self.arg3}R,TT(T--ORD(T)),P,C,ANNUAL)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Puti6,
+                    qualifier=g.Rpc[r, p, c],
+                    attribute="COST_",
+                    region=r,
+                    process=p,
+                    commodity=c,
+                    vintage=" ",
+                    timeslice="",
+                    suffix="FLO",
+                    result=g.nv_flol[*arg3, r, t, p, c, "ANNUAL"],
+                    loop=(*arg3, r, tt, p, c, Annual),
+                    assigned=(*arg3, r, tt_once, p, c, Annual),
+                ),
             )
         )
         # * Annualized flow taxes/subsidies
-        self.tc.enqueue(self.exec30, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec30, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTI6",
-                arg2="RPC(R,P,C)",
-                arg3="COST_",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="C.TL",
-                arg7="''",
-                arg8="''",
-                arg9="FLOX",
-                arg10=f"NV_FLOL({self.arg3}R,T,P,C,'ANNUAL')",
-                arg11=f"({self.arg3}R,TT,P,C,ANNUAL)",
-                arg12=f"({self.arg3}R,TT(T--ORD(T)),P,C,ANNUAL)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Puti6,
+                    qualifier=g.Rpc[r, p, c],
+                    attribute="COST_",
+                    region=r,
+                    process=p,
+                    commodity=c,
+                    vintage=" ",
+                    timeslice="",
+                    suffix="FLOX",
+                    result=g.nv_flol[*arg3, r, t, p, c, "ANNUAL"],
+                    loop=(*arg3, r, tt, p, c, Annual),
+                    assigned=(*arg3, r, tt_once, p, c, Annual),
+                ),
             )
         )
         # * Annualized implied trade costs
-        self.tc.enqueue(self.exec31, arg1=self.arg1, arg3=self.arg3)
+        self.tc.enqueue(self.exec31, arg1=arg1, arg3=arg3)
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="PUTI6",
-                arg2="RPC(R,P,C)",
-                arg3="COST_",
-                arg4="R.TL",
-                arg5="P.TL",
-                arg6="C.TL",
-                arg7="''",
-                arg8="''",
-                arg9="IRE",
-                arg10=f"NV_FLOL({self.arg3}R,T,P,C,'ANNUAL')",
-                arg11=f"({self.arg3}R,TT,P,C,ANNUAL)",
-                arg12=f"({self.arg3}R,TT(T--ORD(T)),P,C,ANNUAL)",
-                arg13="",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Puti6,
+                    qualifier=g.Rpc[r, p, c],
+                    attribute="COST_",
+                    region=r,
+                    process=p,
+                    commodity=c,
+                    vintage=" ",
+                    timeslice="",
+                    suffix="IRE",
+                    result=g.nv_flol[*arg3, r, t, p, c, "ANNUAL"],
+                    loop=(*arg3, r, tt, p, c, Annual),
+                    assigned=(*arg3, r, tt_once, p, c, Annual),
+                ),
             )
         )
-
         # fmt: off
         batincludes = [
             # * Annualized commodity costs
-            ("PUTI4", "RTC(R,T,C)", "COST_", "R.TL", 'C.TL', "' '", "' '", "' '", "COM", f"{self.arg1}CST_COMC({self.arg3}R,T,C)", f"({self.arg3}R,TT,C,ANNUAL)", f"({self.arg3}R,TT(T--ORD(T)),C,ANNUAL)", ""),
+            SolsubtaAnsConfig(control_set=g.Puti4, qualifier=g.Rtc[r, t, c], attribute="COST_", region=r, process=c, commodity=" ", vintage=" ", timeslice="", suffix="COM", result=g.get_parameter(f"{arg1}CST_COMC")[*arg3, r, t, c], loop=(*arg3, r, tt, c, Annual), assigned=(*arg3, r, tt_once, c, Annual)),
             # * Annualized commodity taxes/subsidies
-            ("PUTI4", "RTC(R,T,C)", "COST_", "R.TL", 'C.TL', "' '", "' '", "' '", "COMX", f"{self.arg1}CST_COMX({self.arg3}R,T,C)", f"({self.arg3}R,TT,C,ANNUAL)", f"({self.arg3}R,TT(T--ORD(T)),C,ANNUAL)", ""),
+            SolsubtaAnsConfig(control_set=g.Puti4, qualifier=g.Rtc[r, t, c], attribute="COST_", region=r, process=c, commodity=" ", vintage=" ", timeslice="", suffix="COMX", result=g.get_parameter(f"{arg1}CST_COMX")[*arg3, r, t, c], loop=(*arg3, r, tt, c, Annual), assigned=(*arg3, r, tt_once, c, Annual)),
             # * Annualized demand elasticity costs
-            ("PUTI4", "RTC(R,T,C)", "COST_", "R.TL", 'C.TL', "' '", "' '", "' '", "ELS", f"{self.arg1}CST_COME({self.arg3}R,T,C)", f"({self.arg3}R,TT,C,ANNUAL)", f"({self.arg3}R,TT(T--ORD(T)),C,ANNUAL)", ""),
+            SolsubtaAnsConfig(control_set=g.Puti4, qualifier=g.Rtc[r, t, c], attribute="COST_", region=r, process=c, commodity=" ", vintage=" ", timeslice="", suffix="ELS", result=g.get_parameter(f"{arg1}CST_COME")[*arg3, r, t, c], loop=(*arg3, r, tt, c, Annual), assigned=(*arg3, r, tt_once, c, Annual)),
             # * Annualized commodity costs
-            ("PUTI4", "RTC(R,T,C)", "COST_", "R.TL", 'C.TL', "' '", "' '", "' '", "DAM", f"{self.arg1}CST_DAM({self.arg3}R,T,C)", f"({self.arg3}R,TT,C,ANNUAL)", f"({self.arg3}R,TT(T--ORD(T)),C,ANNUAL)", ""),
+            SolsubtaAnsConfig(control_set=g.Puti4, qualifier=g.Rtc[r, t, c], attribute="COST_", region=r, process=c, commodity=" ", vintage=" ", timeslice="", suffix="DAM", result=g.get_parameter(f"{arg1}CST_DAM")[*arg3, r, t, c], loop=(*arg3, r, tt, c, Annual), assigned=(*arg3, r, tt_once, c, Annual)),
         ]
         # fmt: on
-        for arg in batincludes:
-            self.include(
-                SolsubtaAns(
-                    self.tc,
-                    self.env,
-                    arg1=arg[0],
-                    arg2=arg[1],
-                    arg3=arg[2],
-                    arg4=arg[3],
-                    arg5=arg[4],
-                    arg6=arg[5],
-                    arg7=arg[6],
-                    arg8=arg[7],
-                    arg9=arg[8],
-                    arg10=arg[9],
-                    arg11=arg[10],
-                    arg12=arg[11],
-                    arg13=arg[12],
-                )
-            )
+        for config in batincludes:
+            self.include(SolsubtaAns(self.tc, self.env, config=config))
 
         # * MACRO
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=rf"""
-SET XRT({self.arg2}ITEM,U2,T);
-""",
-        )
-
-        if self.arg1 == "":
+        g.Xrt = Set(m, name="XRT", domain=[*arg2, item, g.u2, t])
+        if arg1 == "":
             self.include(
                 SolsubtaAns(
                     self.tc,
                     self.env,
-                    arg1="XRT",
-                    arg2="TM_RESULT(ITEM,R,T)",
-                    arg3="",
-                    arg4="R.TL",
-                    arg5="''",
-                    arg6="''",
-                    arg7="''",
-                    arg8="''",
-                    arg9="_",
-                    arg10="TM_RESULT(ITEM,R,T)",
-                    arg11="(ITEM,R,TT)",
-                    arg12="(ITEM,R,TT(T--ORD(T)))",
-                    arg13="@1,ITEM.TL",
+                    config=SolsubtaAnsConfig(
+                        control_set=g.Xrt,
+                        qualifier=g.tm_result[item, r, t],
+                        attribute="",
+                        region=r,
+                        process="",
+                        commodity="",
+                        vintage="",
+                        timeslice="",
+                        suffix="_",
+                        result=g.tm_result[item, r, t],
+                        loop=(item, r, tt),
+                        assigned=(item, r, tt_once),
+                        extra=(item,),
+                        overwrite=True,
+                    ),
                 )
             )
 
+        cm_result = g.get_parameter(f"CM_{arg1}RESULT")[*arg3, item, g.u2, t]
         self.include(
             SolsubtaAns(
                 self.tc,
                 self.env,
-                arg1="XRT",
-                arg2=f"CM_{self.arg1}RESULT({self.arg3}ITEM,U2,T)",
-                arg3="CM",
-                arg4="''",
-                arg5="''",
-                arg6="''",
-                arg7="''",
-                arg8="''",
-                arg9="_",
-                arg10=f"CM_{self.arg1}RESULT({self.arg3}ITEM,U2,T)",
-                arg11=f"({self.arg3}ITEM,U2,TT)",
-                arg12=f"({self.arg3}ITEM,U2,TT(T--ORD(T)))",
-                arg13="ITEM.TL",
+                config=SolsubtaAnsConfig(
+                    control_set=g.Xrt,
+                    qualifier=cm_result,
+                    attribute="CM",
+                    region="",
+                    process="",
+                    commodity="",
+                    vintage="",
+                    timeslice="",
+                    suffix="_",
+                    result=cm_result,
+                    loop=(*arg3, item, g.u2, tt),
+                    assigned=(*arg3, item, g.u2, tt_once),
+                    extra=(item,),
+                ),
             )
         )
-        self.tc.enqueue(self.exec32)
+        # *---------------------------------------------------------------------
+        # PUTCLOSE sola; -- each SolsubtaAns closes the file after appending
 
     def exec1(self: SolputtaAns) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-SOW(W)=AUXSOW(W);
-""",
+        g = self.tc
+        g.Sow[g.w] = g.Auxsow[g.w]
+
+    def exec2(self: SolputtaAns, run_name: str, title: str) -> None:
+        # FILE sola / %RUN_NAME%.ANT /;
+        # sola.PW=1000; sola.ND=4; sola.NW=15; sola.LW=0;
+        # PUT sola;
+        # PUT '*** ' SYSTEM.TITLE
+        # PUT / '*** Case  %RUN_NAME%' /
+        Path(f"{run_name}.ANT").write_text(
+            f"*** {title}\n*** Case  {run_name}\n", encoding="utf-8"
         )
 
-    def exec2(self: SolputtaAns, run_name: str) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* reconstruct variable levels and marginals for those eliminated by the REDUCE option
+    def exec3(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, s, v = g.r, g.t, g.p, g.s, g.v
+        par_actl = g.get_parameter(f"{arg1}PAR_ACTL")
+        par_actm = g.get_parameter(f"{arg1}PAR_ACTM")
 
-* Scenario name for run coming from $SET RUN_NAME in *.DD or .RUN file
-FILE sola / {run_name}.ANT /;
-
-sola.PW=1000;
-sola.ND=4;
-sola.NW=15;
-sola.LW=0;
-
-PUT sola;
-PUT '*** ' SYSTEM.TITLE
-PUT / '*** Case  {run_name}' /
-""",
+        g.nv_actl[*arg3, g.RtpVara[r, t, p], s].where[g.PrcTs[r, p, s]] = Sum(
+            g.Yk[t, v].where[par_actl[*arg3, r, v, t, p, s]],
+            par_actl[*arg3, r, v, t, p, s],
         )
-
-    def exec3(self: SolputtaAns, arg1: str, arg3: str) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  NV_ACTL({arg3}RTP_VARA(R,T,P),S)$PRC_TS(R,P,S) = SUM(YK(T,V)${arg1}PAR_ACTL({arg3}R,V,T,P,S),{arg1}PAR_ACTL({arg3}R,V,T,P,S));
-  NV_ACTM({arg3}R,T,P,S)$(NOT PRC_VINT(R,P)) $= ABS({arg1}PAR_ACTM({arg3}R,T,T,P,S));
-  NV_ACTM({arg3}RTP_VARA(R,T,P),S)$(PRC_TS(R,P,S)$PRC_VINT(R,P)) = SMIN(RTP_VINTYR(R,V,T,P),ABS({arg1}PAR_ACTM({arg3}R,V,T,P,S)));
-""",
+        g.nv_actm[*arg3, r, t, p, s].where[~g.PrcVint[r, p]] = sparse(
+            abs(par_actm[*arg3, r, t, t, p, s])
         )
+        g.nv_actm[*arg3, g.RtpVara[r, t, p], s].where[
+            g.PrcTs[r, p, s].where[g.PrcVint[r, p]]
+        ] = Smin(g.RtpVintyr[r, v, t, p], abs(par_actm[*arg3, r, v, t, p, s]))
 
-    def exec4(self: SolputtaAns, arg1: str, arg3: str, vart: str, sws: str) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  LOOP(TT(T--1),Z=ORD(T)-1;{arg1}PAR_RET({arg3}RTP_CPTYR(R,V,T,P))$PRC_RCAP(R,P) = MAX(0,{vart}_SCAP.L(R,V,T,P{sws})-RTFORC(R,V,T,P)-({vart}_SCAP.L(R,V,TT,P{sws})-RTFORC(R,V,TT,P))$Z));
-""",
-        )
-
-    def exec5(self: SolputtaAns, arg1: str, arg3: str, vart: str, sws: str) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  OPTION CLEAR={arg1}PAR_RET; LOOP(RTP(R,V,P)$PRC_RCAP(R,P),Z=1;LOOP(RTP_CPTYR(R,VNRET(V,T),P)$Z,Z=0; {arg1}PAR_RET({arg3}R,V,T,P) $= {vart}_SCAP.L(R,V,T,P{sws})));
-  {arg1}PAR_RET({arg3}R,V,T,P) $= {vart}_RCAP.L(R,V,T,P{sws});
-""",
-        )
-
-    def exec6(self: SolputtaAns, arg1: str, arg3: str, vart: str, sws: str) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  OPTION CLEAR={arg1}PAR_RET; {arg1}PAR_RET({arg3}R,V,T,P) $= {vart}_RCAP.M(R,V,T,P{sws});
-""",
-        )
-
-    def exec7(
+    def exec4(
         self: SolputtaAns,
         arg1: str,
-        arg3: str,
+        arg3: tuple[Alias | Set, ...],
+        vart: tuple[str, ImplicitSet | tuple[ImplicitSet, ImplicitParameter] | None],
+        sws: tuple[Set | Alias | ImplicitSet, ...] | tuple[()],
     ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  OPTION CLEAR=NV_FLOL; OPTION PUTI6 < {arg1}F_IN;
-  NV_FLOL(PUTI6({arg3}R,T,P,C,S)) = SUM(YK(T,V)${arg1}F_IN({arg3}R,V,T,P,C,S),{arg1}F_IN({arg3}R,V,T,P,C,S));
-""",
-        )
+        g = self.tc
+        r, t, tt, p, v = g.r, g.t, g.tt, g.p, g.v
+        par_ret = g.get_parameter(f"{arg1}PAR_RET")
+        vart_id, vart_set = extract_var_domain(vart)
+        VART_SCAP = g.get_variable(f"{vart_id}_SCAP")
 
-    def exec8(
+        with Loop(tt[t.lag(1, "circular")]):
+            g.z[...] = Ord(t) - 1
+            par_ret[*arg3, g.RtpCptyr[r, v, t, p]].where[g.PrcRcap[r, p]] = Max(
+                0,
+                wrap_in_sum(VART_SCAP.l[r, v, t, p, *sws], vart_set)
+                - g.rtforc[r, v, t, p]
+                - (
+                    wrap_in_sum(VART_SCAP.l[r, v, tt, p, *sws], vart_set)
+                    - g.rtforc[r, v, tt, p]
+                ).where[g.z],
+            )
+
+    def exec5(
         self: SolputtaAns,
         arg1: str,
-        arg3: str,
+        arg3: tuple[Alias | Set, ...],
+        vart: tuple[str, ImplicitSet | tuple[ImplicitSet, ImplicitParameter] | None],
+        sws: tuple[Set | Alias | ImplicitSet, ...] | tuple[()],
     ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  OPTION CLEAR=NV_FLOL; OPTION PUTI6 < {arg1}F_OUT;
-  NV_FLOL(PUTI6({arg3}R,T,P,C,S)) = SUM(YK(T,V)${arg1}F_OUT({arg3}R,V,T,P,C,S),{arg1}F_OUT({arg3}R,V,T,P,C,S));
-""",
+        g = self.tc
+        r, t, p, v = g.r, g.t, g.p, g.v
+        par_ret = g.get_parameter(f"{arg1}PAR_RET")
+        vart_id, vart_set = extract_var_domain(vart)
+        VART_SCAP = g.get_variable(f"{vart_id}_SCAP")
+        VART_RCAP = g.get_variable(f"{vart_id}_RCAP")
+
+        par_ret.setRecords(None)
+        with Loop(g.Rtp[r, v, p].where[g.PrcRcap[r, p]]):
+            g.z[...] = 1
+            with Loop(g.RtpCptyr[r, g.Vnret[v, t], p].where[g.z]):
+                g.z[...] = 0
+                par_ret[*arg3, r, v, t, p] = sparse(
+                    wrap_in_sum(VART_SCAP.l[r, v, t, p, *sws], vart_set)
+                )
+        par_ret[*arg3, r, v, t, p] = sparse(
+            wrap_in_sum(VART_RCAP.l[r, v, t, p, *sws], vart_set)
         )
 
-    def exec9(
+    def exec6(
         self: SolputtaAns,
         arg1: str,
-        arg3: str,
+        arg3: tuple[Alias | Set, ...],
+        vart: tuple[str, ImplicitSet | tuple[ImplicitSet, ImplicitParameter] | None],
+        sws: tuple[Set | Alias | ImplicitSet, ...] | tuple[()],
     ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  OPTION CLEAR=NV_FLOL;
-  TRACKPC(RPC(R,P,C))$(NOT RPC_FFUNC(R,P,C)+RPC_EMIS(R,P,C)) = YES;
-  NV_FLOL({arg3}R,T,P,C,S)$(TRACKPC(R,P,C)$(NOT PRC_VINT(R,P))) $= ABS({arg1}PAR_FLOM({arg3}R,T,T,P,C,S))*(1/COEF_PVT(R,T));
-  NV_FLOL(RTPCS_VARF({arg3}R,T,P,C,S))$(TRACKPC(R,P,C)$PRC_VINT(R,P)) = SMIN(RTP_VINTYR(R,V,T,P),ABS({arg1}PAR_FLOM({arg3}R,V,T,P,C,S)))/COEF_PVT(R,T);
-""",
+        g = self.tc
+        r, t, p, v = g.r, g.t, g.p, g.v
+        par_ret = g.get_parameter(f"{arg1}PAR_RET")
+        vart_id, vart_set = extract_var_domain(vart)
+        VART_RCAP = g.get_variable(f"{vart_id}_RCAP")
+
+        par_ret.setRecords(None)
+        par_ret[*arg3, r, v, t, p] = sparse(
+            wrap_in_sum(VART_RCAP.m[r, v, t, p, *sws], vart_set)
+        )
+
+    def exec7(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, c, s, v = g.r, g.t, g.p, g.c, g.s, g.v
+        f_in = g.get_parameter(f"{arg1}F_IN")
+
+        g.nv_flol.setRecords(None)
+        project(source=f_in, target=g.Puti6)
+        g.nv_flol[g.Puti6[*arg3, r, t, p, c, s]] = Sum(
+            g.Yk[t, v].where[f_in[*arg3, r, v, t, p, c, s]],
+            f_in[*arg3, r, v, t, p, c, s],
+        )
+
+    def exec8(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, c, s, v = g.r, g.t, g.p, g.c, g.s, g.v
+        f_out = g.get_parameter(f"{arg1}F_OUT")
+
+        g.nv_flol.setRecords(None)
+        project(source=f_out, target=g.Puti6)
+        g.nv_flol[g.Puti6[*arg3, r, t, p, c, s]] = Sum(
+            g.Yk[t, v].where[f_out[*arg3, r, v, t, p, c, s]],
+            f_out[*arg3, r, v, t, p, c, s],
+        )
+
+    def exec9(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, c, s, v = g.r, g.t, g.p, g.c, g.s, g.v
+        par_flom = g.get_parameter(f"{arg1}PAR_FLOM")
+
+        g.nv_flol.setRecords(None)
+        g.Trackpc[g.Rpc[r, p, c]].where[~(g.RpcFfunc[r, p, c] + g.RpcEmis[r, p, c])] = (
+            True
+        )
+        g.nv_flol[*arg3, r, t, p, c, s].where[
+            g.Trackpc[r, p, c].where[~g.PrcVint[r, p]]
+        ] = sparse(abs(par_flom[*arg3, r, t, t, p, c, s]) * (1 / g.coef_pvt[r, t]))
+        g.nv_flol[g.RtpcsVarf[*arg3, r, t, p, c, s]].where[
+            g.Trackpc[r, p, c].where[g.PrcVint[r, p]]
+        ] = (
+            Smin(g.RtpVintyr[r, v, t, p], abs(par_flom[*arg3, r, v, t, p, c, s]))
+            / g.coef_pvt[r, t]
         )
 
     def exec10(self: SolputtaAns) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-  OPTION CLEAR=TRACKPC;
-""",
+        self.tc.Trackpc.setRecords(None)
+
+    def exec11(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, c, s, v, ll = g.r, g.t, g.p, g.c, g.s, g.v, g.ll
+        f_in = g.get_parameter(f"{arg1}F_IN")
+
+        g.nv_flol.setRecords(None)
+        g.Puti3.setRecords(None)
+        g.Puti3[*arg3, r, ll.lag(Ord(ll), "circular"), t, p, c, s].where[
+            g.RpIre[r, p]
+        ] = sparse(f_in[*arg3, r, ll, t, p, c, s])
+        project(source=g.Puti3, target=g.Puti6)
+        g.nv_flol[g.Puti6[*arg3, r, t, p, c, s]] = Sum(
+            g.Yk[t, v].where[f_in[*arg3, r, v, t, p, c, s]],
+            f_in[*arg3, r, v, t, p, c, s],
         )
 
-    def exec11(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  OPTION CLEAR=NV_FLOL,CLEAR=PUTI3;
-  PUTI3({arg3}R,LL--ORD(LL),T,P,C,S)$RP_IRE(R,P) $= {arg1}F_IN({arg3}R,LL,T,P,C,S); OPTION PUTI6 < PUTI3;
-  NV_FLOL(PUTI6({arg3}R,T,P,C,S)) = SUM(YK(T,V)${arg1}F_IN({arg3}R,V,T,P,C,S),{arg1}F_IN({arg3}R,V,T,P,C,S));
-""",
+    def exec12(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, c, s, v, ll = g.r, g.t, g.p, g.c, g.s, g.v, g.ll
+        f_out = g.get_parameter(f"{arg1}F_OUT")
+
+        g.nv_flol.setRecords(None)
+        g.Puti3.setRecords(None)
+        g.Puti3[*arg3, r, ll.lag(Ord(ll), "circular"), t, p, c, s].where[
+            g.RpIre[r, p]
+        ] = sparse(f_out[*arg3, r, ll, t, p, c, s])
+        project(source=g.Puti3, target=g.Puti6)
+        g.nv_flol[g.Puti6[*arg3, r, t, p, c, s]] = Sum(
+            g.Yk[t, v].where[f_out[*arg3, r, v, t, p, c, s]],
+            f_out[*arg3, r, v, t, p, c, s],
         )
 
-    def exec12(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  OPTION CLEAR=NV_FLOL,CLEAR=PUTI3;
-  PUTI3({arg3}R,LL--ORD(LL),T,P,C,S)$RP_IRE(R,P) $= {arg1}F_OUT({arg3}R,LL,T,P,C,S); OPTION PUTI6 < PUTI3;
-  NV_FLOL(PUTI6({arg3}R,T,P,C,S)) = SUM(YK(T,V)${arg1}F_OUT({arg3}R,V,T,P,C,S),{arg1}F_OUT({arg3}R,V,T,P,C,S));
-""",
+    def exec13(self: SolputtaAns) -> None:
+        g = self.tc
+        r, t, p, c, s, v = g.r, g.t, g.p, g.c, g.s, g.v
+
+        g.nv_flol.setRecords(None)
+        g.nv_flol[g.RtpcsVarf[r, t, p, c, s]].where[g.RpcIre[r, p, c, "EXP"]] = (
+            Smin(g.RtpVintyr[r, v, t, p], abs(g.par_irem[r, v, t, p, c, s, "EXP"]))
+            / g.coef_pvt[r, t]
         )
 
-    def exec13(
-        self: SolputtaAns,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-  OPTION CLEAR=NV_FLOL;
-  NV_FLOL(RTPCS_VARF(R,T,P,C,S))$RPC_IRE(R,P,C,'EXP') = SMIN(RTP_VINTYR(R,V,T,P),ABS(PAR_IREM(R,V,T,P,C,S,'EXP')))/COEF_PVT(R,T);
-""",
+    def exec14(self: SolputtaAns) -> None:
+        g = self.tc
+        r, t, p, c, s, v = g.r, g.t, g.p, g.c, g.s, g.v
+
+        g.nv_flol.setRecords(None)
+        g.nv_flol[g.RtpcsVarf[r, t, p, c, s]].where[g.RpcIre[r, p, c, "IMP"]] = (
+            Smin(g.RtpVintyr[r, v, t, p], abs(g.par_irem[r, v, t, p, c, s, "IMP"]))
+            / g.coef_pvt[r, t]
         )
 
-    def exec14(
-        self: SolputtaAns,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-  OPTION CLEAR=NV_FLOL;
-  NV_FLOL(RTPCS_VARF(R,T,P,C,S))$RPC_IRE(R,P,C,'IMP') = SMIN(RTP_VINTYR(R,V,T,P),ABS(PAR_IREM(R,V,T,P,C,S,'IMP')))/COEF_PVT(R,T);
-""",
+    def exec15(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, c, s = g.r, g.t, g.p, g.c, g.s
+
+        g.nv_flol.setRecords(None)
+        g.nv_flol[*arg3, r, t, p, c, s].where[g.RpIre[r, p]] = sparse(
+            g.get_parameter(f"{arg1}PAR_IPRIC")[*arg3, r, t, p, c, s, "EXP"]
         )
 
-    def exec15(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  OPTION CLEAR=NV_FLOL;
-  NV_FLOL({arg3}R,T,P,C,S)$RP_IRE(R,P) $= {arg1}PAR_IPRIC({arg3}R,T,P,C,S,'EXP');
-""",
+    def exec16(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, c, s = g.r, g.t, g.p, g.c, g.s
+
+        g.nv_flol.setRecords(None)
+        g.nv_flol[*arg3, r, t, p, c, s].where[g.RpIre[r, p]] = sparse(
+            g.get_parameter(f"{arg1}PAR_IPRIC")[*arg3, r, t, p, c, s, "IMP"]
         )
 
-    def exec16(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  OPTION CLEAR=NV_FLOL;
-  NV_FLOL({arg3}R,T,P,C,S)$RP_IRE(R,P) $= {arg1}PAR_IPRIC({arg3}R,T,P,C,S,'IMP');
-""",
+    def exec17(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, c, v = g.r, g.t, g.p, g.c, g.v
+        par_eout = g.get_parameter(f"{arg1}PAR_EOUT")
+
+        g.nv_flol.setRecords(None)
+        project(source=par_eout, target=g.Puti7)
+        g.nv_flol[*arg3, r, t, p, c, g.Annual].where[g.Puti7[*arg3, r, t, p, c]] = Sum(
+            g.Yk[t, v].where[par_eout[*arg3, r, v, t, p, c]],
+            par_eout[*arg3, r, v, t, p, c],
         )
 
-    def exec17(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  OPTION CLEAR=NV_FLOL; OPTION PUTI7 < {arg1}PAR_EOUT; NV_FLOL({arg3}R,T,P,C,ANNUAL)$PUTI7({arg3}R,T,P,C)=SUM(YK(T,V)${arg1}PAR_EOUT({arg3}R,V,T,P,C),{arg1}PAR_EOUT({arg3}R,V,T,P,C));
-""",
-        )
+    def exec18(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p = g.r, g.t, g.p
 
-    def exec18(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  APARRTP({arg3}RTP(R,T,P)) = {arg1}PAR_CAPL({arg3}R,T,P)+SUM(PASTCV,{arg1}PAR_PASTI({arg3}R,T,P,PASTCV));
-""",
-        )
+        g.aparrtp[*arg3, g.Rtp[r, t, p]] = g.get_parameter(f"{arg1}PAR_CAPL")[
+            *arg3, r, t, p
+        ] + Sum(g.pastcv, g.get_parameter(f"{arg1}PAR_PASTI")[*arg3, r, t, p, g.pastcv])
 
-    def exec19(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-{f"LOOP({arg3}" if arg1.upper() == "S" else ""}
-  RHS_COMBAL(R,T,C,S)$={arg1}PAR_COMNETL({arg3}R,T,C,S); RHS_COMPRD(R,T,C,S)$={arg1}PAR_COMPRDL({arg3}R,T,C,S);
-{" );" if arg1.upper() == "S" else ""}
-""",
-        )
+    def exec19(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, c, s = g.r, g.t, g.c, g.s
+        par_comnetl = g.get_parameter(f"{arg1}PAR_COMNETL")
+        par_comprdl = g.get_parameter(f"{arg1}PAR_COMPRDL")
+
+        # $IFI %1==S LOOP(%3
+        if arg1.upper() == "S":
+            with Loop(arg3):
+                g.RhsCombal[r, t, c, s] = sparse(par_comnetl[*arg3, r, t, c, s])
+                g.RhsComprd[r, t, c, s] = sparse(par_comprdl[*arg3, r, t, c, s])
+        else:
+            g.RhsCombal[r, t, c, s] = sparse(par_comnetl[*arg3, r, t, c, s])
+            g.RhsComprd[r, t, c, s] = sparse(par_comprdl[*arg3, r, t, c, s])
 
     def exec20(
         self: SolputtaAns,
         arg1: str,
-        arg3: str,
+        arg3: tuple[Alias | Set, ...],
         var: str,
-        sow: str,
-        cucscal: str,
+        sow: tuple[Literal["0", "1"] | Set | Alias] | tuple[()],
+        cucscal: int,
     ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Cumcom results (unscaling)
-  {arg1}PAR_CUMCOML({arg3}R,C,COM_VAR,ALLYEAR,LL) $= {var}_CUMCOM.L(R,C,COM_VAR,ALLYEAR,LL{sow})*{cucscal};
-  {arg1}PAR_CUMCOMM({arg3}R,C,COM_VAR,ALLYEAR,LL) $= {var}_CUMCOM.M(R,C,COM_VAR,ALLYEAR,LL{sow})*(1/{cucscal});
-""",
+        g = self.tc
+        r, c, comvar, allyear, ll = g.r, g.c, g.comvar, g.allyear, g.ll
+        VAR_CUMCOM = g.get_variable(f"{var}_CUMCOM")
+
+        # * Cumcom results (unscaling)
+        g.get_parameter(f"{arg1}PAR_CUMCOML")[*arg3, r, c, comvar, allyear, ll] = (
+            sparse(VAR_CUMCOM.l[r, c, comvar, allyear, ll, *sow] * cucscal)
+        )
+        g.get_parameter(f"{arg1}PAR_CUMCOMM")[*arg3, r, c, comvar, allyear, ll] = (
+            sparse(VAR_CUMCOM.m[r, c, comvar, allyear, ll, *sow] * (1 / cucscal))
         )
 
-    def exec21(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-REG_OBJ2({arg3}R,ITEM) $= SUM(RDCUR(R,CUR)${arg1}REG_WOBJ({arg3}R,ITEM,CUR),{arg1}REG_WOBJ({arg3}R,ITEM,CUR));
-REG_OBJ2({arg3}R,'IRE') = {arg1}REG_IREC({arg3}R);
-""",
+    def exec21(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, item, cur = g.r, g.item, g.cur
+        reg_wobj = g.get_parameter(f"{arg1}REG_WOBJ")
+
+        g.reg_obj2[*arg3, r, item] = sparse(
+            Sum(
+                g.Rdcur[r, cur].where[reg_wobj[*arg3, r, item, cur]],
+                reg_wobj[*arg3, r, item, cur],
+            )
+        )
+        g.reg_obj2[*arg3, r, "IRE"] = g.get_parameter(f"{arg1}REG_IREC")[*arg3, r]
+
+    def exec22(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, v = g.r, g.t, g.p, g.v
+        cst_invc = g.get_parameter(f"{arg1}CST_INVC")
+
+        # * Annualized investment costs
+        g.nv_actl.setRecords(None)
+        project(source=cst_invc, target=g.Putit)
+        g.nv_actl[*arg3, r, t, p, g.Annual].where[g.Putit[*arg3, r, t, p]] = Sum(
+            Domain(g.Yk[t, v], g.Sysinv).where[cst_invc[*arg3, r, v, t, p, g.Sysinv]],
+            cst_invc[*arg3, r, v, t, p, g.Sysinv],
         )
 
-    def exec22(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Annualized investment costs
-OPTION CLEAR=NV_ACTL; OPTION PUTIT < {arg1}CST_INVC; NV_ACTL({arg3}R,T,P,ANNUAL)$PUTIT({arg3}R,T,P)=SUM((YK(T,V),SYSINV)${arg1}CST_INVC({arg3}R,V,T,P,SYSINV),{arg1}CST_INVC({arg3}R,V,T,P,SYSINV));
-""",
+    def exec23(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, v = g.r, g.t, g.p, g.v
+        cst_invx = g.get_parameter(f"{arg1}CST_INVX")
+
+        # * Annualized investment taxes/subsidies
+        g.nv_actl.setRecords(None)
+        project(source=cst_invx, target=g.Putit)
+        g.nv_actl[*arg3, r, t, p, g.Annual].where[g.Putit[*arg3, r, t, p]] = Sum(
+            Domain(g.Yk[t, v], g.Sysinv).where[cst_invx[*arg3, r, v, t, p, g.Sysinv]],
+            cst_invx[*arg3, r, v, t, p, g.Sysinv],
         )
 
-    def exec23(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Annualized investment taxes/subsidies
-OPTION CLEAR=NV_ACTL; OPTION PUTIT < {arg1}CST_INVX; NV_ACTL({arg3}R,T,P,ANNUAL)$PUTIT({arg3}R,T,P)=SUM((YK(T,V),SYSINV)${arg1}CST_INVX({arg3}R,V,T,P,SYSINV),{arg1}CST_INVX({arg3}R,V,T,P,SYSINV));
-""",
+    def exec24(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, cur = g.r, g.t, g.p, g.cur
+
+        # * Total salvage value at EOH+1
+        g.nv_actl.setRecords(None)
+        g.nv_actl[*arg3, r, g.tt[g.Miyr1], p, g.Annual] = sparse(
+            Sum(
+                [g.Rtp[r, t, p], g.Rdcur[r, cur]],
+                g.get_parameter(f"{arg1}PAR_OBJSAL")[*arg3, r, t, p, cur]
+                * (1 / g.obj_dceoh[r, cur]),
+            )
         )
 
-    def exec24(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Total salvage value at EOH+1
-OPTION CLEAR=NV_ACTL;NV_ACTL({arg3}R,TT(MIYR_1),P,ANNUAL) $= SUM((RTP(R,T,P),RDCUR(R,CUR)),{arg1}PAR_OBJSAL({arg3}R,T,P,CUR)*(1/OBJ_DCEOH(R,CUR)));
-""",
+    def exec25(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, v = g.r, g.t, g.p, g.v
+
+        # * Annualized decommissioning costs
+        g.nv_actl.setRecords(None)
+        g.nv_actl[*arg3, r, t, p, g.Annual] = sparse(
+            Sum(
+                g.RtpCptyr[r, v, t, p],
+                g.get_parameter(f"{arg1}CST_DECC")[*arg3, r, v, t, p],
+            )
         )
 
-    def exec25(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Annualized decommissioning costs
-OPTION CLEAR=NV_ACTL;NV_ACTL({arg3}R,T,P,ANNUAL) $= SUM(RTP_CPTYR(R,V,T,P),{arg1}CST_DECC({arg3}R,V,T,P));
-""",
+    def exec26(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, v = g.r, g.t, g.p, g.v
+        cst_fixc = g.get_parameter(f"{arg1}CST_FIXC")
+
+        # * Annualized fixed costs
+        g.nv_actl.setRecords(None)
+        project(source=cst_fixc, target=g.Putit)
+        g.nv_actl[*arg3, r, t, p, g.Annual].where[g.Putit[*arg3, r, t, p]] = Sum(
+            g.Yk[t, v].where[cst_fixc[*arg3, r, v, t, p]],
+            cst_fixc[*arg3, r, v, t, p],
         )
 
-    def exec26(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Annualized fixed costs
-OPTION CLEAR=NV_ACTL; OPTION PUTIT < {arg1}CST_FIXC; NV_ACTL({arg3}R,T,P,ANNUAL)$PUTIT({arg3}R,T,P)=SUM(YK(T,V)${arg1}CST_FIXC({arg3}R,V,T,P),{arg1}CST_FIXC({arg3}R,V,T,P));
-""",
+    def exec27(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, v = g.r, g.t, g.p, g.v
+        cst_fixx = g.get_parameter(f"{arg1}CST_FIXX")
+
+        # * Annualized fixed taxes/subsidies
+        g.nv_actl.setRecords(None)
+        project(source=cst_fixx, target=g.Putit)
+        g.nv_actl[*arg3, r, t, p, g.Annual].where[g.Putit[*arg3, r, t, p]] = Sum(
+            g.Yk[t, v].where[cst_fixx[*arg3, r, v, t, p]],
+            cst_fixx[*arg3, r, v, t, p],
         )
 
-    def exec27(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Annualized fixed taxes/subsidies
-OPTION CLEAR=NV_ACTL; OPTION PUTIT < {arg1}CST_FIXX; NV_ACTL({arg3}R,T,P,ANNUAL)$PUTIT({arg3}R,T,P)=SUM(YK(T,V)${arg1}CST_FIXX({arg3}R,V,T,P),{arg1}CST_FIXX({arg3}R,V,T,P));
-""",
+    def exec28(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, v = g.r, g.t, g.p, g.v
+        cst_actc = g.get_parameter(f"{arg1}CST_ACTC")
+
+        # * Annualized activity costs
+        g.nv_actl.setRecords(None)
+        project(source=cst_actc, target=g.Putit)
+        g.nv_actl[*arg3, r, t, p, g.Annual].where[g.Putit[*arg3, r, t, p]] = Sum(
+            Domain(g.Yk[t, v], g.rpm).where[cst_actc[*arg3, r, v, t, p, g.rpm]],
+            cst_actc[*arg3, r, v, t, p, g.rpm],
         )
 
-    def exec28(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Annualized activity costs
-OPTION CLEAR=NV_ACTL; OPTION PUTIT < {arg1}CST_ACTC; NV_ACTL({arg3}R,T,P,ANNUAL)$PUTIT({arg3}R,T,P)=SUM((YK(T,V),RPM)${arg1}CST_ACTC({arg3}R,V,T,P,RPM),{arg1}CST_ACTC({arg3}R,V,T,P,RPM));
-""",
+    def exec29(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, c, v = g.r, g.t, g.p, g.c, g.v
+        cst_floc = g.get_parameter(f"{arg1}CST_FLOC")
+
+        # * Annualized flow costs
+        g.nv_flol.setRecords(None)
+        project(source=cst_floc, target=g.Puti7)
+        g.nv_flol[*arg3, r, t, p, c, g.Annual].where[g.Puti7[*arg3, r, t, p, c]] = Sum(
+            g.Yk[t, v].where[cst_floc[*arg3, r, v, t, p, c]],
+            cst_floc[*arg3, r, v, t, p, c],
         )
 
-    def exec29(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Annualized flow costs
-OPTION CLEAR=NV_FLOL; OPTION PUTI7 < {arg1}CST_FLOC; NV_FLOL({arg3}R,T,P,C,ANNUAL)$PUTI7({arg3}R,T,P,C)=SUM(YK(T,V)${arg1}CST_FLOC({arg3}R,V,T,P,C),{arg1}CST_FLOC({arg3}R,V,T,P,C));
-""",
+    def exec30(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, c, v = g.r, g.t, g.p, g.c, g.v
+        cst_flox = g.get_parameter(f"{arg1}CST_FLOX")
+
+        # * Annualized flow taxes/subsidies
+        g.nv_flol.setRecords(None)
+        project(source=cst_flox, target=g.Puti7)
+        g.nv_flol[*arg3, r, t, p, c, g.Annual].where[g.Puti7[*arg3, r, t, p, c]] = Sum(
+            g.Yk[t, v].where[cst_flox[*arg3, r, v, t, p, c]],
+            cst_flox[*arg3, r, v, t, p, c],
         )
 
-    def exec30(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Annualized flow taxes/subsidies
-OPTION CLEAR=NV_FLOL; OPTION PUTI7 < {arg1}CST_FLOX; NV_FLOL({arg3}R,T,P,C,ANNUAL)$PUTI7({arg3}R,T,P,C)=SUM(YK(T,V)${arg1}CST_FLOX({arg3}R,V,T,P,C),{arg1}CST_FLOX({arg3}R,V,T,P,C));
-""",
-        )
+    def exec31(self: SolputtaAns, arg1: str, arg3: tuple[Alias | Set, ...]) -> None:
+        g = self.tc
+        r, t, p, c, v = g.r, g.t, g.p, g.c, g.v
+        cst_irec = g.get_parameter(f"{arg1}CST_IREC")
 
-    def exec31(
-        self: SolputtaAns,
-        arg1: str,
-        arg3: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Annualized implied trade costs
-OPTION CLEAR=NV_FLOL; OPTION PUTI7 < {arg1}CST_IREC; NV_FLOL({arg3}R,T,P,C,ANNUAL)$PUTI7({arg3}R,T,P,C)=SUM(YK(T,V)${arg1}CST_IREC({arg3}R,V,T,P,C),{arg1}CST_IREC({arg3}R,V,T,P,C));
-""",
-        )
-
-    def exec32(self: SolputtaAns) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-PUTCLOSE sola;
-""",
+        # * Annualized implied trade costs
+        g.nv_flol.setRecords(None)
+        project(source=cst_irec, target=g.Puti7)
+        g.nv_flol[*arg3, r, t, p, c, g.Annual].where[g.Puti7[*arg3, r, t, p, c]] = Sum(
+            g.Yk[t, v].where[cst_irec[*arg3, r, v, t, p, c]],
+            cst_irec[*arg3, r, v, t, p, c],
         )

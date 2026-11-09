@@ -1963,6 +1963,8 @@ $ TITLE %SYSTEM.TITLE%#
 $ GDXIN
 """,
             )
+            # $ TITLE %SYSTEM.TITLE%#
+            self.env.set_global("title", f"{self.env.title}#")
 
             if self.env.var == "*":
                 self.include(MainDrvMod(self.tc, self.env, arg1="mod"))
