@@ -639,6 +639,9 @@ class EnvironmentVariableSchema(BaseModel):
     gdx_ipric: str = Field(
         description="Base name (without .gdx) of a previous run's GDX, found under %GDXPATH%, to load exogenous IRE trade prices (PREMILE/PAR_IPRIC) from."
     )
+    runtimes: str = Field(
+        description="Version of the calling run-time shell; when set, initsys.mod appends ' -- %TMP% (v%RunTimes%)' to the $TITLE."
+    )
     sysprefix: str = Field(
         description="Operating system directory architecture execution prefix string."
     )
@@ -682,9 +685,11 @@ class EnvironmentVariableSchema(BaseModel):
         default="%no_emty%",
         description="Suppresses dump headers when a row is empty; passed to dumpsol.mod as %2.",
     )
-    item2: str = "%item2%"  # solputta_ans.py -- secondary ITEM loop token
-    flots: str = "%flots%"  # solputta_ans.py -- flow-level report selector
     supzero: str = "%supzero%"  # solputta_ans.py -- zero-supply handling
+    title: str = Field(
+        default="%title%",
+        description="$TITLE of the run (SYSTEM.TITLE), set by initsys.mod and initmty.mod; heads the ANSWER .ANT report.",
+    )
 
     swo: str
     swo_GP: tuple[Literal["1"] | Set | Alias] = Field(
@@ -781,6 +786,7 @@ class UserConfig(BaseModel):
     gdxpath: str = "%gdxpath%"
     gdx_irebnd: str = "%gdx_irebnd%"
     gdx_ipric: str = "%gdx_ipric%"
+    runtimes: str = "%runtimes%"
 
     @field_validator("rpt_opt", mode="before")
     @classmethod
