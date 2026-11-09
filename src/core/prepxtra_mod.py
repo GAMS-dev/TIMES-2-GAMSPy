@@ -348,14 +348,12 @@ class PrepxtraMod(GamsClass):
                 self.tc.save_test_state(env=self.env, checkpoint="prepxtra_mod_save")
 
             if rf"{self.env.g2x6}{self.arg1}{self.env.x2}".upper() == "YESSAVE5":
-                # Leading 1 mirrors (%GTIME%+10**6) / (%GDATE%+10**6): the
-                # overlays at @(Z+5) and @Z overwrite it with "_" / '~Data_'
                 self.tc.enqueue(
                     self.exec4,
                     gdxpath=self.env.gdxpath,
                     run_name=self.env.run_name,
-                    gtime=f"1{py_gtime}",
-                    gdate=f"1{py_gdate}",
+                    gtime=py_gtime,
+                    gdate=py_gdate,
                 )
             else:
                 self.tc.enqueue(
@@ -420,14 +418,23 @@ class PrepxtraMod(GamsClass):
     def exec4(
         self: PrepxtraMod, gdxpath: str, run_name: str, gtime: str, gdate: str
     ) -> None:
-        # PUT / PUT_UTILITY has no GAMSPy equivalent, so this stays raw GAMS.
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-PUT QLOG; FILE.PW=512; PUT_UTILITY 'SHELL' / 'mv -f _dd_.gdx ' '{gdxpath}{run_name}' @(Z+12) '{gtime}' '.GDX' @(Z+5) '{gdate}' "_" @Z '~Data_';
-""",
-        )
+        # PUT QLOG; FILE.PW=512; PUT_UTILITY 'SHELL' / 'mv -f _dd_.gdx ' '%GDXPATH%%RUN_NAME%' @(Z+12) (%GTIME%+10**6):0:0 '.GDX' @(Z+5) (%GDATE%+10**6):0:0 "_" @Z '~Data_';
+        # (%GTIME%+10**6) / (%GDATE%+10**6) pad with a leading 1, which the
+        # overlays at @(Z+5) and @Z overwrite with "_" / '~Data_', leaving
+        # mv -f _dd_.gdx %GDXPATH%%RUN_NAME%~Data_<gdate>_<gtime>.GDX
+        source = Path("_dd_.gdx")
+        target = Path(f"{gdxpath}{run_name}~Data_{gdate}_{gtime}.GDX")
+
+        if not source.exists():
+            # PUT_UTILITY 'SHELL' ignores the command's error level
+            logger.debug("No %s to move to %s", source, target)
+            return
+
+        try:
+            # shutil.move replaces an existing target, just like mv -f
+            shutil.move(source, target)
+        except OSError:
+            logger.warning("Could not move %s to %s", source, target)
 
     def comp1(
         self: PrepxtraMod, gdxpath: str, run_name: str, gtime: str, gdate: str

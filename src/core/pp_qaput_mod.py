@@ -19,15 +19,11 @@ logger = logging.getLogger(__name__)
 
 class QALogger:
     """
-    Additive, partial Python-side echo of a subset of pp_qaput call sites.
-
-    Only the call sites that already build a violations DataFrame use this;
-    the remaining raw-GAMS pp_qaput() call sites still write QLOG/ERRLEV/PUTOUT
-    themselves, so pp_qack's final checks combine both (ERRLEV with
-    max_err_level, PUTOUT with seen_groups). This logger does not
-    reproduce the one-time main "QUALITY ASSURANCE LOG" banner (only the
-    per-group header). Remaining call sites are expected to move to this
-    path incrementally.
+    Python counterpart of pp_qaput.mod, used by every QA check: each call site
+    builds a violations DataFrame and logs it here. max_err_level stands in
+    for ERRLEV and seen_groups for PUTOUT. The messages go to the log only,
+    no QA_CHECK.LOG file is written. This logger does not reproduce the
+    one-time main "QUALITY ASSURANCE LOG" banner (only the per-group header).
     """
 
     def __init__(self) -> None:
@@ -68,22 +64,3 @@ class QALogger:
             row_values = {str(key): value for key, value in row.to_dict().items()}
             formatted_msg = message_template.format(**row_values)
             logger.warning(f" *{min(99, err_level):02d} {formatted_msg}")
-
-
-def pp_qaput(
-    arg1: str = "",
-    arg2: str = "",
-    arg3: str = "",
-    arg4: str = "",
-) -> str:
-    condition = arg3 != "*"
-
-    return rf"""
-IF(NOT {arg1}, {arg1}=1; PUT QLOG @15;
-    WHILE(QLOG.CC<67,PUT '*****'); PUT @21,'%SYSTEM.TITLE%':<>43 / @15;
-    WHILE(QLOG.CC<67,PUT '*****'); PUT @29,'QUALITY ASSURANCE LOG':<>27;
-);
-PUT$(NOT {arg2}) QLOG // ' *** {arg4} ';
-* hold highest errorlevel for shutdown or not
-{f"{arg2}=1+1$(ROUND({arg3})>9); PUT QLOG / ' *00'@(5-{arg2}) MIN(99,{arg3}):{arg2}:0; ERRLEV$({arg3}>ERRLEV)={arg3};" if condition else ""}
-"""

@@ -843,6 +843,7 @@ class TimesModelClass:
     RpUpc: Set = None  # type: ignore[assignment] # [r,p,tsl,l] RP_UPC:
     Afups: Set = None  # type: ignore[assignment] # [r,t,p,s] AFUPS:
     RpDp: Set = None  # type: ignore[assignment] # [r,p] RP_DP:
+    Indic: Set = None  # type: ignore[assignment] # [j] INDIC: CPLEX/XPRESS indicator constraints of the DUC
     DpLosd: Set = None  # type: ignore[assignment] # [r,ll,p] DP_LOSD:
     FsEmcb: Set = None  # type: ignore[assignment] # [r,p,c,c] FS_EMCB:
     RpDcgg: Set = None  # type: ignore[assignment] # [r,p,c,cg,cg,l] RP_DCGG:

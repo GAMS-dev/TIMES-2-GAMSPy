@@ -72,10 +72,6 @@ $hiddencall rm -f _dd_.dmp
         )
 
     def display_warning(self) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-DISPLAY 'GAMS Warnings detected; Data have been Filtered via GDX';
-""",
-        )
+        # DISPLAY 'GAMS Warnings detected; Data have been Filtered via GDX';
+        # -- no listing file in GAMSPy, so it goes to the log
+        logger.warning("GAMS Warnings detected; Data have been Filtered via GDX")
