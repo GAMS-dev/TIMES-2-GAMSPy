@@ -22,8 +22,9 @@ class QALogger:
     Additive, partial Python-side echo of a subset of pp_qaput call sites.
 
     Only the call sites that already build a violations DataFrame use this;
-    the raw-GAMS pp_qaput() code generation remains the source of truth for
-    QLOG/ERRLEV for every call site, including these. This logger does not
+    the remaining raw-GAMS pp_qaput() call sites still write QLOG/ERRLEV/PUTOUT
+    themselves, so pp_qack's final checks combine both (ERRLEV with
+    max_err_level, PUTOUT with seen_groups). This logger does not
     reproduce the one-time main "QUALITY ASSURANCE LOG" banner (only the
     per-group header). Remaining call sites are expected to move to this
     path incrementally.
@@ -32,6 +33,15 @@ class QALogger:
     def __init__(self) -> None:
         self.seen_groups: set[str] = set()
         self.max_err_level = 0
+
+    def log_group_header(self, group_desc: str) -> None:
+        """
+        Logs the group header, only the first time the group is seen.
+        """
+        # separate for pp_qack exec4's header-only ALL QUALITY CHECKS PASSED (arg3 '*')
+        if group_desc not in self.seen_groups:
+            logger.warning(f"\n *** {group_desc} ")
+            self.seen_groups.add(group_desc)
 
     def log_violations(
         self,
@@ -47,9 +57,7 @@ class QALogger:
             return
 
         # 1. Print the group header only if it's the first time seeing it
-        if group_desc not in self.seen_groups:
-            logger.warning(f"\n *** {group_desc} ")
-            self.seen_groups.add(group_desc)
+        self.log_group_header(group_desc)
 
         # 2. Update the highest error level (for shutdown checks later)
         self.max_err_level = max(self.max_err_level, err_level)
