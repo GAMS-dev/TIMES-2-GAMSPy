@@ -15,8 +15,10 @@ from typing import TYPE_CHECKING
 
 from gamspy import (
     Alias,
+    Card,
     Domain,
     Else,
+    ElseIf,
     If,
     Loop,
     Number,
@@ -28,11 +30,10 @@ from gamspy import (
     Sum,
     sparse,
 )
-from gamspy.math import Max, Round, aggregate, mod, project, same_as
+from gamspy.math import Max, Round, abs, aggregate, mod, project, same_as
 
 from core.base_class import GamsClass
 from core.pp_off_mod import pp_off_GP
-from core.pp_qaput_mod import pp_qaput
 from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
@@ -194,29 +195,70 @@ class TimsliceMod(GamsClass):
         g.z[...] = 8760.0 * 3600.0
         g.putgrp[...] = 0.0
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Normalize year fractions if they do not sum up
-  LOOP(TS_GROUP(R,TSL,S)$(NOT FINEST(R,S)),
-   IF(ANNUAL(S)$CARD(NORTS), F=0;
-     LOOP(T,MY_F=1-SUM(RS_BELOW1(R,S,TS)$(RS_HR(R,TS)$(NORTS(R,T,TS)=0)),RS_HR(R,TS));
-       MY_SUM = SUM(RS_BELOW1(R,S,TS)$((NOT RS_HR(R,TS))$(NORTS(R,T,TS)=0)),G_YRFR(R,TS));
-       IF(MY_SUM*MY_F>0,RS_HR(R,TS)$((NORTS(R,T,TS)=0)$(NOT RS_HR(R,TS))$RS_BELOW1(R,S,TS))=MY_F/MY_SUM*G_YRFR(R,TS);
-       ELSEIF ABS(MY_F)>99/Z,ABORT 'Invalid dynamic Timeslice configuration'); F=MAX(F,ABS(MY_F-MY_SUM)));
-     G_YRFR(R,TS) $= RS_HR(R,TS);
-*  Get the year fraction of current timeslice and sum of those below
-   ELSE MY_F=G_YRFR(R,S); MY_SUM=SUM(RS_BELOW1(R,S,TS),G_YRFR(R,TS));
-     F=ABS(MY_F-MY_SUM); IF(F*Z>1,G_YRFR(R,TS)$RS_BELOW1(R,S,TS)=MY_F/MY_SUM*G_YRFR(R,TS)));
-*  If the sum differs from the lump sum by over a second, do normalize:
-   IF(F*Z > 1,
-{pp_qaput("PUTOUT", "PUTGRP", "01", "User-provided G_YRFR values are not valid year fractions")}
-     PUT QLOG ' WARNING       - TS fractions normalized,  (R.TSL.S)=',TS_GROUP.TE(TS_GROUP);
-  ));
-*-----------------------------------------------------------------------------
-  """,
+        # * Normalize year fractions if they do not sum up
+        invalid_dyn_ts = Set(
+            g.container, name="violations_invalid_dyn_ts", domain=[g.r, g.tsl, g.s]
         )
+        ts_normalized = Set(
+            g.container, name="violations_ts_normalized", domain=[g.r, g.tsl, g.s]
+        )
+        with Loop(g.TsGroup[g.r, g.tsl, g.s].where[(~(g.Finest[g.r, g.s]))]):
+            with If(g.Annual[g.s].where[Card(g.norts)]):
+                g.f[...] = 0.0
+                with Loop(g.t):
+                    g.my_f[...] = 1.0 - Sum(
+                        g.RsBelow1[g.r, g.s, g.ts].where[
+                            (g.rs_hr[g.r, g.ts].where[(g.norts[g.r, g.t, g.ts] == 0.0)])
+                        ],
+                        g.rs_hr[g.r, g.ts],
+                    )
+                    g.my_sum[...] = Sum(
+                        g.RsBelow1[g.r, g.s, g.ts].where[
+                            (
+                                (~(g.rs_hr[g.r, g.ts])).where[
+                                    (g.norts[g.r, g.t, g.ts] == 0.0)
+                                ]
+                            )
+                        ],
+                        g.g_yrfr[g.r, g.ts],
+                    )
+                    with If(g.my_sum * g.my_f > 0.0):
+                        g.rs_hr[g.r, g.ts].where[
+                            (g.norts[g.r, g.t, g.ts] == 0.0).where[
+                                (~(g.rs_hr[g.r, g.ts])).where[
+                                    g.RsBelow1[g.r, g.s, g.ts]
+                                ]
+                            ]
+                        ] = g.my_f / g.my_sum * g.g_yrfr[g.r, g.ts]
+                    # ABORT 'Invalid dynamic Timeslice configuration' -- raised
+                    # after the loop, see below
+                    with ElseIf(abs(g.my_f) > 99.0 / g.z):
+                        invalid_dyn_ts[g.r, g.tsl, g.s] = True
+                    g.f[...] = Max(g.f, abs(g.my_f - g.my_sum))
+                g.g_yrfr[g.r, g.ts] = sparse(g.rs_hr[g.r, g.ts])
+            # *  Get the year fraction of current timeslice and sum of those below
+            with Else():
+                g.my_f[...] = g.g_yrfr[g.r, g.s]
+                g.my_sum[...] = Sum(g.RsBelow1[g.r, g.s, g.ts], g.g_yrfr[g.r, g.ts])
+                g.f[...] = abs(g.my_f - g.my_sum)
+                with If(g.f * g.z > 1.0):
+                    g.g_yrfr[g.r, g.ts].where[g.RsBelow1[g.r, g.s, g.ts]] = (
+                        g.my_f / g.my_sum * g.g_yrfr[g.r, g.ts]
+                    )
+            # *  If the sum differs from the lump sum by over a second, do normalize:
+            with If(g.f * g.z > 1.0):
+                ts_normalized[g.r, g.tsl, g.s] = True
+        if invalid_dyn_ts.number_records:
+            raise ValueError("Invalid dynamic Timeslice configuration")
+        g.pp_qaput_logger.log_violations(
+            violations_df=ts_normalized.records,
+            err_level=1,
+            group_desc="User-provided G_YRFR values are not valid year fractions",
+            message_template=(
+                "WARNING       - TS fractions normalized,  (R.TSL.S)={R}.{TSL}.{S}"
+            ),
+        )
+        # *-----------------------------------------------------------------------------
         # * Calculate the number of storage periods for each timeslice
         g.g_cycle[g.tsl["WEEKLY"]].where[(g.g_cycle[g.tsl] == 0.0)] = 8760.0 / (
             24.0 * 7.0
@@ -262,17 +304,20 @@ class TimsliceMod(GamsClass):
         g.rs_hr.setRecords(None)
         g.stoal[g.r, g.s].where[(g.stoal[g.r, g.s] == 1.0)] = 0.0
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  IF(CARD(STOAL),PUTGRP=0;
-    LOOP((R,S)$STOAL(R,S),
-{pp_qaput("PUTOUT", "PUTGRP", "99", "Duplicate parent timeslices - Fatal")}
-    PUT QLOG ' FATAL ERROR   -    REG=',R.TL,' TS='S.TL));
-*----------------------------------------------------------------------
-""",
-        )
+        if g.stoal.number_records:
+            g.putgrp[...] = 0.0
+            duplicate_parents = Set(
+                g.container, name="violations_duplicate_parents", domain=[g.r, g.s]
+            )
+            with Loop(Domain(g.r, g.s).where[g.stoal[g.r, g.s]]):
+                duplicate_parents[g.r, g.s] = True
+            g.pp_qaput_logger.log_violations(
+                violations_df=duplicate_parents.records,
+                err_level=99,
+                group_desc="Duplicate parent timeslices - Fatal",
+                message_template="FATAL ERROR   -    REG={R} TS={S}",
+            )
+        # *----------------------------------------------------------------------
 
         # * Define the lags to the ANNUAL timeslice for all S
         with Loop(g.Annual[g.ts]):

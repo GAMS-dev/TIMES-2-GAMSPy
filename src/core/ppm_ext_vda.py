@@ -15,14 +15,25 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from gamspy import Card, Domain, If, Loop, Number, Set, Smax, SpecialValues, Sum, sparse
+from gamspy import (
+    Card,
+    Domain,
+    Else,
+    If,
+    Loop,
+    Number,
+    Set,
+    Smax,
+    SpecialValues,
+    Sum,
+    sparse,
+)
 from gamspy.math import Max, aggregate, floor, log, mod, project
 
 from core.base_class import GamsClass
 from core.dynslite_vda import DynsliteVda
 from core.equcrtp_vda import EqucrtpVda, EqucrtpVdaConfig
 from core.pp_actef_vda import PpActefVda
-from core.pp_qaput_mod import pp_qaput
 from core.resloadc_vda import ResloadcVda
 
 if TYPE_CHECKING:
@@ -250,43 +261,57 @@ class PpmExtVda(GamsClass):
         ] = True
 
     def add_acteff_to_rpc_func(self: PpmExtVda, condition: bool) -> None:
-        # TODO still needs transaltion, since ontop of pp_qaput
-        # there are direct PUT calls in the loops
-        include_pp_qaput_1 = pp_qaput(
-            "PUTOUT",
-            "PUTGRP",
-            "01",
-            "ACT_EFF shadow group contains only an auxiliary flow",
+        g = self.tc
+        # * Add singleton ACT_EFFs to RPC_FFUNC
+        project(source=g.Rpg1ace, target=g.Trackpc)
+        g.RpcNoflo[g.Trackpc] = False
+        g.putgrp[...] = 0.0
+        acteff_aux_flow = Set(
+            g.container, name="violations_acteff_aux_flow", domain=[g.r, g.p, g.c]
         )
-        include_pp_qaput_2 = pp_qaput(
-            "PUTOUT",
-            "PUTGRP",
-            "09",
-            "Inconsistent/spurious process transformation parameters",
+        with Loop(g.Trackpc[g.KeepFlof[g.r, g.p, g.c]]):
+            with If(g.RpcFfunc[g.r, g.p, g.c] + g.Trackpg[g.r, g.p, g.c]):
+                g.Rpg1ace[g.r, g.p, g.cg, g.c] = False
+            with Else():
+                acteff_aux_flow[g.r, g.p, g.c] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=acteff_aux_flow.records,
+            err_level=1,
+            group_desc="ACT_EFF shadow group contains only an auxiliary flow",
+            message_template=(
+                "WARNING       - ACT_EFF is applied to the auxiliary flow:"
+                " R.P.C= {R}.{P}.{C}"
+            ),
         )
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Add singleton ACT_EFFs to RPC_FFUNC
-  OPTION TRACKPC < RPG_1ACE; RPC_NOFLO(TRACKPC) = NO; PUTGRP=0;
-  LOOP(TRACKPC(KEEP_FLOF(R,P,C)),
-   IF(RPC_FFUNC(R,P,C)+TRACKPG(R,P,C),RPG_1ACE(R,P,CG,C) = NO; ELSE
-{include_pp_qaput_1}
-    PUT ' WARNING       - ACT_EFF is applied to the auxiliary flow: R.P.C= 'TRACKPC.TE(TRACKPC)));
-  TRACKPC(KEEP_FLOF) = NO; PUTGRP=0;
-  LOOP(RPC_FFUNC(TRACKPC),
-{include_pp_qaput_2}
-    PUT ' SEVERE ERROR  - Same process flow definitions in conflict: R.P.C= ',TRACKPC.TE(TRACKPC));
-* Complete reduced emission flow & FFUNC indicators
-  TRACKPG(RPC_ACE) = NO; TRACKPG(TRACKPC) = NO;
-  RPC_EMIS(TRACKPG)=YES; RPCC_FFUNC(TRACKPG(RP,C),C) = YES;
-{"OPTION CLEAR=TRACKPC;" if condition else ""}
-  OPTION KEEP_FLOF < RPC_FFUNC; TRACKPC(RP_SGS,C) = NO;
-  RPC_FFUNC(TRACKPC)$(NOT RPC_ACE(TRACKPC)) = YES;
-  OPTION CLEAR=RP_GRP,CLEAR=TRACKPC,CLEAR=TRACKPG;
-""",
+        g.Trackpc[g.KeepFlof] = False
+        g.putgrp[...] = 0.0
+        ffunc_conflict = Set(
+            g.container, name="violations_ffunc_conflict", domain=[g.r, g.p, g.c]
         )
+        with Loop(g.RpcFfunc[g.Trackpc]):
+            ffunc_conflict[g.Trackpc] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=ffunc_conflict.records,
+            err_level=9,
+            group_desc="Inconsistent/spurious process transformation parameters",
+            message_template=(
+                "SEVERE ERROR  - Same process flow definitions in conflict:"
+                " R.P.C= {R}.{P}.{C}"
+            ),
+        )
+        # * Complete reduced emission flow & FFUNC indicators
+        g.Trackpg[g.RpcAce] = False
+        g.Trackpg[g.Trackpc] = False
+        g.RpcEmis[g.Trackpg] = True
+        g.RpccFfunc[g.Trackpg[g.Rp, g.c], g.c] = True
+        if condition:
+            g.Trackpc.setRecords(None)
+        project(source=g.RpcFfunc, target=g.KeepFlof)
+        g.Trackpc[g.RpSgs, g.c] = False
+        g.RpcFfunc[g.Trackpc].where[(~(g.RpcAce[g.Trackpc]))] = True
+        g.RpGrp.setRecords(None)
+        g.Trackpc.setRecords(None)
+        g.Trackpg.setRecords(None)
 
     def prep_commodity_factors(self: PpmExtVda, pgprim: str) -> None:
         g = self.tc

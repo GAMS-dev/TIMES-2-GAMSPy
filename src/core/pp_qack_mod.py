@@ -439,9 +439,7 @@ class PpQackMod(GamsClass):
         )
         g.Trackpc.setRecords(None)
         g.PrcCg.setRecords(None)
-        # ERRLEV of the raw-GAMS pp_qaput call sites and of g.pp_qaput_logger
-        # TODO: use only max_err_level once all pp_qaput call sites are translated
-        if max(g.errlev.toValue(), g.pp_qaput_logger.max_err_level) == 33:
+        if g.pp_qaput_logger.max_err_level == 33:
             g.Solvestat[g.j] = sparse(g.Qastat[g.j])
         g.putgrp[...] = 0.0
         g.prc_ymax[g.Rp] = Sum(g.RpPg[g.Rp, g.cg], 1.0) - 1.0
@@ -1095,9 +1093,8 @@ class PpQackMod(GamsClass):
         g = self.tc
         # *-----------------------------------------------------------------------------
         # * Abort if truly MAJOR ERROR
-        # ERRLEV of the raw-GAMS pp_qaput call sites and of g.pp_qaput_logger
-        # TODO: use only max_err_level once all pp_qaput call sites are translated
-        errlev = max(g.errlev.toValue(), g.pp_qaput_logger.max_err_level)
+        # ERRLEV is g.pp_qaput_logger.max_err_level
+        errlev = g.pp_qaput_logger.max_err_level
         if errlev >= 33:
             if errlev == 33:
                 g.putgrp[...] = 0.0
@@ -1116,9 +1113,8 @@ class PpQackMod(GamsClass):
                     "*** FATAL QA ERROR - Check the QA_CHECK.LOG file for details ***"
                 )
 
-        # PUTOUT of the raw-GAMS pp_qaput call sites, groups of g.pp_qaput_logger
-        # TODO: use only seen_groups once all pp_qaput call sites are translated
-        if not (g.putout.toValue() or g.pp_qaput_logger.seen_groups):
+        # PUTOUT is set once g.pp_qaput_logger logged any group
+        if not g.pp_qaput_logger.seen_groups:
             g.pp_qaput_logger.log_group_header("ALL QUALITY CHECKS PASSED ***")
         g.putout[...] = 0.0
         g.putgrp[...] = 0.0

@@ -84,7 +84,7 @@ from utils.macros import macro_config as macro
 if TYPE_CHECKING:
     from core.utils import SET_OR_ALIAS
     from utils.compile_environment import CompileEnvironment
-    from utils.times_model_class import GamsPhase, TimesModelClass
+    from utils.times_model_class import TimesModelClass
 
 logger = logging.getLogger(__name__)
 
@@ -277,20 +277,15 @@ class PpmainMod(GamsClass):
         self.compile()
 
     def compile(self) -> None:
-        phase: GamsPhase = "init"
         g = self.tc
         m = g.container
 
         r, t, p, s, c = g.r, g.t, g.p, g.s, g.c
 
-        self.tc.add_gams_code(
-            module=self,
-            phase=phase,
-            code=r"""
-* establish the QC error message log file
-  FILE QLOG / QA_CHECK.LOG /; QLOG.LW=0;
-""",
-        )
+        # * establish the QC error message log file
+        # FILE QLOG / QA_CHECK.LOG /; QLOG.LW=0; -- the QA messages are logged
+        # by g.pp_qaput_logger (pp_qaput_mod.QALogger); writing them to a
+        # QA_CHECK.LOG file comes with issue 446
 
         g.putout = Parameter(m, name="PUTOUT", records=0)
         g.putgrp = Parameter(m, name="PUTGRP", records=0)
@@ -876,7 +871,8 @@ class PpmainMod(GamsClass):
         if self.env.macro == "YES":
             self.include(PpmainTm(tc=self.tc, env=self.env))
 
-        self.tc.enqueue(self.phase_twenty_six)
+        # PUTCLOSE QLOG; IF(PUTOUT, QLOG.AP = 1); -- no QLOG file to close,
+        # see the FILE QLOG comment in compile()
 
     def control_set_for_balance_production_equations(
         self: PpmainMod, validate: bool
@@ -3353,13 +3349,3 @@ class PpmainMod(GamsClass):
         g.RUc.setRecords(None)
         g.Rvp.setRecords(None)
         g.RtpcsOut.setRecords(None)
-
-    def phase_twenty_six(self: PpmainMod) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code="""
-    PUTCLOSE QLOG;
-    IF(PUTOUT, QLOG.AP = 1);
-""",
-        )
