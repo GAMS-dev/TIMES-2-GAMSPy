@@ -147,16 +147,18 @@ def build_model(
 def set_model_param(module: GamsClass, model_name: str) -> None:
     """solve.mod's model attributes that GAMSPy cannot express.
 
-    TODO: GAMSPy has no option for TOLPROJ. OPTFILE cannot move to solver_options
-    either: the raw SOLVEs that solve.stc's SOW loops emit (solve_mod()) read
-    the attribute, and once set it overrides the optfile GAMSPy passes with
-    solver_options, also for native solves. GAMSPy does not reset either before its
-    solves, so each includer of solve.mod (SolveMod, solve.stc, solve.stp) sets
-    them once at its top level instead of solve.mod setting them before every
+    TODO: GAMSPy has no option for TOLPROJ. GAMSPy does not reset TOLPROJ before
+    its solves, so each includer of solve.mod (SolveMod, solve.stc, solve.stp)
+    sets it once at its top level instead of solve.mod setting it before every
     solve: inside the LOOPs that solve.stc/solve.stp wrap around solve.mod, raw
-    GAMS cannot be added. solve.msa never includes solve.mod; rpt_ext.msa sets
-    OPTFILE=1 for its SOLVEs (RptExtMsa.exec_optfile). Nothing changes OPTFILEID
-    after eqlducs.vda, which runs before any solve.
+    GAMS cannot be added.
+
+    OPTFILE only reaches raw SOLVEs: GAMSPy (>= 1.30) writes ``<model>.optFile``
+    before each of its own solves, 0 unless solver_options are given, so native
+    solves pass the option file via solver_options (write_run_solver_options)
+    instead. The raw SOLVEs of solve.stc's SOW loops (solve_mod()) set OPTFILE
+    themselves right before solving. Nothing changes OPTFILEID after
+    eqlducs.vda, which runs before any solve.
     """
     module.tc.add_gams_code(
         module=module,
@@ -184,9 +186,14 @@ def solver_for_method(g: TimesModelClass, method: str) -> str:
 def write_run_solver_options(
     g: TimesModelClass, solver: str
 ) -> dict[str, OptionValue] | Path | None:
-    """Make the run's solver option file visible to raw GAMS ``SOLVE`` statements.
+    """Make the run's solver option file visible to raw GAMS ``SOLVE`` statements,
+    and return it for native solves to pass as ``solver_options``.
 
-    The emitted code sets ``<model>.optfile = 1``, so GAMS looks for ``<solver>.opt``
+    Every native ``model.solve()`` must pass the return value: GAMSPy (>= 1.30)
+    sets ``<model>.optFile = 0`` before a solve without solver_options, so the
+    solver would ignore the file.
+
+    The raw GAMS code sets ``<model>.optfile = 1``, so GAMS looks for ``<solver>.opt``
     in its own option directory -- for a GAMSPy-generated job that is a scratch
     directory, not the run's data directory the reference GAMS run receives via
     ``OptDir=``. Without this the solver silently falls back to its defaults, and on a
@@ -271,15 +278,14 @@ def solve_times(module: GamsClass, model: Model, options: Options) -> None:
         output=sys.stdout,
     )
 
-    # solve.mod's `option lp=%LPSOLVER%, nlp=%NLPSOLVER%;` for this branch. Use
-    # write_run_solver_options (copies the file into GAMS' own optDir) rather than
-    # model.solve's solver_options=, which routes through GAMSPy's own stricter option-file
-    # validation and hard-errors on entries GAMS itself merely warns about
-    # (e.g. cplex' "iis yes").
-    write_run_solver_options(
-        module.tc, solver_for_method(module.tc, str(model.problem))
+    # solve.mod's `option lp=%LPSOLVER%, nlp=%NLPSOLVER%;` for this branch
+    model.solve(
+        output=sys.stdout,
+        options=options,
+        solver_options=write_run_solver_options(
+            module.tc, solver_for_method(module.tc, str(model.problem))
+        ),
     )
-    model.solve(output=sys.stdout, options=options)
 
 
 def solve_times_as_lp_mip(module: GamsClass, model: Model, options: Options) -> None:

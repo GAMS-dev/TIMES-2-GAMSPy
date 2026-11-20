@@ -33,6 +33,7 @@ from gamspy.math import Max, Round, abs, log
 
 from core.base_class import GamsClass
 from core.ddfupd_msa import ddfupd_msa_GP
+from core.solve_mod import solver_for_method, write_run_solver_options
 
 if TYPE_CHECKING:
     from utils.compile_environment import CompileEnvironment
@@ -111,8 +112,11 @@ class CalibaseMlf(GamsClass):
         # MCE.LIMROW=0; MCE.LIMCOL=0;
         # SOLVELINK=1 has no GAMSPy equivalent (only disk=2/memory=5) and does
         # not affect results. MCE.MODELSTAT/SOLVESTAT=0 only reset status
-        # attributes that GAMSPy sets on every solve(). MCE.OPTFILE=1 has no
-        # conopt4.opt to read in the MLF data dirs, so GAMS uses defaults too.
+        # attributes that GAMSPy sets on every solve().
+        # MCE.OPTFILE=1; -- MCE solves (all USING NLP) read the NLP solver's .opt file
+        self.mce_solver_options = write_run_solver_options(
+            self.tc, solver_for_method(self.tc, "NLP")
+        )
         self.mce_options = Options(
             report_solution=0,
             merge_strategy="merge",
@@ -142,10 +146,16 @@ class CalibaseMlf(GamsClass):
                 with Loop(g.Mreg):
                     g.Mr[g.r] = False
                     g.Mr[g.r[g.Mreg]] = True
-                    g.mce.solve(options=self.mce_options)
+                    g.mce.solve(
+                        options=self.mce_options,
+                        solver_options=self.mce_solver_options,
+                    )
                 g.Mr[g.r[g.Mreg]] = True
             with Else():
-                g.mce.solve(options=self.mce_options)
+                g.mce.solve(
+                    options=self.mce_options,
+                    solver_options=self.mce_solver_options,
+                )
             g.tm_gdp[g.r, g.t] = g.VAR_C.l[g.r, g.t] + g.VAR_INV.l[g.r, g.t]
             g.par_grgdp[g.Mr[g.r], g.tp[g.t - 1]] = 100.0 * (
                 ((g.tm_gdp[g.r, g.t] / g.tm_gdp[g.r, g.tp]) ** (1.0 / g.nyper[g.tp]))
@@ -196,7 +206,8 @@ class CalibaseMlf(GamsClass):
             g.mce.solve(
                 options=self.mce_options.model_copy(
                     update={"merge_strategy": "replace"}
-                )
+                ),
+                solver_options=self.mce_solver_options,
             )
             # *-- Calculate Macro parameters
             g.tm_udf[g.r, g.t] = g.tm_hdf[g.r, g.t]

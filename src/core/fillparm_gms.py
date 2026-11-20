@@ -138,7 +138,7 @@ def fillparm(
     item: ImplicitParameter,
     data: ImplicitParameter,
     add: ImplicitParameter | None,
-    reset: str,
+    reset: int,
     config: FillparmGmsConfig,
 ) -> None:
     g = module.tc
