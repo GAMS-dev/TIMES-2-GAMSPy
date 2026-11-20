@@ -586,7 +586,7 @@ class PowerfloVda(GamsClass):
         g.GrDemmap[g.GrAllmap[g.r, g.c, g.Com]].where[
             (g.gr_genlev[g.r, g.Com] < 3.0)
         ] = True
-        if ((Card(g.gr_demfr)) * 1).toValue():
+        if g.gr_demfr.number_records:
             g.gr_demfr[g.RtcsVarc[g.RcGrid[g.r, g.t, g.c], g.s]] = (
                 g.gr_demfr[g.r, g.t, g.c, g.s] + SpecialValues.EPS
             )
@@ -850,7 +850,7 @@ class PowerfloVda(GamsClass):
     def exec5(self: PowerfloVda, var: str, sow_GP: SowGPType) -> None:
         g = self.tc
         VAR_IRE = g.get_variable(f"{var}_IRE")
-        if ((Card(g.GrCandid)) * 1).toValue():
+        if g.GrCandid.number_records:
             # *...Remove existing lines from candidate lines for their full lifespan
             g.gr_capup[g.GrCandid[g.r, g.t, g.p]] = Sum(
                 g.pyr[g.v].where[g.coef_cpt[g.r, g.v, g.t, g.p]],

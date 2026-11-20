@@ -16,7 +16,6 @@ import logging
 from typing import TYPE_CHECKING
 
 from gamspy import (
-    Card,
     Domain,
     Else,
     If,
@@ -211,7 +210,7 @@ class PpmExtVda(GamsClass):
     def catch_shape_indexes(self: PpmExtVda, pgprim: str) -> None:
         g = self.tc
         # * Catch shape indexes for shadow group
-        if ((Card(g.flo_funcx)) * 1).toValue():
+        if g.flo_funcx.number_records:
             g.flo_funcx[g.r, g.v, g.p, g.cg1, g.Actcg[g.cg]].where[
                 g.PrcSpg[g.r, g.p, g.cg1]
             ] = sparse(g.flo_funcx[g.r, g.v, g.p, g.cg, g.cg])
