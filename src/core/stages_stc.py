@@ -363,7 +363,7 @@ class StagesStc(GamsClass):
         # * Pre-preprocessing of inputs to internal mappings
         g.sw_subs["1", g.ww].where[(Ord(g.ww) > 1.0)] = 0.0
         if ((g.sw_subs["1", "1"] == 0.0) * 1).toValue():
-            if ((Card(g.sw_subs) + Card(g.sw_sprob) == 0.0) * 1).toValue():
+            if g.sw_subs.number_records + g.sw_sprob.number_records == 0:
                 g.sw_subs["1", "1"] = Max(
                     1.0, Smax(g.ww.where[g.sw_prob[g.ww]], Ord(g.ww))
                 )
