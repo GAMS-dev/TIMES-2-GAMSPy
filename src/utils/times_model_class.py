@@ -125,7 +125,7 @@ class TimesModelClass:
     ucname: Set = None  # type: ignore[assignment] # [*] UC_NAME: Allowed parameters in user-constraints
     UcCost: Set = None  # type: ignore[assignment] # [ucname] UC_COST: UC cost attributes
     UcMapcost: Set = None  # type: ignore[assignment] # [UcCost,ucname] UC_MAPCOST: Compatibility map for cost attributes
-    UcAnnul: Set = None  # type: ignore[assignment] # type: ignore[assignment] # [ucname] UC_ANNUL:
+    UcAnnul: Set = None  # type: ignore[assignment] # [ucname] UC_ANNUL:
     UcDynt: Set = None  # type: ignore[assignment] # [ucname] UC_DYNT:
     ucnumber: Set = None  # type: ignore[assignment] # [*] UC_NUMBER: Determines way of handling REG,T and TS
     UcPerds: Set = None  # type: ignore[assignment] # [ucname] UC_PERDS:

@@ -38,6 +38,7 @@ from core.rptlite_rpt import RptliteRpt, RptliteRptConfig
 from core.rptmisc_rpt import RptmiscRpt, RptmiscRptConfig
 from core.sol_flo_red import SolFloRed, SolFloRedConfig, sol_flo_red_GP
 from core.sol_ire_rpt import SolIreRptConfig, sol_ire_rpt_GP
+from core.solve_mod import solver_for_method, write_run_solver_options
 from core.utils import expand_set
 
 if TYPE_CHECKING:
@@ -328,7 +329,13 @@ class RptExtMlf(GamsClass):
                     # MODELSTAT stays tracked by g.model_status_GP
                     problem = g.model_GP.problem
                     g.model_GP.problem = Problem(method)
-                    g.model_GP.solve(output=sys.stdout, options=g.solve_options)
+                    g.model_GP.solve(
+                        output=sys.stdout,
+                        options=g.solve_options,
+                        solver_options=write_run_solver_options(
+                            g, solver_for_method(g, method)
+                        ),
+                    )
                     g.model_GP.problem = problem
             with Else():
                 g.doiter[...] = 0.0

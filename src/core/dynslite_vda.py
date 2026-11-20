@@ -211,7 +211,7 @@ class DynsliteVda(GamsClass):
             g.RtxMark[g.r, g.t, g.item, g.c, g.bd, g.s].where[tmp] = False
 
     def run_fillparm(
-        self: DynsliteVda, config: FillparmGmsConfig, dflbl: str, reset: str
+        self: DynsliteVda, config: FillparmGmsConfig, dflbl: str, reset: int
     ) -> None:
         """$BATINCLUDE fillparm with the work parameter %8 (== %9), set up as in
         FillparmGms.compile; called directly since it runs inside IF(CARD(NORTS))."""
@@ -229,7 +229,7 @@ class DynsliteVda(GamsClass):
             config=replace(cc, arg8=work, arg9=cc.arg8),
         )
 
-    def postlev_exec(self: DynsliteVda, dflbl: str, reset: str) -> None:
+    def postlev_exec(self: DynsliteVda, dflbl: str, reset: int) -> None:
         g = self.tc
 
         if g.norts.number_records > 0:

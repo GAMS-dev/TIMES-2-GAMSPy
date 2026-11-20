@@ -27,7 +27,8 @@ from utils.times_model_class import TimesModelClass
 # GAMSPy options
 set_options(
     {
-        "STRICT_POWER_OPERATOR": 1  # Maps ** to GAMS rPower for every exponent
+        "STRICT_POWER_OPERATOR": 1,  # Maps ** to GAMS rPower for every exponent
+        "SOLVER_OPTION_VALIDATION": 0,  # Skip bad .opt entries like GAMS does
     }
 )
 

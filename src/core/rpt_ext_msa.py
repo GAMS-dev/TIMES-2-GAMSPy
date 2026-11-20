@@ -140,9 +140,9 @@ class RptExtMsa(GamsClass):
         g.Mreg[Mr] = True
 
     def exec_optfile(self: RptExtMsa, model_name: str) -> None:
-        # TODO: Stays raw GAMS: set_model_param sets OPTFILE=OPTFILEID as a model
-        # attribute, which overrides the optfile GAMSPy passes with
-        # solver_options, so solve_msa's solves read OPTFILE=1 only via this.
+        # Raw GAMS model attribute, read only by raw SOLVEs: GAMSPy (>= 1.30)
+        # writes <model>.optFile before each of its own solves, so solve_msa's
+        # native solves get the .opt file (OPTFILE=1) via solver_options.
         self.tc.add_gams_code(
             module=self,
             phase="run",

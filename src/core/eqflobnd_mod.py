@@ -25,7 +25,6 @@ from core.utils import EquationSenseTypes, generate_equation
 
 if TYPE_CHECKING:
     from gamspy import Expression
-    from gamspy._algebra.condition import Condition
     from gamspy._symbols.implicits import ImplicitVariable
 
     from utils.compile_environment import CompileEnvironment
@@ -40,7 +39,7 @@ class EqflobndModConfig:
 
     sense: EquationSenseTypes
     arg2: Literal["LO", "FX", "UP"]
-    arg3: Condition | Number
+    arg3: Expression | Number
 
 
 class EqflobndMod(GamsClass):
