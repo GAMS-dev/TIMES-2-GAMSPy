@@ -54,6 +54,7 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # dsc        = "YES"       # lumpy investments, solved as a MIP (DSC)
 # dscauto    = "YES"       # DSC with automatic settings
 # duc        = "YES"       # discrete unit commitment formulation
+# retire     = "MIP"       # early retirements (PRC_RCAP data); MIP = lumpy, solved as a MIP   [YES, NO, MIP, LP]
 # etl        = "YES"       # endogenous technology learning, solved as a MIP   [YES, NO]
 # cli        = "YES"       # climate module
 # abs        = "YES"       # ancillary balancing services   [YES, NO]   default: NO

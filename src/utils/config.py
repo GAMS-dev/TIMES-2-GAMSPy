@@ -57,8 +57,8 @@ class EnvironmentVariableSchema(BaseModel):
     micro: Literal["YES", "NO"] = Field(
         description="Option to use the non-linear elastic demand formulation."
     )
-    retire: Literal["YES", "NO"] = Field(
-        description="Enables early and lumpy retirements of process capacities. Valid values: NO (Disabled), LP (Continuous), MIP/YES (Lumpy/Discrete via PRC_RCAP/RCAP_BND)."
+    retire: Literal["YES", "NO", "MIP", "LP", "%retire%"] = Field(
+        description="Enables early and lumpy retirements of process capacities (prepret.dsc, run when RETIRE is set). NO kills PRC_RCAP (prepret.dsc:16); YES shifts the PRC_RCAP/RCAP_BND arguments (prepret.dsc:18); MIP requests a MIP solve (SOLMIP=YES, prepret.dsc:37); with DSC=YES, SOLMIP takes the RETIRE value verbatim (prepret.dsc:36). LP (continuous retirements) has no own branch. GAMS accepts any text; the comparisons are case-insensitive."
     )
     vda: Literal["YES", "%vda%"] = Field(
         description="Enables the Vintage Data Aggregation (VDA) pre-processor extension of TIMES."
@@ -776,6 +776,7 @@ class UserConfig(BaseModel):
     waver: Literal["YES", "%waver%"] = "%waver%"
     duc: Literal["YES", "%duc%"] = "%duc%"
     dynts: Literal["YES", "%dynts%"] = "%dynts%"
+    retire: Literal["YES", "NO", "MIP", "LP", "%retire%"] = "%retire%"
     fixboh: int | Literal["%fixboh%"] = "%fixboh%"
     lpoint: str = "%lpoint%"
     rpoint: str = "%rpoint%"
