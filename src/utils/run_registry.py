@@ -3441,6 +3441,20 @@ REGISTRY.update(
         "demos_012e_objlin": derive_from(
             "demos_012e", run_name="demos_012e_objlin", obj="LIN"
         ),
+        # reaches: prepret_dsc.py (preppm.mod:58 SET RETIRE) on mock PRC_RCAP/
+        # RCAP_BND/NCAP_OLIFE data (demos_012e_retire.dd): fillparm of NCAP_OLIFE
+        # (prepret.dsc:27/28), SOLMIP=%RETIRE% under DSC=YES (36), then SOLMIP=YES
+        # from RETIRE=MIP (37), so VAR_DRCAP is declared INTEGER (41).
+        "demos_012e_retire": derive_from(
+            "demos_012e", run_name="demos_012e_retire", retire="MIP"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_012e"].data_modules,
+                    Path("demos_012e_retire.dd"),
+                ]
+            }
+        ),
         # TODO: MICRO is not set yet (neither here nor in its .run file), so
         # this still runs as demos_007b; see branch fix/micro-instance.
         "demos_007b_micro": derive_from("demos_007b", run_name="demos_007b_micro"),
@@ -3564,6 +3578,13 @@ REGISTRY.update(
             objann="YES",
             qsf="YES",
         ).model_copy(update={"data_dir": Path("src/data/Demo12BaseMLF_csa_objann")}),
+        # reaches: MACRO MLF with OBJ=AUTO (no OBLONG): prep_ext_mlf.py skips
+        # prep_ext.mlf:9 (CTST unset, MINYR stays MIYR_V1-1), and ppmain.mod:147
+        # resolves ALTOBJ to 0 -- the case of the 4.9.6 fix in calibase.mlf
+        # (TM_HDF) and rpt_ext.mlf (TM_RESULT('TM_ESCOST')).
+        "demo12BaseMLF_objauto": derive_from(
+            "demo12BaseMLF", run_name="demo12BaseMLF_objauto", obj="AUTO"
+        ),
         # reaches: powerflo_vda.py CSTBAL/OBJBAL/RPTB sections (coef_ext_vda.py,
         # equ_ext_vda.py, cost_ann_rpt.py)
         "PowFlow_cstbal": derive_from(
@@ -3882,6 +3903,27 @@ REGISTRY.update(
                 "data_modules": [
                     *REGISTRY["demos_007"].data_modules,
                     Path("demos_007_fixboh.dd"),
+                ]
+            }
+        ),
+    }
+)
+
+# Variants of the variants above (derive_from needs the base registered first)
+REGISTRY.update(
+    {
+        # reaches: solve.stp's COM_CUM relaxation under FIXBOH (186/187, inside
+        # IF(CARD(BACKWARD) OR MY_FYEAR)) on real RC_CUMCOM data: mock
+        # COM_CUMNET/COM_CUMPRD (demos_007_fixboh_cumcom.dd) and REG2 fixed up
+        # to the last milestone (REG_FIXT=2020), the case the 4.9.7 FIXBOH
+        # cleanup drops from RC_CUMCOM/RPC_CUMFLO.
+        "demos_007_fixboh_cumcom": derive_from(
+            "demos_007_fixboh", run_name="demos_007_fixboh_cumcom"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_007_fixboh"].data_modules,
+                    Path("demos_007_fixboh_cumcom.dd"),
                 ]
             }
         ),
