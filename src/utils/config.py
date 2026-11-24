@@ -199,6 +199,9 @@ class EnvironmentVariableSchema(BaseModel):
     datagdx: Literal["YES", "%datagdx%"] = Field(
         description="Dumps the entire input data space straight into an archived, dated GDX verification file."
     )
+    intext_only: Literal["YES", "yes", "%intext_only%"] = Field(
+        description="Runs only the inter-/extrapolation of the input data and skips the model generation and solve (the DATAGDXI sub-run passes 'yes')."
+    )
     botime: int = Field(
         default=1980,
         description="Beginning of Time marker. Establishes the absolute oldest baseline data tracking interval boundaries permitted.",
@@ -763,12 +766,14 @@ class UserConfig(BaseModel):
     varcost: Literal["LIN", "NO", "%varcost%"] = "%varcost%"
     dscauto: Literal["YES", "%dscauto%"] = "%dscauto%"
     datagdx: Literal["YES", "%datagdx%"] = "%datagdx%"
+    intext_only: Literal["YES", "yes", "%intext_only%"] = "%intext_only%"
     botime: int = 1980
     eotime: int = 2200
     vedavdd: Literal["YES", "%vedavdd%"] = "%vedavdd%"
     timesed: Literal["YES", "NO", "%timesed%"] = "%timesed%"
     micro: Literal["YES", "NO", "%micro%"] = "%micro%"
     anncost: Literal["LEV", "%anncost%"] = "%anncost%"
+    bencost: Literal["YES", "NO", "%bencost%"] = "%bencost%"
     macro: Literal["YES", "Yes", "MLF", "MSA", "CSA", "%macro%"] = "%macro%"
     qsf: Literal["YES", "NO", "%qsf%"] = "%qsf%"
     cli: Literal["YES", "%cli%"] = "%cli%"

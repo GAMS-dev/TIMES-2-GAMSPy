@@ -1892,7 +1892,7 @@ class InitmtyMod(GamsClass):
 
             self.env.set_scoped("var", "VARIABLE OBJZ")
             # $IF %DATAGDXI%%INTEXT_ONLY%==YESyes $SET VAR *
-            if self.env.datagdxi == "YES" and self.env.intext_only == "YES":
+            if self.env.datagdxi + self.env.intext_only == "YESyes":
                 self.env.set_scoped("var", "*")
             self.include(
                 ErrStatMod(

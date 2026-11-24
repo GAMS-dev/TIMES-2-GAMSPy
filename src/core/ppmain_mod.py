@@ -378,7 +378,9 @@ class PpmainMod(GamsClass):
             return
 
         # initialize timestep control
-        # moved symbol declarion to maindrv_mod.py
+        # SET SUBT(T) / SET.T /;  -- already declared by maindrv_mod.py if STEPPED
+        if g.Subt is None:
+            g.Subt = Set(m, name="SUBT", domain=[g.t])
         g.Subt.setRecords(records=g.t.toList())
 
         self.tc.enqueue(self.phase_six, ctst=self.env.ctst)

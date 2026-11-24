@@ -345,7 +345,8 @@ class ModVarsMod(GamsClass):
         # * Objective Function Variables
         # *   - total discounted system cost
         # *=============================================================================*
-        g.OBJZ = Variable(m, name="OBJZ", type="Free")
+        if g.OBJZ is None:
+            g.OBJZ = Variable(m, name="OBJz", type="Free")
         g.VAS_EXPOBJ = Variable(
             m, name="VAS_EXPOBJ", description="Expected value of total OBJ"
         )

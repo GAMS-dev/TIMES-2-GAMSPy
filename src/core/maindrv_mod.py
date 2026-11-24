@@ -164,9 +164,8 @@ class MainDrvMod(GamsClass):
         self.env.set_scoped("r_v_t_GP", (g.r, g.v, g.t))
         self.env.set_scoped("rtpx", "")
 
-        # moved symbol declarion from pp_main.py
-        g.Subt = Set(m, name="SUBT", domain=[g.t])
         if self.env.is_set("stepped"):
+            g.Subt = Set(m, name="SUBT", domain=[g.t])
             self.env.set_scoped("r_t", "R,SUBT(T)")
             self.env.set_scoped("r_t_GP", (g.r, g.Subt[g.t]))
             self.env.set_scoped("tx", "SUBT(T)")
