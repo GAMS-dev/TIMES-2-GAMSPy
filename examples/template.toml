@@ -87,9 +87,11 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # rpt_opt    = [["NCAP", "1", 1]]   # RPT_OPT, one [item, j, value] row per entry,
 #                                   # e.g. $SET RPT_OPT NCAP.1 1
 # anncost    = "LEV"       # report levelized annual costs
+# bencost    = "YES"       # benefit-cost report of new technologies   [YES, NO]   default: NO
 # solveda    = "YES"       # prepare the results for VEDA-BE   [YES, 1]
 # vedavdd    = "YES"       # set by VEDA-generated .run files; TIMES doesn't read it
 # datagdx    = "YES"       # write the input data to a GDX file
+# intext_only = "YES"      # only inter-/extrapolate the input data, no model or solve   [YES, yes]
 # solans     = "YES"       # results for ANSWER   [YES, NO]   default: NO
 
 # --- Checks and debugging ---------------------------------------------------

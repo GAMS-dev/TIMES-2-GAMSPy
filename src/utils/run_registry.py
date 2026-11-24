@@ -3555,6 +3555,33 @@ REGISTRY.update(
         "demos_012e_abs": derive_from(
             "demos_012e", run_name="demos_012e_abs", abs="YES"
         ),
+        # reaches: pp_clean.mod's BENCOST check and rpt_objc.rpt's benefit-cost
+        # block (CNT=1, PAR_NCAPR COST/CGAP/GGAP/RATIO/GRATIO, BC_INVACT,
+        # BC_INVTOT). No cost ranging (no timesrng.inc), so VAR_NCAPRNG stays empty.
+        "demos_012e_bencost": derive_from(
+            "demos_012e", run_name="demos_012e_bencost", bencost="YES"
+        ),
+        # reaches: initmty.mod's OBJ==STD line (ALTOBJ=0 at declaration). On
+        # this data ppmain.mod's AUTO rule also ends at ALTOBJ=0, so the
+        # results equal demos_012e; the instance covers the compile-time branch.
+        "demos_012e_objstd": derive_from(
+            "demos_012e", run_name="demos_012e_objstd", obj="STD"
+        ),
+        # reaches: solve.mod's and maindrv.mod's SOLVE_NOW==NO jumps (no solve,
+        # no reports, no convert GDX).
+        "demos_001_solvenowno": derive_from(
+            "demos_001", run_name="demos_001_solvenowno", solve_now="NO"
+        ),
+        # reaches: maindrv.mod's DATADUMP.gdx unload and pp_qack.mod's
+        # DEBUG==YES -> XTQA=YES line.
+        "demos_001_debug": derive_from(
+            "demos_001", run_name="demos_001_debug", debug="YES"
+        ),
+        # reaches: err_stat.mod's ERR_ABORT==NO branches (skip the abort
+        # statements, Z=0 after the solve status check).
+        "demos_001_errabortno": derive_from(
+            "demos_001", run_name="demos_001_errabortno", err_abort="NO"
+        ),
         # reaches: the MSA extension family
         "demo12BaseMLF_csa": derive_from(
             "demo12BaseMLF", run_name="demo12BaseMLF_csa", macro="CSA"
@@ -3905,6 +3932,12 @@ REGISTRY.update(
                     Path("demos_007_fixboh.dd"),
                 ]
             }
+        ),
+        # reaches: the INTEXT_ONLY run that setglobs.gms starts for DATAGDXI
+        # (preppm.mod RESET 15 and prepxtra.mod XTIE, the $EXIT in ppmain.mod and
+        # the jump to SKIPTOEND in maindrv.mod), run on its own
+        "demos_001_intext": derive_from(
+            "demos_001", run_name="demos_001_intext", intext_only="YES"
         ),
     }
 )
