@@ -3939,6 +3939,19 @@ REGISTRY.update(
         "demos_001_intext": derive_from(
             "demos_001", run_name="demos_001_intext", intext_only="YES"
         ),
+        # reaches: preppm.mod:176 filparam UC_TIME on real data with
+        # interpolation option 2 (demos_008_uctime.dd). MILESTONYR 2040/2045 are
+        # not in DATAYEAR, so a repeated filparam would re-interpolate them.
+        "demos_008_uctime": derive_from(
+            "demos_008", run_name="demos_008_uctime"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_008"].data_modules,
+                    Path("demos_008_uctime.dd"),
+                ]
+            }
+        ),
     }
 )
 
