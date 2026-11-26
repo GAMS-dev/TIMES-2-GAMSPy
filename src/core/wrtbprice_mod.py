@@ -78,6 +78,7 @@ class WrtbpriceMod(GamsClass):
             anncost=self.env.anncost,
             gdxpath=self.env.gdxpath,
             run_name=self.env.run_name,
+            gdxcompress=self.env.gdxcompress == "1",
             dam_elast_defined=self.tc.defined("DAM_ELAST"),
             dam_cost_defined=self.tc.defined("DAM_COST"),
         )
@@ -88,6 +89,7 @@ class WrtbpriceMod(GamsClass):
         anncost: str,
         gdxpath: str,
         run_name: str,
+        gdxcompress: bool,
         dam_elast_defined: bool,
         dam_cost_defined: bool,
     ) -> None:
@@ -217,8 +219,10 @@ class WrtbpriceMod(GamsClass):
         m.write(
             "com_bprice",
             symbol_names=["SOL_BPRICE", "DAM_COEF", "DAM_TVOC", "SOL_ACFR"],
+            compress=gdxcompress,
         )
         m.write(
             f"{gdxpath}{run_name}_DP",
             symbol_names=["SOL_BPRICE", "DAM_COEF", "DAM_TVOC", "SOL_ACFR"],
+            compress=gdxcompress,
         )

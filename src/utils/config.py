@@ -250,6 +250,9 @@ class EnvironmentVariableSchema(BaseModel):
     src: str = Field(
         description="Source data location lookup parameters tracking raw dictionary inputs."
     )
+    gdxcompress: Literal["0", "1"] = Field(
+        description="GDXCOMPRESS ($SETENV in maindrv.mod): 1 writes GDX files compressed."
+    )
     shp1: str | Expression = Field(
         description="Dynamic load shape mapping variable utilized for seasonal load curves."
     )

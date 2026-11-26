@@ -67,6 +67,7 @@ class SpointMod(GamsClass):
                 model_name=self.env.model_name,
                 path=path,
                 run_name=self.env.run_name,
+                gdxcompress=self.env.gdxcompress == "1",
             )
 
         if not self.arg1:
@@ -206,6 +207,7 @@ class SpointMod(GamsClass):
         model_name: str,
         path: str,
         run_name: str,
+        gdxcompress: bool,
     ) -> None:
         g = self.tc
 
@@ -217,7 +219,11 @@ class SpointMod(GamsClass):
         g.solve_options.savepoint = 1
         # * Reset GDX file to ensure it will always be written if SAVEPOINT=1
         if arg1:
-            g.container.write(write_to=f"{model_name}_p.gdx", symbol_names=[g.imp.name])
+            g.container.write(
+                write_to=f"{model_name}_p.gdx",
+                symbol_names=[g.imp.name],
+                compress=gdxcompress,
+            )
             return
 
         source = Path(f"{model_name}_p.gdx")
