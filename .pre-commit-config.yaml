@@ -45,6 +45,23 @@ repos:
         files: "^src\\/core\\/(.*?)$"
         args: ["--config-file=pyproject.toml"]
         require_serial: true
+      # tests import the src modules top-level (main, utils.*), so src goes on the mypy path
+      - id: mypy-tests
+        name: mypy (tests)
+        entry: env MYPYPATH=src uv run --frozen mypy
+        language: system
+        types_or: [python, pyi]
+        files: "^tests\\/(.*?)$"
+        args: ["--config-file=pyproject.toml"]
+        require_serial: true
+      # fast unit tests (everything except the TIMES instance runs in test_symbols.py)
+      - id: unit-tests
+        name: unit tests (fast)
+        entry: uv run --frozen pytest -q -x --ignore=tests/test_symbols.py
+        language: system
+        pass_filenames: false
+        files: "^(src|tests|examples)\\/"
+        require_serial: true
       # audits the exact versions pinned in uv.lock (all groups and extras)
       - id: uv-audit
         name: uv audit
