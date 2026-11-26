@@ -1291,7 +1291,7 @@ REGISTRY: dict[str, RunConfig] = {
     ),
     "DTU_CB_15": RunConfig(
         run_name="DTU_CB_15",
-        data_dir="srrc/data/TIMES-DK-Instance",
+        data_dir="src/data/TIMES-DK-Instance",
         time_slices=Path("ts.dd"),
         milestone_years=[
             2010,
