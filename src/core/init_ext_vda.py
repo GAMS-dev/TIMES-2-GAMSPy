@@ -10,10 +10,10 @@
 from __future__ import annotations
 
 import logging
-import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pandas as pd
 from gamspy import Domain, If, Loop, Ord, Parameter, Set, SpecialValues, Sum
 from gamspy.math import Max, Min, Round, abs, mod, project
 
@@ -167,49 +167,74 @@ class InitExtVda(GamsClass):
         if not self.env.is_set("gdx_irebnd"):
             self.label_ifprice()
         else:
-            if not os.path.exists(f"{self.env.gdxpath}{self.env.gdx_irebnd}.gdx"):
+            irebnd_path = Path(f"{self.env.gdxpath}{self.env.gdx_irebnd}.gdx")
+            if not irebnd_path.exists():
                 self.label_ifprice()
             else:
-                self.tc.add_gams_code(
-                    module=self,
-                    phase="init",
-                    code=f"""
-$GDXIN {self.env.gdxpath}{self.env.gdx_irebnd}
-$LOAD RPC_IREIN=RPC_IREIO PREMILE=MILESTONYR PAR_IRE
-""",
+                # $GDXIN %GDXPATH%%GDX_IREBND%
+                # $LOAD RPC_IREIN=RPC_IREIO PREMILE=MILESTONYR PAR_IRE
+                self.load_merged(
+                    irebnd_path,
+                    {
+                        "RPC_IREIO": g.RpcIrein,
+                        "MILESTONYR": g.Premile,
+                        "PAR_IRE": g.par_ire,
+                    },
                 )
 
                 if self.env.gdx_irebnd.upper() == self.env.gdx_ipric.upper():
-                    self.label_load2()
+                    self.label_load2(irebnd_path)
 
                 else:
-                    self.tc.add_gams_code(module=self, phase="init", code="$GDXIN")
+                    # $GDXIN (close): loadRecordsFromGdx keeps no file open
                     self.label_ifprice()
         self.tc.enqueue(self.remove_originally_exogenous_trade_flows)
 
     def label_ifprice(self: InitExtVda) -> None:
         if not self.env.is_set("gdx_ipric"):
             return
-        path = f"{self.env.gdxpath}{self.env.gdx_ipric}.gdx"
-        if not Path(path).exists():
+        path = Path(f"{self.env.gdxpath}{self.env.gdx_ipric}.gdx")
+        if not path.exists():
             return
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=f"$GDXIN {path}",
-        )
-        self.label_load2()
+        # $GDXIN %GDXPATH%%GDX_IPRIC%
+        self.label_load2(path)
 
-    def label_load2(self: InitExtVda) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code="""
-$LOAD RPC_IREIN=RPC_IREIO PREMILE=MILESTONYR PAR_IPRIC
-$GDXIN
-""",
+    def label_load2(self: InitExtVda, path: Path) -> None:
+        g = self.tc
+        # $LABEL LOAD2 LOAD RPC_IREIN=RPC_IREIO PREMILE=MILESTONYR PAR_IPRIC
+        # $GDXIN
+        self.load_merged(
+            path,
+            {
+                "RPC_IREIO": g.RpcIrein,
+                "MILESTONYR": g.Premile,
+                "PAR_IPRIC": g.par_ipric,
+            },
         )
+
+    def load_merged(
+        self: InitExtVda, path: Path, symbols: dict[str, Set | Parameter]
+    ) -> None:
+        """Load from GDX and merge into existing records ($ONMULTI)."""
+        previous = {}
+        for symbol in symbols.values():
+            records = symbol.records
+            if records is not None and not records.empty:
+                previous[symbol] = records.copy()
+        self.tc.container.loadRecordsFromGdx(
+            path, {gdx_name: symbol.name for gdx_name, symbol in symbols.items()}
+        )
+        for symbol, old in previous.items():
+            new = symbol.records
+            if new is None or new.empty:
+                symbol.setRecords(old)
+                continue
+            keys = list(old.columns[: symbol.dimension])
+            merged = pd.concat(
+                [old, new.set_axis(old.columns, axis=1)], ignore_index=True
+            ).drop_duplicates(subset=keys, keep="last")
+            symbol.setRecords(merged)
 
     def prepare_uc_cli_uc_dynbnd_uc_actbet_cont(
         self: InitExtVda,
