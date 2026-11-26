@@ -43,7 +43,7 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # varcost    = "LIN"       # interpolate dense costs during the solve   [LIN, NO]
 # reduce     = "YES"       # remove redundant flows and equations   [YES, NO]
 # var_uc     = "YES"       # slack variables for user constraints
-# botime     = 1960        # first year the data may refer to   default: 1980
+# botime     = 1960        # first year the data may refer to   default: 1850
 # eotime     = 2200        # last year the data may refer to   default: 2200
 # dynts      = "YES"       # dynamic timeslice trees: turn off the TS_OFF timeslices
 

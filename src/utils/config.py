@@ -203,7 +203,7 @@ class EnvironmentVariableSchema(BaseModel):
         description="Runs only the inter-/extrapolation of the input data and skips the model generation and solve (the DATAGDXI sub-run passes 'yes')."
     )
     botime: int = Field(
-        default=1980,
+        default=1850,
         description="Beginning of Time marker. Establishes the absolute oldest baseline data tracking interval boundaries permitted.",
     )
     eotime: int = Field(
@@ -770,7 +770,7 @@ class UserConfig(BaseModel):
     dscauto: Literal["YES", "%dscauto%"] = "%dscauto%"
     datagdx: Literal["YES", "%datagdx%"] = "%datagdx%"
     intext_only: Literal["YES", "yes", "%intext_only%"] = "%intext_only%"
-    botime: int = 1980
+    botime: int = 1850
     eotime: int = 2200
     vedavdd: Literal["YES", "%vedavdd%"] = "%vedavdd%"
     timesed: Literal["YES", "NO", "%timesed%"] = "%timesed%"
