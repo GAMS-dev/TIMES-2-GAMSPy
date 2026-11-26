@@ -111,6 +111,8 @@ class MainDrvMod(GamsClass):
         m = g.container
 
         self.env.set_local("src", self.arg1)
+        # $SETENV GDXCOMPRESS 1
+        self.env.set_global("gdxcompress", "1")
         self.include(SetglobsGms(tc=self.tc, env=self.env, arg1="1"))
 
         self.env.set_scoped("model_name", "TIMES")
