@@ -37,7 +37,7 @@ docs = [
 [tool.pytest.ini_options]
 addopts = "--junitxml=junit-report.xml --capture=tee-sys"
 junit_family = "xunit2"
-pythonpath = ["src", ".ci"]
+pythonpath = ["src", ".ci", "tools/attribute_coverage"]
 
 [tool.coverage.run]
 branch = true
