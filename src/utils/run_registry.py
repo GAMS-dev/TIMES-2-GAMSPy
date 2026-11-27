@@ -3483,6 +3483,16 @@ REGISTRY.update(
             gdxpath="src/data/DemoS_006/",
             gdx_ipric="demos_006_irebnd",
         ),
+        # reaches: init_ext.vda's two-file load (GDX_IREBND != GDX_IPRIC), where
+        # GAMS merges the second RPC_IREIN/PREMILE load into the first. The
+        # GDX_IPRIC file comes from tools/make_ipric_gdx.py.
+        "demos_006_irebnd_ipric": derive_from(
+            "demos_006",
+            run_name="demos_006_irebnd_ipric",
+            gdxpath="src/data/DemoS_006/",
+            gdx_irebnd="demos_006_irebnd",
+            gdx_ipric="demos_006_ipric_merge",
+        ),
         # reaches: bnd_flo.mod's VAR_ACT-bound-adjustment skip path and
         # eqflobnd.mod's plain (non IRE/ACT-split) VAR_IRE branch.
         "demos_012e_noreduce": derive_from(
