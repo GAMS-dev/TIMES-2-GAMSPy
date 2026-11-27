@@ -3842,6 +3842,26 @@ REGISTRY.update(
 # be registered, so these can't live in the same REGISTRY.update literal).
 REGISTRY.update(
     {
+        # reaches: prepret_dsc.py with RETIRE=LP on the demos_012e_retire mock
+        # data: continuous retirements, SOLMIP=LP under DSC=YES (prepret.dsc:36),
+        # so VAR_DRCAP stays continuous (41).
+        "demos_012e_retire_lp": derive_from(
+            "demos_012e_retire", run_name="demos_012e_retire_lp", retire="LP"
+        ),
+        # reaches: prepret_dsc.py with RETIRE=YES: $SHIFT of the PREP arguments
+        # (prepret.dsc:18), so PRC_RCAP is projected from RCAP_BND (24), which
+        # adds REG1 ELCTEGAS00 (RCAP_BND only, demos_012e_retire_yes.dd);
+        # SOLMIP=YES under DSC=YES (36), so this is a MIP solve as well.
+        "demos_012e_retire_yes": derive_from(
+            "demos_012e_retire", run_name="demos_012e_retire_yes", retire="YES"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_012e_retire"].data_modules,
+                    Path("demos_012e_retire_yes.dd"),
+                ]
+            }
+        ),
         # reaches: par_uc.rpt via rptmain.tm (VAR_UC unset -> shadow prices of
         # the EQE/EQG/EQL user constraints are reported from the equations).
         "demos_003_tm_nouc": derive_from(
