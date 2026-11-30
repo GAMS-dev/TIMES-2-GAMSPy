@@ -3455,9 +3455,6 @@ REGISTRY.update(
                 ]
             }
         ),
-        # TODO: MICRO is not set yet (neither here nor in its .run file), so
-        # this still runs as demos_007b; see branch fix/micro-instance.
-        "demos_007b_micro": derive_from("demos_007b", run_name="demos_007b_micro"),
         # reaches: readbprice.mod, bnd_elas.mod (the TIMESED=="YES" branch in
         # bndmain.mod that calls bnd_elas.mod.
         "demos_007b_timesed": derive_from(
