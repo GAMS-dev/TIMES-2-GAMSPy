@@ -51,7 +51,7 @@ The translation covers all of Upstream TIMES: every GAMS file is translated, so 
 | Economic choice behavior (logit market sharing) | `ECB=YES` | ✓ |
 | Endogenous technology learning | `ETL=YES` | ✓ |
 | Non-linear elastic demand | `MICRO=YES` | ✓ |
-| Early and lumpy retirements | `RETIRE=(LP)/MIP/(YES)` | (✓) |
+| Early and lumpy retirements | `RETIRE=LP/MIP/YES` | ✓ |
 | VDA pre-processor | `VDA=YES` | ✓ |
 | IER user extension | `IER=YES` | ✓ |
 
