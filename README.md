@@ -1,8 +1,8 @@
 # TIMES for GAMSPy (work in progress)
 
 [![Release](https://img.shields.io/github/v/release/GAMS-dev/TIMES-2-GAMSPy?include_prereleases&sort=semver)](https://github.com/GAMS-dev/TIMES-2-GAMSPy/releases)
-[![Native GAMSPy 71%](https://img.shields.io/badge/native%20GAMSPy-71%25-yellowgreen)](#status)
-[![Coverage 88%](https://img.shields.io/badge/coverage-88%25-green)](#test-coverage)
+[![Native GAMSPy 99.8%](https://img.shields.io/badge/native%20GAMSPy-99.8%25-brightgreen)](#status)
+[![Coverage 92%](https://img.shields.io/badge/coverage-92%25-brightgreen)](#test-coverage)
 [![License: GPLv3](https://img.shields.io/badge/license-GPLv3-blue)](TIMES_source/source/NOTICE-GPLv3.txt)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org)
 [![GAMSPy ≥1.28](https://img.shields.io/badge/GAMSPy-%E2%89%A51.28-blue)](https://gamspy.readthedocs.io)
@@ -25,7 +25,7 @@ The translation happens in two phases:
 1. **Phase 1 (done): Structure.** Every upstream GAMS file has a Python counterpart. GAMS compile-time logic (`$IF`, `$SET`, `$BATINCLUDE`, `%MACRO%` substitution, …) is implemented in Python. Execution-time GAMS code was first carried over verbatim inside `add_gams_code(...)` blocks. The result already reproduces the GAMS results for all instances in our test suite.
 2. **Phase 2 (ongoing): Native GAMSPy.** The embedded GAMS code is being replaced step by step with native GAMSPy (`Set`, `Parameter`, `Equation`, `Sum`, `.where[...]`, …) while keeping the numerical results identical.
 
-As of October 2026, about **71%** of the originally embedded GAMS code has been replaced by native GAMSPy, and 192 of the 250 files in `src/core/` contain no embedded GAMS code at all.
+As of December 2026, **99.8%** of the originally embedded GAMS code has been replaced by native GAMSPy, and 234 of the 245 files in `src/core/` contain no embedded GAMS code at all. The `.dd` input files are read by GAMS, so a GAMSPy++ license is needed (see [Requirements](#requirements)).
 
 ### TIMES features
 
@@ -82,7 +82,7 @@ All `0.x` and beta versions are marked as pre-releases. If you write training ma
 
 - Python 3.12 or newer and [uv](https://docs.astral.sh/uv/) (recommended; plain `pip` also works)
 - [GAMSPy](https://gamspy.readthedocs.io) and the other dependencies from [`pyproject.toml`](pyproject.toml)
-- A GAMSPy license that allows `Container.addGamsCode()` (GAMSPy++). This is needed as long as parts of the model are still executed as embedded GAMS code (see [Status](#status)). You can get one from the [GAMS Portal](https://portal.gams.com). See the [GAMSPy installation guide](https://gamspy.readthedocs.io/en/latest/user/installation.html) for how to install a license.
+- A GAMSPy license that allows `Container.addGamsCode()` (GAMSPy++), because the `.dd` input files are read by GAMS. Every maintained GAMS license includes GAMSPy++, and so does the free Personal license, which you can get from the [GAMS Portal](https://portal.gams.com). See the [GAMSPy installation guide](https://gamspy.readthedocs.io/en/latest/user/installation.html) for how to install a license.
 - Optional: a GAMS installation, if you want to run the original TIMES code for comparison
 
 ### Installation
@@ -289,34 +289,43 @@ Development happens in an internal repository at GAMS. Its `main` branch is publ
 
 ## Known Limitations
 
-- Less than a third of the execution-time code still runs as embedded GAMS code through `add_gams_code()`, which requires a GAMSPy++ license.
-- Text output written with GAMS `PUT` statements (e.g. `QA_CHECK.LOG`, the VEDA report files and solution dumps) is not yet fully ported; much of it still runs as embedded GAMS code.
-- Universe aliases (`ALIAS(*,ITEM)` patterns) need workarounds in GAMSPy.
-- Individual modules cannot be tested in isolation; testing is done by comparing complete model runs against GAMS.
-- Only the data sets listed in [Run the demo model](#run-the-demo-model) are publicly available so far.
-- The test suite in `tests/` depends on internal test data and CI tooling, so it cannot be run from this repository yet. To check results, compare a GAMSPy run with the [original GAMS run](#compare-with-the-original-gams-times).
+- A small part of the execution-time code (12 blocks, 36 lines of GAMS) still runs as embedded GAMS code through `add_gams_code()`, and the `.dd` input files are read by GAMS. Both need a GAMSPy++ license (see [Requirements](#requirements)).
+- Text files that TIMES writes with GAMS `PUT` statements (e.g. `QA_CHECK.LOG` and the VEDA result files) are written by Python. They are not compared with the GAMS output character by character, so their layout can differ.
+- Whether VEDA opens the result files of the GAMSPy version has not been checked yet.
+- A GAMS `.run` file has to be translated into a TOML run file by hand (see [From a GAMS `.run` file to a TOML run file](#from-a-gams-run-file-to-a-toml-run-file)).
+- The translation is based on TIMES 4.9.2, not on the latest TIMES release (4.9.8). The move to the latest release is planned before the hand-off to ETSAP.
+- Only the data sets listed in [Run the demo model](#run-the-demo-model) are part of this repository.
+- The test suite depends on internal test data and CI tooling, so it is not part of this repository. To check results, compare a GAMSPy run with the [original GAMS run](#compare-with-the-original-gams-times).
 
 ## Test coverage
 
-The integration tests run about 80 TIMES instances (demo models and variants that switch on extensions such as ECB, MLF, ETL, CLI, ABS, stochastics and the reduction algorithm) and compare GAMS and GAMSPy results. Their statement and branch coverage of `src/` is currently **88%**: 24,717 statements and 3,140 branches across 258 files. 102 files are fully covered, and 14 translated TIMES files are below 50%:
+The integration tests run 131 TIMES instances (demo models and variants that switch on each TIMES feature, and national models such as TIMES-NZ, TIMES-Ireland and TIMES-GEO) and compare GAMS and GAMSPy results. Their statement and branch coverage of `src/` is currently **92%**: 27,437 statements and 3,390 branches across 254 files. 110 files are fully covered, and 7 translated TIMES files are below 50%:
 
 | File | Coverage |
 |---|---|
 | `src/core/timesrng_gms.py` | 0% |
 | `src/core/gdxfilter_gms.py` | 0% |
 | `src/core/rptmain_rpt.py` | 12% |
-| `src/core/dynslite_vda.py` | 16% |
-| `src/core/forcupd_cli.py` | 20% |
+| `src/core/forcupd_cli.py` | 21% |
 | `src/core/eqobjinv_rpt.py` | 23% |
-| `src/core/sensis_stc.py` | 24% |
-| `src/core/resloadc_vda.py` | 35% |
-| `src/core/rpt_ext_ecb.py` | 38% |
-| `src/core/eqobsalv_rpt.py` | 40% |
-| `src/core/ppm_ext_ecb.py` | 41% |
-| `src/core/equ_ext_ecb.py` | 43% |
-| `src/core/uc_cli_mod.py` | 46% |
-| `src/core/preppm_msa.py` | 48% |
+| `src/core/eqobsalv_rpt.py` | 29% |
+| `src/core/eqobjfix_rpt.py` | 33% |
 
+## Performance
+
+Time to build the model (no solve) for large models, GAMS and GAMSPy on the same machine, median of three runs:
+
+| Model | Non-zeros | GAMS | GAMSPy | GAMSPy / GAMS |
+|---|--:|--:|--:|--:|
+| TIMES-GEO | 50 M | 299.1 s | 273.2 s | 0.91 |
+| OTCGEN | 5.6 M | 55.9 s | 57.1 s | 1.02 |
+| TIMES-Ireland | 4.2 M | 24.3 s | 23.8 s | 0.98 |
+| OTNYC | 1.9 M | 16.9 s | 18.8 s | 1.11 |
+| TIMES-NZ | 1.9 M | 11.9 s | 13.4 s | 1.12 |
+
+GAMSPy adds a fixed start-up time of about 1.5 to 2 seconds, which dominates on small models such as the demo models, where GAMS needs well under a second.
+
+Benchmark by the GAMS team, 29 and 30 November 2026: GAMS 55.0.0 (beta) and GAMSPy 1.30.1 with the GAMS backend, AMD Ryzen 7 PRO 7840U, Linux, files on tmpfs.
 
 ---
 
