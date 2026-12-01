@@ -33,8 +33,8 @@ def declare_par_uc_rpt_params(g: TimesModelClass) -> None:
 
     PAR_RTUS/PAR_URTS are declarative statements -- in real GAMS they are part
     of the single compile pass and exist regardless of when %BATINCLUDE
-    par_uc.rpt happens to be lexically reached. Callers that embed
-    par_uc_rpt()'s output in "run"-phase code must call this once themselves
+    par_uc.rpt happens to be lexically reached. Callers that run
+    par_uc_rpt_GP() from "run"-phase code must call this once themselves
     beforehand (rather than letting the declaration ride along with the rest
     of the block).
     """
@@ -98,37 +98,8 @@ class ParUcRpt(GamsClass):
         par_uc_rpt_GP(self.tc, config)
 
 
-def par_uc_rpt(
-    arg1: str,
-    arg2: str,
-    arg3: str,
-    arg4: str,
-) -> str:
-    return rf"""
-  {arg3}PAR_UC{arg1}({arg4}UC_N,'NONE','NONE','NONE') $= {arg2}_UC.M(UC_N);
-  {arg3}PAR_UC{arg1}({arg4}UC_N,'NONE',T,'NONE')      $= {arg2}_UCT.M(UC_N,T);
-  {arg3}PAR_UC{arg1}({arg4}UC_N,'NONE',T,S)           $= {arg2}_UCTS.M(UC_N,T,S);
-  {arg3}PAR_UC{arg1}({arg4}UC_N,'NONE',T,'NONE')      $= {arg2}_UCSU.M(UC_N,T);
-  {arg3}PAR_UC{arg1}({arg4}UC_N,'NONE',T,S)           $= {arg2}_UCSUS.M(UC_N,T,S);
-* Handle shuffled indexes
-  PAR_RTUS(R,'0',UC_N,ANNUAL)             $= {arg2}_UCR.M(R,UC_N);
-  PAR_RTUS(R,T,UC_N,ANNUAL)               $= {arg2}_UCRT.M(R,T,UC_N);
-  PAR_RTUS(R,T,UC_N,ANNUAL)               $= {arg2}_UCRSU.M(R,T,UC_N);
-  OPTION PAR_URTS<PAR_RTUS,CLEAR=PAR_RTUS;
-  {arg3}PAR_UC{arg1}({arg4}UC_N,R,'NONE','NONE')      $= PAR_URTS(UC_N,R,'0','ANNUAL');
-  {arg3}PAR_UC{arg1}({arg4}UC_N,R,T,'NONE')           $= PAR_URTS(UC_N,R, T, 'ANNUAL')*(1/COEF_PVT(R,T));
-  PAR_RTUS(R,T,UC_N,S)                    $= {arg2}_UCRTS.M(R,T,UC_N,S);
-  PAR_RTUS(R,T,UC_N,S)                    $= {arg2}_UCRSUS.M(R,T,UC_N,S);
-  LOOP(TSL,PAR_RTUS(R,T,UC_N,S)           $= {arg2}_UCRS.M(R,T,UC_N,TSL,S));
-  OPTION PAR_URTS<PAR_RTUS,CLEAR=PAR_RTUS;
-  {arg3}PAR_UC{arg1}({arg4}UC_N,R,T,S)                $= PAR_URTS(UC_N,R,T,S)*(1/COEF_PVT(R,T));
-  OPTION CLEAR=PAR_URTS;
-
-"""
-
-
 def par_uc_rpt_GP(g: TimesModelClass, config: ParUcRptConfig) -> None:
-    """Native variant of :func:`par_uc_rpt`.
+    """Native translation of par_uc.rpt.
 
     ``config.arg3``/``config.arg4`` mirror the raw GAMS ``%3``/``%4`` macros:
     ``arg3`` prefixes the ``PAR_UC{arg1}`` symbol name (e.g. ``"S"`` for

@@ -65,6 +65,10 @@ class TimesModelClass:
     model_GP: Model = field(init=False)
     # maindrv.mod's savepointModelstat: model status of a LOADSOLUTION-mode solve
     savepoint_modelstat: Parameter = field(init=False)
+    # %MODEL_NAME%.SOLVEOPT: NA (None) unless dynslite.vda sets it to 1. The value
+    # itself lives in solve_options, which also holds OPTION SOLVEOPT, so this
+    # keeps the model attribute's precedence over that option visible.
+    model_solveopt_GP: int | None = None
 
     # region TIMES symbols
     allts: Set = None  # type: ignore[assignment] # [*] ALL_TS: The universe for time-slices
@@ -2121,6 +2125,8 @@ class TimesModelClass:
     sw_parm: Parameter = None  # type: ignore[assignment]
     sw_norm: Parameter = None  # type: ignore[assignment]
     doiter: Parameter = None  # type: ignore[assignment]
+    gdl: Parameter = None  # type: ignore[assignment] # GDL
+    whandle: Parameter = None  # type: ignore[assignment] # [allsow] WHANDLE
     Auxsow: Set = None  # type: ignore[assignment] # AUXSOW
     SwStage: Set = None  # type: ignore[assignment] # SW_TSW
     SwUct: Set = None  # type: ignore[assignment] # SW_STAGE
