@@ -153,11 +153,11 @@ def set_model_param(module: GamsClass, model_name: str) -> None:
     solve: inside the LOOPs that solve.stc/solve.stp wrap around solve.mod, raw
     GAMS cannot be added.
 
-    OPTFILE only reaches raw SOLVEs: GAMSPy (>= 1.30) writes ``<model>.optFile``
-    before each of its own solves, 0 unless solver_options are given, so native
-    solves pass the option file via solver_options (write_run_solver_options)
-    instead. The raw SOLVEs of solve.stc's SOW loops (solve_mod()) set OPTFILE
-    themselves right before solving. Nothing changes OPTFILEID after
+    OPTFILE only reaches raw SOLVEs, and no raw SOLVE of solve.mod is left:
+    GAMSPy (>= 1.30) writes ``<model>.optFile`` before each of its own solves,
+    0 unless solver_options are given, so native solves, including those of
+    solve.stc's SOW loops, pass the option file via solver_options
+    (write_run_solver_options) instead. Nothing changes OPTFILEID after
     eqlducs.vda, which runs before any solve.
     """
     module.tc.add_gams_code(
@@ -233,40 +233,6 @@ def write_run_solver_options(
     # defaults to the working directory GAMSPy runs every generated job in.
     shutil.copyfile(option_file, target)
     return option_file
-
-
-def convert_dump_gams_code(
-    *, model_name: str, method: str, convert_gdx: Path, lp_solver: str | None
-) -> str:
-    """GAMS code that dumps the generated LP/MIP through the CONVERT solver.
-
-    This is the translation of solve.mod lines 38-48: write a ``convert.opt``
-    holding ``DumpGDX``, solve once with ``lp/mip=convert`` so CONVERT writes the
-    matrix to that GDX, then restore the real solver for the solve that follows.
-
-    Needed by the code paths that emit a raw GAMS ``SOLVE`` (the SOW loops in
-    solve.stc). Where GAMSPy owns the solve it dumps natively instead, via
-    ``model.solve(solver="convert", solver_options={"DumpGDX": ...})`` -- see
-    :func:`solve_times_as_lp_mip`.
-
-    The GDX path is made absolute because the emitted code runs in GAMS' own
-    working directory, which is not the process' working directory.
-    """
-    # solve.mod's `option lp=%LPSOLVER%, mip=%LPSOLVER%;`
-    solver = lp_solver.lower() if lp_solver else "default"
-    return rf"""
-$onEcho > %gams.optDir%%system.dirSep%convert.opt
-DumpGDX {Path(convert_gdx).resolve().as_posix()}
-!dict {model_name}_dict.txt
-$offEcho
-
-{model_name}.optfile = 1;
-*{model_name}.dictfile = 1;
-option lp=convert, mip=convert;
-SOLVE {model_name} MINIMIZING objZ USING {method};
-
-option lp={solver}, mip={solver};
-"""
 
 
 def solve_times(module: GamsClass, model: Model, options: Options) -> None:
@@ -384,92 +350,3 @@ def solve_mod_GP(
         # NOTE: www_out.cgi does not exist. Skipping
         # * hook for GAMS-CGI WWW output
         # $  IF %GAMS_CGI% == WWW  $BATINCLUDE www_out.cgi
-
-
-def solve_mod(
-    *,
-    g: TimesModelClass,
-    model_name: str,
-    solve_now: str,
-    damage: str,
-    micro: str,
-    macro: str,
-    etl: str,
-    solmip: str,
-    memclean: str,
-    err_abort: str,
-    mixlp: str = "",
-    nonlp: str = "",
-    gams_cgi: str = "",
-) -> str:
-    uses_nlp = damage == "NLP" or micro == "YES" or macro == "YES"
-
-    uses_mip = etl == "YES" or solmip == "YES"
-
-    effective_nonlp = "NL" if uses_nlp else nonlp
-    effective_mixlp = "MI" if uses_mip else mixlp
-
-    method = f"{effective_mixlp}{effective_nonlp}P"
-    if method == "P":
-        method = "LP"
-
-    if macro.upper() == "YES":
-        solve_stmt = (
-            "SOLVE " + model_name + " MAXIMIZING VAR_UTIL USING " + method + ";"
-        )
-
-    else:
-        write_run_solver_options(g, solver_for_method(g, method))
-        convert_dump = convert_dump_gams_code(
-            model_name=model_name,
-            method=method,
-            convert_gdx=g.output_convert,
-            lp_solver=g.config.lp_solver,
-        )
-        if g.solve:
-            solve_stmt = f"""
-{convert_dump}
-* solve TIMES as an LP/MIP
-SOLVE {model_name} MINIMIZING objZ USING {method};
-"""
-        else:
-            run_name = g.config.run_name.lower()
-            savepoint_path = Path(
-                g.config.data_dir, f"times_p2_{run_name}.gdx"
-            ).absolute()
-            modelstat_path = Path(
-                g.config.data_dir, f"times_modelstat_{run_name}.gdx"
-            ).absolute()
-            solve_stmt = f"""
-{convert_dump}
-* generate model but do not pass it to the solver
-  {model_name}.JustScrDir=1;
-  SOLVE {model_name} MINIMIZING objZ USING {method};
-* load solution point and fake modelstatus from "real" solve
-  execute_loadpoint '{savepoint_path}';
-  execute_load '{modelstat_path}', savepointModelstat;
-  {model_name}.modelstat = savepointModelstat;
-"""
-
-    # Release some memory
-    pp_clean_mod(g=g, memclean=memclean)
-    return rf"""
-*  get the optimizer directive file
-{model_name}.OPTFILE = OPTFILEID;
-{model_name}.PRIOROPT=(OPTFILEID=2);
-* set the model solver status
-{model_name}.MODELSTAT = 0;
-{model_name}.TOLPROJ= 1e-8;
-
-* MACRO: Loading solution from GDX file replaced by activating the SPOINT utility
-{
-        ""
-        if solve_now == "NO"
-        else rf'''
-{solve_stmt}
-{g.model_status_GP.name} = {model_name}.MODELSTAT;
-
-* do an check on solution errors
-'''
-    }
-"""

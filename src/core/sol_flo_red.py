@@ -100,113 +100,6 @@ class SolFloRed(GamsClass):
         )
 
 
-def sol_flo_red(
-    *,
-    arg1: str = "",
-    arg2: str = "",
-    arg3: str = "",
-    arg4: Literal["", "LOCAL", "GLOBAL"] = "",
-    arg5: str = "",
-    arg6: str = "",
-    v: str,
-    pgprim: str,
-    sow: str,
-    rtp_ffcs_defined: bool,
-) -> str:
-    # sol_flo.red:11 `SET%4 V VAR`. Verified against real GAMS (a minimal
-    # $SET/$BATINCLUDE repro, checked with $log): this unconditionally
-    # resolves V to the literal VAR whenever arg4 is "" or "LOCAL" -
-    # regardless of any caller state - so this function derives that case
-    # entirely on its own (see sol_flo_red_GP's docstring for the GLOBAL
-    # case, which this simpler function refuses outright since it has no
-    # CompileEnvironment and none of its current callers need it).
-    if arg4 != "GLOBAL":
-        v = "VAR"
-
-    shp1 = ""
-    # shp2 = "" # not used
-    shp3 = ""
-    tst = "$PRC_VINT(R,P)"
-
-    shg1 = f",P,'{pgprim}',C"
-    shg = ",P,CG1,C"
-
-    if rtp_ffcs_defined:
-        shp1 = f"*(1+RTP_FFCS(R,V{shg1}{sow}))"
-        shp3 = f"*(1+RTP_FFCS(R,V{shg}{sow}))"
-
-    shp1 = f"*(1+RTP_FFCX(R,V,T{shg1}){tst}){shp1}"
-    shp3 = f"*(1+RTP_FFCX(R,V,T{shg}){tst}){shp3}"
-
-    non_substituted = (
-        f"{arg1}(R,V,T,P,C,S{arg5}) $= {v}_FLO{arg3}(R,V,T,P,C,S{arg5});"
-        if arg2 == ""
-        else ""
-    )
-
-    activity_flows = (
-        f"{arg1}{arg2}(RTP_VINTYR(R,V,T,P),C,S{arg5})$PRC_TS(R,P,S) $= "
-        f"SUM(RPC_ACT(RP_PGACT(R,P),C),{v}_ACT{arg3}(R,V,T,P,S{arg5})*PRC_ACTFLO(R,V,P,C));"
-        if arg3 == ".L"
-        else f"{arg1}{arg2}(RTP_VINTYR(R,V,T,P),C,S{arg5})$PRC_TS(R,P,S) $= "
-        f"SUM(RPC_ACT(RP_PGACT(R,P),C),{v}_ACT{arg3}(R,V,T,P,S{arg5})*(1/PRC_ACTFLO(R,V,P,C)));"
-        if arg3 == ".M"
-        else ""
-    )
-
-    no_act_1 = (
-        f"{v}_ACT{arg3}(RTP_VINTYR(R,V,T,P),S{arg5}) $= "
-        f"SUM(RPC_PG(RP_FLO(NO_ACT(R,P)),C),{v}_FLO{arg3}(R,V,T,P,C,S{arg5})*(1/PRC_ACTFLO(R,V,P,C)));"
-        if arg3 == ".L"
-        else f"{v}_ACT{arg3}(R,V,T,P,S{arg5}) $= "
-        f"SUM(RPC_PG(RP_FLO(NO_ACT(R,P)),C),{v}_FLO{arg3}(R,V,T,P,C,S{arg5})*PRC_ACTFLO(R,V,P,C));"
-        if arg3 == ".M"
-        else ""
-    )
-
-    no_act_2 = (
-        f"{v}_ACT{arg3}(RTP_VINTYR(R,V,T,P),S{arg5}) $= "
-        f"SUM(RPC_IRE(RPC_PG(NO_ACT(R,P),C),IE)$RP_AIRE(R,P,IE),{v}_IRE{arg3}(R,V,T,P,C,S,IE{arg5})*(1/PRC_ACTFLO(R,V,P,C)));"
-        if arg3 == ".L"
-        else f"{v}_ACT{arg3}(R,V,T,P,S{arg5}) $= "
-        f"SUM(RPC_IRE(RPC_PG(NO_ACT(R,P),C),IE)$RP_AIRE(R,P,IE),{v}_IRE{arg3}(R,V,T,P,C,S,IE{arg5})*PRC_ACTFLO(R,V,P,C));"
-        if arg3 == ".M"
-        else ""
-    )
-
-    substituted = (
-        ""
-        if arg3 == ".M"
-        else rf"""
-*-------------------------------------------------------------------------------
-* FFUNC substituted flows
-{arg1}{arg2}(RTP_VINTYR(R,V,T,P),C,S{arg5})$(RTPCS_VARF(R,T,P,C,S){arg6}$RPC_FFUNC(R,P,C)) =
-  SUM((RPC_ACT(R,P,COM),RS_TREE(R,S,TS))${v}_ACT{arg3}(R,V,T,P,TS{arg5}),
-    {v}_ACT{arg3}(R,V,T,P,TS{arg5}) * RS_FR(R,S,TS)*(1+{macro.rtcs_fr.rtcs_fr("R", "T", "COM", "S", "TS")}) *
-    ( ACT_FLO(R,V,P,C,S){shp1} ));
-
-* Emission flows
-{arg1}{arg2}(RTP_VINTYR(R,V,T,P),C,S{arg5})$(RTPCS_VARF(R,T,P,C,S){arg6}$RPC_EMIS(R,P,C)) =
-   SUM((FS_EMIT(R,P,C,CG1,COM),RS_TREE(R,S,TS))${arg1}{arg2}(R,V,T,P,COM,TS{arg5}),
-         {arg1}{arg2}(R,V,T,P,COM,TS{arg5}) * RS_FR(R,S,TS)*(1+{macro.rtcs_fr.rtcs_fr("R", "T", "COM", "S", "TS")}) *
-         COEF_PTRAN(R,V,P,CG1,COM,C,TS){shp3});
-"""
-    )
-
-    return rf"""
-* Non-substituted flows
-{non_substituted}
-
-* Activity flows
-{activity_flows}
-
-* Set NO_ACT flows to activity; they were not substituted
-{no_act_1}
-{no_act_2}
-{substituted}
-"""
-
-
 def sol_flo_red_GP(
     *,
     g: TimesModelClass,
@@ -217,7 +110,7 @@ def sol_flo_red_GP(
     sow: SowGPType = (),
     rtp_ffcs_defined: bool,
 ) -> None:
-    """Native GAMSPy counterpart of sol_flo_red().
+    """Native translation of sol_flo.red.
 
     arg4 is this call's OWN scope-of-V arg (sol_flo.red's %4). Verified
     against real GAMS (a minimal $SET/$BATINCLUDE repro, checked with

@@ -51,7 +51,7 @@ class CalCapsModConfig:
 
 
 def cal_caps_mod_GP(g: TimesModelClass, config: CalCapsModConfig) -> Sum:
-    """GAMSPy counterpart of cal_caps_mod().
+    """Native translation of cal_caps.mod.
 
     arg1 is the milestone year, arg2 the coefficient expression and arg3 the TS
     control index of the RPCS_VAR summing.
@@ -107,31 +107,3 @@ def cal_caps_mod_GP(g: TimesModelClass, config: CalCapsModConfig) -> Sum:
             * (1 + g.coef_cio[r, v, cc.arg1, p, c, io]),
         ),
     )
-
-
-def cal_caps_mod(
-    is_vnret_defined: bool,
-    arg1: str = "",
-    arg2: str = "",
-    arg3: str = "",
-    arg4: str = "",
-    varv: str = "",
-    sws: str = "",
-    varm: str = "",
-) -> str:
-    return rf"""
-*V05c 980923 - use the capacity flow control set
-   SUM((VNT(V,{arg1}),RPC_CAPFLO(R,V,P,C)),
-*V05b 980902 - need to apply seasonal fraction
-* Flows related to investment / decommissioning
-      ((COEF_ICOM(R,V,{arg1},P,C)+COEF_OCOM(R,V,{arg1},P,C)) * G_YRFR(R,S) *
-        ({varv}_NCAP{arg4}(R,V,P {sws})$MILESTONYR(V) + NCAP_PASTI(R,V,P)) *
-        SUM(RPCS_VAR(R,P,C,{arg3}), RS_FR(R,TS,S) * {arg2}))$(COEF_ICOM(R,V,{arg1},P,C)+COEF_OCOM(R,V,{arg1},P,C)) +
-* Flows related to existing capacity over lifetime
-      SUM((RTP_CPTYR(R,V,{arg1},P),IO)$NCAP_COM(R,V,P,C,IO),
-        COEF_CPT(R,V,{arg1},P) * NCAP_COM(R,V,P,C,IO) * G_YRFR(R,S) *
-        ({varv}_NCAP{arg4}(R,V,P {sws})$T(V) + NCAP_PASTI(R,V,P)
-{f"-SUM(VNRET(V,MODLYEAR({arg1})),{varm}_SCAP{arg4}(R,V,{arg1},P{sws}))$PRC_RCAP(R,P)" if is_vnret_defined else ""}
-        ) * SUM(RPCS_VAR(R,P,C,{arg3}), RS_FR(R,TS,S) * {arg2}) * (1+COEF_CIO(R,V,{arg1},P,C,IO)))
-     )
-"""

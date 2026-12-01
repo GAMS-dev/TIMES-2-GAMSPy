@@ -321,6 +321,7 @@ def dynslite_vda_bounds_GP(
     # %MODEL_NAME%.HOLDFIXED=1; %MODEL_NAME%.SOLVEOPT=1;
     g.solve_options.hold_fixed_variables = True
     g.solve_options.merge_strategy = "merge"
+    g.model_solveopt_GP = 1
 
     VAR_ACT = g.get_variable(f"{var}_ACT")
     VAR_FLO = g.get_variable(f"{var}_FLO")

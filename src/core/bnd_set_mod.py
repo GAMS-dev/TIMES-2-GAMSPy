@@ -52,7 +52,7 @@ def bnd_set_mod_GP(
     stages: str,
     stochastic_symbol_declared: bool,
 ) -> None:
-    """GAMSPy twin of :func:`bnd_set_mod`."""
+    """Native translation of bnd_set.mod."""
     if arg6 == "":
         stop = stages != "YES"
     elif arg6 == "I":
@@ -93,45 +93,3 @@ def bnd_set_mod_GP(
     variable.fx[*control_domain, *sow].where[extra_condition] = sparse(
         stochastic_param[*primary_domain, "FX", "1", Sow]
     )
-
-
-def bnd_set_mod(
-    *,
-    arg1: str = "",
-    arg2: str = "",
-    arg3: str = "",
-    arg4: str = "",
-    arg5: str = "",
-    arg6: str = "",
-    stages: str,
-    swd: str,
-    sow: str,
-    stochastic_symbol_declared: bool,
-) -> str:
-    if arg6 == "":
-        stop = stages != "YES"
-    elif arg6 == "I":
-        stop = stages.upper() != "YES"
-    else:
-        raise ValueError(f"Unhandled argument arg6={arg6!r} passed.")
-
-    return rf"""
-* reset any existing bounds
-  {arg1}.LO({arg2}{swd}) = 0;
-  {arg1}.UP({arg2}{swd}) = INF;
-* assign from user data
-  {arg1}.LO({arg4}{sow}){arg5}  $=  {arg3}({arg2},'LO');
-  {arg1}.UP({arg4}{sow}){arg5}  $=  {arg3}({arg2},'UP');
-  {arg1}.FX({arg4}{sow}){arg5}  $=  {arg3}({arg2},'FX');
-{
-        rf'''
-*-----------------------------------------------------------------------------
-* Stochastic bounds
-  {arg1}.LO({arg4}{sow}){arg5}  $=  S_{arg3}({arg2},'LO','1',SOW);
-  {arg1}.UP({arg4}{sow}){arg5}  $=  S_{arg3}({arg2},'UP','1',SOW);
-  {arg1}.FX({arg4}{sow}){arg5}  $=  S_{arg3}({arg2},'FX','1',SOW);
-'''
-        if not stop and stochastic_symbol_declared
-        else ""
-    }
-"""
