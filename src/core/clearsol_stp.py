@@ -49,11 +49,6 @@ def clearsol_stp_GP(
             f"clearsol.stp guard IF(1{arg1}, ...) has no GAMSPy twin; "
             "use the raw GAMS variant for this caller."
         )
-    if cli.upper() == "YES":
-        raise NotImplementedError(
-            "%VAR%_CLIBOX is still declared in raw GAMS (equ_ext.cli), so the "
-            "CLI branch of clearsol.stp has no GAMSPy twin yet."
-        )
 
     (r, v, t, p, c, s, ie, ll, lA, ucn) = (
         g.r,
@@ -106,6 +101,10 @@ def clearsol_stp_GP(
     VAR_UCRTS.l[ucn, RtPp, s, *sow] = 0
     VAR_SCAP.l[Rvt, p, *sow] = 0
     g.get_equation(f"{eq}G_COMBAL").l[RtPp, c, s, *swt] = 0
+    if cli.upper() == "YES":
+        g.get_variable(f"{var}_CLIBOX").l[g.CmVar, g.CmBox, ll, *sow].where[
+            g.cm_led[ll]
+        ] = 0
     if abs_.upper() == "YES":
         g.get_variable(f"{var}_BSPRS").l[Rvt, p, c, s, lA, *sow] = 0
     if macro.upper() != "YES":
