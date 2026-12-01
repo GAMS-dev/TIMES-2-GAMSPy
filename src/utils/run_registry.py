@@ -3839,6 +3839,16 @@ REGISTRY.update(
 # be registered, so these can't live in the same REGISTRY.update literal).
 REGISTRY.update(
     {
+        # reaches: clearsol.stp's CLI line (%VAR%_CLIBOX.L reset) from solve.stp
+        # and sensis.stc: StochDemosSensi_fixboh with CLI=YES. The LPOINT GDX is
+        # a copy of the StochDemosSensi_cli GAMS reference execute GDX, so the
+        # fixed years carry VAR_CLIBOX levels.
+        "StochDemosSensi_fixboh_cli": derive_from(
+            "StochDemosSensi_fixboh",
+            run_name="demos7-sensi-fixboh-cli",
+            cli="YES",
+            lpoint="src/data/StochDemos/demos7-sensi-cli_lpoint",
+        ),
         # reaches: prepret_dsc.py with RETIRE=LP on the demos_012e_retire mock
         # data: continuous retirements, SOLMIP=LP under DSC=YES (prepret.dsc:36),
         # so VAR_DRCAP stays continuous (41).
