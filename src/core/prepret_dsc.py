@@ -129,7 +129,8 @@ class PrepretDsc(GamsClass):
             self.create_parameter_from_arg3(g, m)
 
         if self.env.retire.upper() == "NO":
-            self.tc.add_gams_code(module=self, phase="init", code=rf"$KILL {cc.arg2}")
+            # $KILL %2
+            g.kill(g.get_set(cc.arg2))
 
         if self.tc.defined(cc.arg2.upper()):
             self.create_parameter_from_arg3(g, m)
@@ -341,7 +342,7 @@ class PrepretDsc(GamsClass):
         g.ncap_iled[g.Rvp] = g.ncap_iled[g.Rvp] + SpecialValues.EPS
         # * Set bounds for continuous retirements
         g.rcap_bnd[g.r, g.t, g.p, g.Bdneq] = sparse(g.rcap_bnd[g.r, g.t, g.p, "FX"])
-        g.pastsum[g.Rvp[g.r, g.v, g.p]].where[g.rcap_bnd[g.Rvp, "N"]] = (
+        g.pastsum[g.Rvp[g.r, g.v, g.p]].where[g.rcap_bnd[g.Rvp, "N"]] = -(
             g.b[g.v] + g.ncap_iled[g.Rvp] + abs(g.rcap_bnd[g.Rvp, "N"])
         )
         g.pastsum[g.Rvp].where[
@@ -409,7 +410,7 @@ class PrepretDsc(GamsClass):
             Sum(
                 Domain(g.Rtp[g.r, g.PyrS[g.v], g.p]),
                 g.rtforc[g.r, g.v, g.t, g.p] - g.rtforc[g.r, g.v, g.tt, g.p],
-            ).where[(g.Vnt[g.tt, g.t]) & (mod(g.rp_rtf[g.r, g.p], 2.0) == 0.0)],
+            ).where[(g.Vnt[g.tt, g.t]).where[mod(g.rp_rtf[g.r, g.p], 2.0) == 0.0]],
         )
         g.pastsum.setRecords(None)
         g.Rvp.setRecords(None)
@@ -558,7 +559,7 @@ class PrepretDsc(GamsClass):
                     (
                         (
                             g.ObjSums[g.Rtp] + (~(g.PrcVint[g.r, g.p])).where[g.t[g.v]]
-                        ).where[g.rvprl[g.Rtp] & g.lA[g.ips]]
+                        ).where[g.rvprl[g.Rtp].where[g.lA[g.ips]]]
                     )
                     | (g.ncap_olife[g.Rtp].where[g.io[g.ips]])
                 ).where[g.PrcRcap[g.r, g.p]]
@@ -580,7 +581,7 @@ class PrepretDsc(GamsClass):
             <= inner_sum_3.where[g.t[g.v]]
             + g.ncap_pasti[g.r, g.v, g.p]
             - var_scap[g.r, g.v, "0", g.p, *sow_GP].where[
-                g.ObjSums[g.r, g.v, g.p] & g.rvprl[g.r, g.v, g.p]
+                g.ObjSums[g.r, g.v, g.p].where[g.rvprl[g.r, g.v, g.p]]
             ]
         )
 
@@ -625,7 +626,7 @@ class PrepretDsc(GamsClass):
                 g.coef_cpt[g.r, g.v, g.t, g.p] * (inner_sum_1 + self.env.rcapsub_GP),
             )
             + var_rcap[g.r, g.t, g.tt, g.prc, *self.env.sow_GP].where[
-                (g.rp_rtf[g.r, g.prc].where[g.Vnt[g.t, g.tt] & g.bd[g.lA]] < 3.0)
+                (g.rp_rtf[g.r, g.prc].where[g.Vnt[g.t, g.tt].where[g.bd[g.lA]]] < 3.0)
             ]
             == Sum(
                 g.RtpCptyr[g.r, g.Vnret[g.v, g.tt], g.prc],

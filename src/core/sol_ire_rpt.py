@@ -96,7 +96,7 @@ def sol_ire_rpt_GP(
     sow: SowGPType,
     rtp_ffcs_defined: bool,
 ) -> None:
-    """Native GAMSPy counterpart of sol_ire_rpt().
+    """Native translation of sol_ire.rpt.
 
     As in sol_flo_red_GP, `SET%1 V VAR` resolves V to VAR unless %1 is GLOBAL,
     in which case `v` must already be resolved by the caller (SolIreRpt.compile()).
@@ -158,67 +158,3 @@ def sol_ire_rpt_GP(
         ),
         cc.arg3,
     )
-
-
-# NOTE: The module-level raw-GAMS-string generator below is kept because
-# rptlite_rpt, rptmain_stc, rpt_ext_mlf and solprep_msa still splice it into
-# larger raw GAMS blocks. Delete it once those call sol_ire_rpt_GP instead.
-def sol_ire_rpt(
-    *,
-    arg1: Literal["", "LOCAL", "GLOBAL"] = "",
-    arg2: str = "",
-    arg3: str = "",
-    arg4: str = "",
-    v: str,
-    sow: str,
-    mx: str,
-    rtp_ffcs_defined: bool,
-) -> str:
-    """sol_ire.rpt:8's `SET%1 V VAR`.
-
-    Verified against real GAMS (a minimal $SET/$BATINCLUDE repro, checked
-    with $log): this unconditionally resolves V to the literal VAR whenever
-    arg1 is "" or "LOCAL" - regardless of any caller state - so `v` is
-    overridden to "VAR" here in that case, ignoring whatever the caller
-    passed. But a $SETGLOBAL (arg1="GLOBAL") turned out to be a complete
-    no-op whenever an ancestor file already has an active (local or scoped)
-    V of its own: the ancestor's value wins outright, not just on return
-    but even within sol_ire.rpt's own remaining body. Whether that's the
-    case here depends on the CALLER's own CompileEnvironment (e.g.
-    RptmainStc may have already scoped-set "v" before including SolIreRpt),
-    which this stateless function has no access to - so for arg1="GLOBAL",
-    the passed-in `v` is used as-is: it must already be pre-resolved by
-    SolIreRpt.compile() (via apply_v_scope on its own self.env, before
-    enqueuing exec1).
-    """
-    if arg1 != "GLOBAL":
-        v = "VAR"
-    src = "PAR_IRE(R,V,T,P,C,S,IE)"
-
-    sws = (
-        f"{v}_IRE.L(R,V,T,P,C,S,IE{arg2})$(NOT RPC_AIRE(R,P,C))"
-        f"+({v}_ACT.L(R,V,T,P,S{arg2})*PRC_ACTFLO(R,V,P,C))$RPC_AIRE(R,P,C)"
-    )
-
-    swd = (
-        f"{v}_IRE.M(R,V,T,P,C,S,IE{arg2})$(NOT RPC_AIRE(R,P,C))"
-        f"+({v}_ACT.M(R,V,T,P,S{arg2})/PRC_ACTFLO(R,V,P,C))$RPC_AIRE(R,P,C)"
-    )
-
-    if arg4 == ")":
-        src = sws
-        sws = "0"
-        swd = "0"
-
-    if rtp_ffcs_defined:
-        mx = f"(1+RTP_FFCS(R,V,P,COM,COM{sow}))*"
-
-    return rf"""
-  OPTION CLEAR=PAR_IRE,CLEAR=PAR_IREM;
-  PAR_IRE(RTP_VINTYR(R,V,T,P),C,S,IE)$(RTPCS_VARF(R,T,P,C,S)$RPC_IRE(R,P,C,IE)) = {sws};
-  PAR_IREM(RTP_VINTYR(R,V,T,P),C,S,IE)$(RTPCS_VARF(R,T,P,C,S)$RPC_IRE(R,P,C,IE)) = {swd};
-
-* emissions & auxiliary flows from IRE
-  F_INOUTS(F_IOSET(R,V,T,P,COM,S,IO)) = {arg3} {mx}
-    SUM(RPC_IRE(R,P,C,IE),IRE_FLOSUM(R,T,P,C,S,IE,COM,IO)*({src}{arg4}));
-"""

@@ -10,28 +10,44 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from gamspy import Parameter, Variable
+from gamspy import Loop, Number, Parameter, SpecialValues, Sum, Variable, sparse
+from gamspy.math import power
 
 from core.base_class import GamsClass
-from core.clearsol_stc import ClearsolStc, clearsol_stc
-from core.cost_ann_rpt import cost_ann_rpt
+from core.clearsol_stc import ClearsolStc, clearsol_stc_GP
+from core.cost_ann_rpt import CostAnnRptConfig, cost_ann_rpt_GP
 from core.pextlevs_stc import PextlevsStc, PextlevsStcConfig
-from core.rpt_obj_rpt import rpt_obj_rpt
+from core.rpt_obj_rpt import RptObjRptConfig, rpt_obj_rpt_GP
 from core.rptlite_rpt import RptliteRpt, RptliteRptConfig
-from core.rptmisc_rpt import rptmisc_rpt
-from core.sol_flo_red import SolFloRed, SolFloRedConfig, sol_flo_red
-from core.sol_ire_rpt import SolIreRpt, SolIreRptConfig, sol_ire_rpt
-from core.utils import apply_sw_notags
+from core.rptmisc_rpt import RptmiscRptConfig, rptmisc_rpt_GP
+from core.sol_flo_red import SolFloRed, SolFloRedConfig, sol_flo_red_GP
+from core.sol_ire_rpt import SolIreRpt, SolIreRptConfig, sol_ire_rpt_GP
+from core.utils import apply_sw_notags, extract_var_domain, wrap_in_sum
 
 if TYPE_CHECKING:
-    from gamspy import Alias, Set
+    from gamspy._symbols.implicits import ImplicitParameter, ImplicitSet
 
+    from core.utils import SET_OR_ALIAS, SowGPType, TpulseType
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class RptmainStcConfig:
+    """Strongly typed data contract for rptmain.stc."""
+
+    # %1 - SOW control, e.g. (SOW,): trailing index of %VAR%_SCAP/SW_TSW
+    arg1: tuple[SET_OR_ALIAS | str] | tuple[()] = ()
+    # %2 - %SWS%, e.g. (W,): trailing index of the %VART%_CAP/NCAP/SCAP/IC levels
+    arg2: tuple[SET_OR_ALIAS | str, ...] | tuple[()] = ()
+    # %3 / %4 - replace %1 / %2 after $SHIFT SHIFT when %SPINES%==YES
+    arg3: tuple[SET_OR_ALIAS | str] | tuple[()] = ()
+    arg4: tuple[SET_OR_ALIAS | str, ...] | tuple[()] = ()
 
 
 class RptmainStc(GamsClass):
@@ -45,28 +61,18 @@ class RptmainStc(GamsClass):
         self,
         tc: TimesModelClass,
         env: CompileEnvironment,
-        arg1: str,
-        arg2: str,
-        model_name: str,
-        arg1_GP: tuple[Set | Alias | str] | tuple[()] = (),
-        arg3: str = "",
-        arg4: str = "",
-        arg3_GP: tuple[Set | Alias | str] | tuple[()] = (),
+        config: RptmainStcConfig,
     ):
         self.env = env.fork()
         self._sub_modules = {}
         self.tc = tc
-        self.arg1 = arg1
-        self.arg2 = arg2
-        self.arg1_GP = arg1_GP
-        self.arg3 = arg3
-        self.arg4 = arg4
-        self.arg3_GP = arg3_GP
-        self.model_name = model_name
+        self.config = config
         self.compile()
 
     def compile(self) -> None:
+        cc = self.config
         g = self.tc
+        m = g.container
 
         self.env.set_scoped("eqs", self.env.eq)
         self.env.set_scoped("v", self.env.var)
@@ -75,17 +81,11 @@ class RptmainStc(GamsClass):
 
         if self.env.etl == "YES":
             g.VAR_IC = Variable(
-                g.container, name="VAR_IC", domain=[g.r, g.year, g.prc], type="positive"
+                m, name="VAR_IC", domain=[g.r, g.year, g.prc], type="positive"
             )
 
-        g.sw_unpb = Parameter(g.container, name="SW_UNPB", domain=[g.ll, g.ww])
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-PARAMETERS SW_UNPC(LL,WW);
-""",
-        )
+        g.sw_unpb = Parameter(m, name="SW_UNPB", domain=[g.ll, g.ww])
+        g.sw_unpc = Parameter(m, name="SW_UNPC", domain=[g.ll, g.ww])
 
         if self.env.stepped == "+":
             self.env.set_scoped("solveda", "1")
@@ -93,9 +93,7 @@ PARAMETERS SW_UNPC(LL,WW);
         if self.env.spines.upper() == "YES":
             # $SHIFT SHIFT (rptmain.stc:19): %1/%2 drop, so what the caller
             # passed as arg3/arg4 become the new arg1/arg2.
-            self.arg1 = self.arg3
-            self.arg2 = self.arg4
-            self.arg1_GP = self.arg3_GP
+            cc = RptmainStcConfig(arg1=cc.arg3, arg2=cc.arg4)
 
         if str(self.env.spines + self.env.solveda).upper() != "YES1":
             self.env.set_scoped("solveda", "1")
@@ -111,45 +109,41 @@ PARAMETERS SW_UNPC(LL,WW);
 
             self.tc.enqueue(
                 self.sow_loop,
-                vart=self.env.vart,
-                sws=self.env.sws,
+                arg1_GP=cc.arg1,
+                arg2_GP=cc.arg2,
+                vart=self.env.vart_GP,
+                sws=self.env.sws_GP,
                 var=self.env.var,
                 etl=self.env.etl,
-                arg1=self.arg1,
-                arg2=self.arg2,
-                var_dam_defined=self.tc.defined("VAR_DAM"),
-                var_scap_defined=self.tc.defined("VAR_SCAP"),
                 eq=self.env.eq,
                 v=self.env.v,
                 pgprim=self.env.pgprim,
-                sow=self.env.sow,
+                sow=self.env.sow_GP,
                 rtp_ffcs_defined=self.tc.defined("RTP_FFCS"),
+                var_dam_defined=self.tc.defined(f"{self.env.var}_DAM"),
+                var_scap_defined=self.tc.defined(f"{self.env.var}_SCAP"),
                 stages=self.env.stages,
                 sysprefix=self.env.sysprefix,
-                capjd=self.env.capjd,
-                capwd=self.env.capwd,
+                capjd=self.env.capjd_GP,
+                capwd=self.env.capwd_GP,
                 timesed=self.env.timesed,
                 obj=self.env.obj,
                 varcost=self.env.varcost,
-                vnret_defined=self.tc.defined("VNRET"),
+                discshift=self.env.discshift,
+                varv=self.env.varv_GP,
+                varm=self.env.varm_GP,
+                bencost=self.env.bencost,
                 invlif=self.env.invlif,
                 anncost=self.env.anncost,
-                tpulse=self.env.tpulse,
-                is_vnret_defined=self.tc.defined("IS_VNRET"),
-                varv=self.env.varv,
-                varm=self.env.varm,
-                is_obj_combal_defined=self.tc.defined("IS_OBJ_COMBAL"),
+                tpulse=self.env.tpulse_GP,
                 micro=self.env.micro,
-                bencost=self.env.bencost,
+                is_vnret_defined=self.tc.defined("VNRET"),
+                is_obj_combal_defined=self.tc.defined("OBJ_COMBAL"),
+                is_mi_agc_defined=self.tc.defined("MI_AGC"),
                 cufscal=self.env.cufscal,
-                rpt_flots=self.env.rpt_flots,
                 var_uc=self.env.var_uc,
+                rpt_flots=self.env.rpt_flots,
                 solans=self.env.solans,
-                mx=self.env.mx,
-                discshift=self.env.discshift,
-                model_name=self.model_name,
-                is_mi_agc_defined=self.tc.defined("IS_MI_AGC"),
-                if_defined_vnret=self.tc.defined("VNRET"),
                 if_defined_eqe_ucrtp=self.tc.defined("EQE_UCRTP"),
                 if_not_defined_eq_g_ucmax=not self.tc.defined(f"{self.env.eq}G_UCMAX"),
             )
@@ -158,7 +152,7 @@ PARAMETERS SW_UNPC(LL,WW);
                 PextlevsStc(
                     self.tc,
                     self.env,
-                    config=PextlevsStcConfig(arg1=self.arg1, arg1_GP=self.arg1_GP),
+                    config=PextlevsStcConfig(arg1=cc.arg1),
                 )
             )
             self.tc.enqueue(self.set_auxsow)
@@ -215,7 +209,7 @@ PARAMETERS SW_UNPC(LL,WW);
             PextlevsStc(
                 self.tc,
                 self.env,
-                PextlevsStcConfig(arg1=self.arg1, arg1_GP=self.arg1_GP),
+                PextlevsStcConfig(arg1=cc.arg1),
             )
         )
 
@@ -225,7 +219,8 @@ PARAMETERS SW_UNPC(LL,WW);
         self.env.set_scoped("var", "VAR")
 
         if self.tc.defined("RTP_FFCS"):
-            self.tc.add_gams_code(module=self, phase="init", code="$KILL RTP_FFCS")
+            # $KILL RTP_FFCS
+            g.kill(g.rtp_ffcs)
 
         self.tc.enqueue(self.clear_symbols)
         self.include(
@@ -233,291 +228,440 @@ PARAMETERS SW_UNPC(LL,WW);
                 self.tc,
                 self.env,
                 config=RptliteRptConfig(
-                    arg1="S", arg2=(self.tc.ww,), arg3=("'1',",), arg4=("NO",)
+                    arg1="S", arg2=(self.tc.ww,), arg3=("1",), arg4="NO"
                 ),
             )
         )
 
-        if "RTP_FFCS" in self.tc.container.listSymbols():
-            self.tc.add_gams_code(module=self, phase="init", code="$CLEAR RTP_FFCS")
-
-    def define_variable_bases_on_if(self: RptmainStc) -> None:
-        g = self.tc
-        m = g.container
-        r, year, Rpc = g.r, g.year, g.Rpc
-        g.VAR_IC = Variable(m, "VAR_IC", type="Positive", domain=[r, year, Rpc])
+        if self.tc.declared("RTP_FFCS"):
+            g.rtp_ffcs.setRecords(None)
 
     def report_param(self: RptmainStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-SW_UNPB(SW_T) = 1;
-""",
-        )
+        g = self.tc
+        g.sw_unpb[g.SwT] = 1.0
 
     def clear_symbols(self: RptmainStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-OPTION CLEAR=RPC_EMIS,CLEAR=RPC_FFUNC,CLEAR=F_IOSET; SOW(W)=AUXSOW(W);
-""",
-        )
+        g = self.tc
+        g.RpcEmis.setRecords(None)
+        g.RpcFfunc.setRecords(None)
+        g.FIoset.setRecords(None)
+        g.Sow[g.w] = g.Auxsow[g.w]
 
     def calculate_sw_unpb(self: RptmainStc, spines: str) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  SW_UNPB(SW_T(T,W))=POWER(SW_TPROB(T,W)/SW_NORM,1$SW_PHASE-1); SW_UNPC(T,W) $= SW_UNPB(T,W);
-  SW_UNPB('0',W)=POWER(SW_PROB(W)/SW_NORM,1$SW_PHASE-1$SW_PROB(W));
-{"SW_UNPC(SW_T) = 1;" if spines == "YES" else ""}
-""",
+        g = self.tc
+        g.sw_unpb[g.SwT[g.t, g.w]] = power(
+            g.sw_tprob[g.t, g.w] / g.sw_norm, Number(1.0).where[g.sw_phase] - 1.0
         )
+        g.sw_unpc[g.t, g.w] = sparse(g.sw_unpb[g.t, g.w])
+        g.sw_unpb["0", g.w] = power(
+            g.sw_prob[g.w] / g.sw_norm,
+            Number(1.0).where[g.sw_phase] - Number(1.0).where[g.sw_prob[g.w]],
+        )
+        if spines == "YES":
+            g.sw_unpc[g.SwT] = 1.0
 
     def sow_loop(
         self: RptmainStc,
-        vart: str,
-        sws: str,
+        arg1_GP: tuple[SET_OR_ALIAS | str] | tuple[()],
+        arg2_GP: tuple[SET_OR_ALIAS | str, ...] | tuple[()],
+        vart: tuple[str, ImplicitSet | tuple[ImplicitSet, ImplicitParameter] | None],
+        sws: tuple[SET_OR_ALIAS, ...] | tuple[()],
         var: str,
         etl: str,
-        arg1: str,
-        arg2: str,
         eq: str,
         v: str,
         pgprim: str,
-        sow: str,
+        sow: SowGPType,
         rtp_ffcs_defined: bool,
+        var_dam_defined: bool,
+        var_scap_defined: bool,
         stages: str,
         sysprefix: str,
-        capjd: str,
-        capwd: str,
+        capjd: ImplicitParameter | Number,
+        capwd: ImplicitParameter | Number,
         timesed: str,
         obj: str,
         varcost: str,
-        vnret_defined: bool,
+        discshift: float,
+        varv: tuple[str, ImplicitSet | None],
+        varm: tuple[str, ImplicitSet | None],
+        bencost: str,
         invlif: str,
         anncost: str,
-        tpulse: str,
-        is_vnret_defined: bool,
-        varv: str,
-        varm: str,
-        is_obj_combal_defined: bool,
+        tpulse: TpulseType,
         micro: str,
-        bencost: str,
-        cufscal: str,
-        rpt_flots: str,
-        var_uc: str,
-        solans: str,
-        mx: str,
-        discshift: float,
-        model_name: str,
+        is_vnret_defined: bool,
+        is_obj_combal_defined: bool,
         is_mi_agc_defined: bool,
-        if_not_defined_eq_g_ucmax: bool,
-        if_defined_vnret: bool,
+        cufscal: int,
+        var_uc: str,
+        rpt_flots: str,
+        solans: str,
         if_defined_eqe_ucrtp: bool,
-        var_dam_defined: bool,
-        var_scap_defined: bool,
+        if_not_defined_eq_g_ucmax: bool,
     ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  LOOP(SOW$SW_PROB(SOW),
+        g = self.tc
+        r, v_, t, p, s, c, cg, ie, j, bd = (
+            g.r,
+            g.v,
+            g.t,
+            g.p,
+            g.s,
+            g.c,
+            g.cg,
+            g.ie,
+            g.j,
+            g.bd,
+        )
+        Com, lA, upt, w, Sow, SwTsw, sw_unpb, sw_unpc = (
+            g.Com,
+            g.lA,
+            g.upt,
+            g.w,
+            g.Sow,
+            g.SwTsw,
+            g.sw_unpb,
+            g.sw_unpc,
+        )
+        vart_id, vart_domain = extract_var_domain(vart)
+        (
+            VART_ACT,
+            VART_BLND,
+            VART_CAP,
+            VART_COMNET,
+            VART_COMPRD,
+            VART_IRE,
+            VART_ELAST,
+            VART_FLO,
+            VART_NCAP,
+            VART_SIN,
+            VART_SOUT,
+            VART_UPS,
+            VART_UPT,
+            VART_UDP,
+            VART_SCAP,
+        ) = (
+            g.get_variable(f"{vart_id}_ACT"),
+            g.get_variable(f"{vart_id}_BLND"),
+            g.get_variable(f"{vart_id}_CAP"),
+            g.get_variable(f"{vart_id}_COMNET"),
+            g.get_variable(f"{vart_id}_COMPRD"),
+            g.get_variable(f"{vart_id}_IRE"),
+            g.get_variable(f"{vart_id}_ELAST"),
+            g.get_variable(f"{vart_id}_FLO"),
+            g.get_variable(f"{vart_id}_NCAP"),
+            g.get_variable(f"{vart_id}_SIN"),
+            g.get_variable(f"{vart_id}_SOUT"),
+            g.get_variable(f"{vart_id}_UPS"),
+            g.get_variable(f"{vart_id}_UPT"),
+            g.get_variable(f"{vart_id}_UDP"),
+            g.get_variable(f"{vart_id}_SCAP"),
+        )
+        (
+            VAS_CAP,
+            VAS_NCAP,
+            VAS_SCAP,
+        ) = (
+            g.get_variable(f"{var}_CAP"),
+            g.get_variable(f"{var}_NCAP"),
+            g.get_variable(f"{var}_SCAP"),
+        )
+        (
+            esg_combal,
+            ese_combal,
+            ese_comprd,
+            es_peak,
+            es_ire,
+            ese_cpt,
+            ese_ucrtp,
+            esn_ucrtp,
+        ) = (
+            g.get_equation(f"{eq}G_COMBAL"),
+            g.get_equation(f"{eq}E_COMBAL"),
+            g.get_equation(f"{eq}E_COMPRD"),
+            g.get_equation(f"{eq}_PEAK"),
+            g.get_equation(f"{eq}_IRE"),
+            g.get_equation(f"{eq}E_CPT"),
+            g.get_equation(f"{eq}E_UCRTP"),
+            g.get_equation(f"{eq}N_UCRTP"),
+        )
+        if etl == "YES":
+            VART_IC = g.get_variable(f"{vart_id}_IC")
 
-  {
-                clearsol_stc(
-                    g=self.tc,
-                    var_dam_defined=var_dam_defined,
-                    var_scap_defined=var_scap_defined,
-                    inline=True,
+        # *------------------------------------------------------------------------------
+        # * Reports based on SOW-specific values
+        # *------------------------------------------------------------------------------
+        with Loop(Sow.where[g.sw_prob[Sow]]):
+            # *------------------------------------------------------------------------------
+            # * Clear results from previous SOW
+            clearsol_stc_GP(
+                g=g,
+                var_dam_defined=var_dam_defined,
+                var_scap_defined=var_scap_defined,
+            )
+            # * Get the variable levels
+            g.VAR_ACT.l[r, v_, t, p, s] = sparse(
+                wrap_in_sum(VART_ACT.l[r, v_, t, p, s, *sws], vart_domain)
+            )
+            g.VAR_BLND.l[r, t, Com, c] = sparse(
+                wrap_in_sum(VART_BLND.l[r, t, Com, c, *sws], vart_domain)
+            )
+            g.VAR_CAP.l[r, t, p] = sparse(
+                wrap_in_sum(VART_CAP.l[r, t, p, *arg2_GP], vart_domain)
+            )
+            g.VAR_COMNET.l[r, t, Com, s] = sparse(
+                wrap_in_sum(VART_COMNET.l[r, t, Com, s, *sws], vart_domain)
+            )
+            g.VAR_COMPRD.l[r, t, Com, s] = sparse(
+                wrap_in_sum(VART_COMPRD.l[r, t, Com, s, *sws], vart_domain)
+            )
+            g.VAR_IRE.l[r, v_, t, p, c, s, ie] = sparse(
+                wrap_in_sum(VART_IRE.l[r, v_, t, p, c, s, ie, *sws], vart_domain)
+            )
+            g.VAR_ELAST.l[r, t, c, s, j, bd] = sparse(
+                wrap_in_sum(VART_ELAST.l[r, t, c, s, j, bd, *sws], vart_domain)
+            )
+            g.VAR_FLO.l[r, v_, t, p, c, s] = sparse(
+                wrap_in_sum(VART_FLO.l[r, v_, t, p, c, s, *sws], vart_domain)
+            )
+            g.VAR_NCAP.l[r, t, p] = sparse(
+                wrap_in_sum(VART_NCAP.l[r, t, p, *arg2_GP], vart_domain)
+            )
+            g.VAR_SIN.l[r, v_, t, p, c, s] = sparse(
+                wrap_in_sum(VART_SIN.l[r, v_, t, p, c, s, *sws], vart_domain)
+            )
+            g.VAR_SOUT.l[r, v_, t, p, c, s] = sparse(
+                wrap_in_sum(VART_SOUT.l[r, v_, t, p, c, s, *sws], vart_domain)
+            )
+            g.VAR_UPS.l[r, v_, t, p, s, lA] = sparse(
+                wrap_in_sum(VART_UPS.l[r, v_, t, p, s, lA, *sws], vart_domain)
+            )
+            g.VAR_UPT.l[r, v_, t, p, s, upt] = sparse(
+                wrap_in_sum(VART_UPT.l[r, v_, t, p, s, upt, *sws], vart_domain)
+            )
+            g.VAR_UDP.l[r, v_, t, p, s, lA] = sparse(
+                wrap_in_sum(VART_UDP.l[r, v_, t, p, s, lA, *sws], vart_domain)
+            )
+            g.VAR_SCAP.l[r, v_, t, p] = sparse(
+                wrap_in_sum(VART_SCAP.l[r, v_, t, p, *arg2_GP], vart_domain)
+            )
+            g.VAR_SCAP.l[r, v_, "0", p] = sparse(VAS_SCAP.l[r, v_, "0", p, *arg1_GP])
+            if etl == "YES":
+                g.VAR_IC.setRecords(None)
+                g.VAR_IC.l[r, t, p] = sparse(
+                    wrap_in_sum(VART_IC.l[r, t, p, *arg2_GP], vart_domain)
                 )
-            }
 
-* Get the variable levels
-    VAR_ACT.L(R,V,T,P,S)      $= {vart}_ACT.L(R,V,T,P,S {sws});
-    VAR_BLND.L(R,T,COM,C)     $= {vart}_BLND.L(R,T,COM,C {sws});
-    VAR_CAP.L(R,T,P)          $= {vart}_CAP.L(R,T,P {arg2});
-    VAR_COMNET.L(R,T,COM,S)   $= {vart}_COMNET.L(R,T,COM,S {sws});
-    VAR_COMPRD.L(R,T,COM,S)   $= {vart}_COMPRD.L(R,T,COM,S {sws});
-    VAR_IRE.L(R,V,T,P,C,S,IE) $= {vart}_IRE.L(R,V,T,P,C,S,IE {sws});
-    VAR_ELAST.L(R,T,C,S,J,BD) $= {vart}_ELAST.L(R,T,C,S,J,BD {sws});
-    VAR_FLO.L(R,V,T,P,C,S)    $= {vart}_FLO.L(R,V,T,P,C,S {sws});
-    VAR_NCAP.L(R,T,P)         $= {vart}_NCAP.L(R,T,P {arg2});
-    VAR_SIN.L(R,V,T,P,C,S)    $= {vart}_SIN.L(R,V,T,P,C,S {sws});
-    VAR_SOUT.L(R,V,T,P,C,S)   $= {vart}_SOUT.L(R,V,T,P,C,S {sws});
-    VAR_UPS.L(R,V,T,P,S,L)    $= {vart}_UPS.L(R,V,T,P,S,L {sws});
-    VAR_UPT.L(R,V,T,P,S,UPT)  $= {vart}_UPT.L(R,V,T,P,S,UPT {sws});
-    VAR_UDP.L(R,V,T,P,S,L)    $= {vart}_UDP.L(R,V,T,P,S,L {sws});
-    VAR_SCAP.L(R,V,T,P)       $= {vart}_SCAP.L(R,V,T,P{
-                arg2
-            }); VAR_SCAP.L(R,V,'0',P) $= {var}_SCAP.L(R,V,'0',P,{arg1});
-{
-                f"OPTION CLEAR=VAR_IC; VAR_IC.L(R,T,P) $= {vart}_IC.L(R,T,P{arg2});"
-                if etl == "YES"
-                else ""
-            }
-* Get variable marginals
-    VAR_ACT.M(R,V,T,P,S)    $= {vart}_ACT.M(R,V,T,P,S,W)*SW_UNPB(T{sws});
-    VAR_CAP.M(R,T,P)        $= SUM(SW_TSW({arg1},T,W),{
-                var
-            }_CAP.M(R,T,P,W)*SW_UNPC(T,W));
-    VAR_NCAP.M(R,T,P)       $= SUM(SW_TSW({arg1},T,W),{
-                var
-            }_NCAP.M(R,T,P,W)*SW_UNPC(T,W));
-    VAR_COMNET.M(R,T,COM,S) $= {vart}_COMNET.M(R,T,COM,S,W)*SW_UNPB(T{sws});
-    VAR_COMPRD.M(R,T,COM,S) $= {vart}_COMPRD.M(R,T,COM,S,W)*SW_UNPB(T{sws});
-    VAR_FLO.M(R,V,T,P,C,S)  $= {vart}_FLO.M(R,V,T,P,C,S,W)*SW_UNPB(T{sws});
-
-
-* Get equation marginals
-    EQG_COMBAL.M(R,T,C,S)  $= SUM(SW_TSW(SOW,T,W),{
-                eq
-            }G_COMBAL.M(R,T,C,S,T,W)*SW_UNPB(T,W));
-    EQE_COMBAL.M(R,T,C,S)  $= SUM(SW_TSW(SOW,T,W),{
-                eq
-            }E_COMBAL.M(R,T,C,S,T,W)*SW_UNPB(T,W));
-    EQE_COMPRD.M(R,T,C,S)  $= SUM(SW_TSW(SOW,T,W),{
-                eq
-            }E_COMPRD.M(R,T,C,S,T,W)*SW_UNPB(T,W));
-    EQ_PEAK.M(R,T,CG,S)    $= SUM(SW_TSW(SOW,T,W),{
-                eq
-            }_PEAK.M(R,T,CG,S,T,W)*SW_UNPB(T,W));
-    EQ_IRE.M(R,T,P,C,IE,S) $= SUM(SW_TSW(SOW,T,W),{
-                eq
-            }_IRE.M(R,T,P,C,IE,S,T,W)*SW_UNPB(T,W));
-    EQE_CPT.M(R,T,P)       $= SUM(SW_TSW({arg1},T,W),{
-                eq
-            }E_CPT.M(R,T,P,T,W)*SW_UNPC(T,W));
-    EQG_COMBAL.L(R,T,C,S)  $= {eq}G_COMBAL.L(R,T,C,S,T,SOW);
-*-----------------------------------------------------------------------------
-* Calculate the reporting parameters
-*-----------------------------------------------------------------------------
-* Calculation of solution values for (due to reduction) substituted flows
-*-----------------------------------------------------------------------------
-  OPTION CLEAR=PAR_FLO,CLEAR=PAR_FLOM;
-{
-                sol_flo_red(
-                    arg1="PAR_FLO",
-                    arg2="",
-                    arg3=".L",
-                    v=v,
-                    pgprim=pgprim,
-                    sow=sow,
-                    rtp_ffcs_defined=rtp_ffcs_defined,
+            # * Get variable marginals
+            g.VAR_ACT.m[r, v_, t, p, s] = sparse(
+                wrap_in_sum(
+                    VART_ACT.m[r, v_, t, p, s, w] * sw_unpb[t, *sws], vart_domain
                 )
-            }
-{
-                sol_flo_red(
-                    arg1="PAR_FLO",
-                    arg2="M",
-                    arg3=".M",
-                    v=v,
-                    pgprim=pgprim,
-                    sow=sow,
-                    rtp_ffcs_defined=rtp_ffcs_defined,
+            )
+            g.VAR_CAP.m[r, t, p] = sparse(
+                Sum(
+                    SwTsw[(*arg1_GP, t, w)],
+                    VAS_CAP.m[r, t, p, w] * sw_unpc[t, w],
                 )
-            }
-{sol_ire_rpt(v=v, sow=sow, mx=mx, rtp_ffcs_defined=rtp_ffcs_defined)}
-  OPTION CLEAR=COEF_OBJINV;
-{
-                rpt_obj_rpt(
+            )
+            g.VAR_NCAP.m[r, t, p] = sparse(
+                Sum(
+                    SwTsw[(*arg1_GP, t, w)],
+                    VAS_NCAP.m[r, t, p, w] * sw_unpc[t, w],
+                )
+            )
+            g.VAR_COMNET.m[r, t, Com, s] = sparse(
+                wrap_in_sum(
+                    VART_COMNET.m[r, t, Com, s, w] * sw_unpb[t, *sws], vart_domain
+                )
+            )
+            g.VAR_COMPRD.m[r, t, Com, s] = sparse(
+                wrap_in_sum(
+                    VART_COMPRD.m[r, t, Com, s, w] * sw_unpb[t, *sws], vart_domain
+                )
+            )
+            g.VAR_FLO.m[r, v_, t, p, c, s] = sparse(
+                wrap_in_sum(
+                    VART_FLO.m[r, v_, t, p, c, s, w] * sw_unpb[t, *sws], vart_domain
+                )
+            )
+
+            # * Get equation marginals
+            g.eqg_combal.m[r, t, c, s] = sparse(
+                Sum(
+                    SwTsw[Sow, t, w],
+                    esg_combal.m[r, t, c, s, t, w] * sw_unpb[t, w],
+                )
+            )
+            g.eqe_combal.m[r, t, c, s] = sparse(
+                Sum(
+                    SwTsw[Sow, t, w],
+                    ese_combal.m[r, t, c, s, t, w] * sw_unpb[t, w],
+                )
+            )
+            g.eqe_comprd.m[r, t, c, s] = sparse(
+                Sum(
+                    SwTsw[Sow, t, w],
+                    ese_comprd.m[r, t, c, s, t, w] * sw_unpb[t, w],
+                )
+            )
+            g.eq_peak.m[r, t, cg, s] = sparse(
+                Sum(
+                    SwTsw[Sow, t, w],
+                    es_peak.m[r, t, cg, s, t, w] * sw_unpb[t, w],
+                )
+            )
+            g.eq_ire.m[r, t, p, c, ie, s] = sparse(
+                Sum(
+                    SwTsw[Sow, t, w],
+                    es_ire.m[r, t, p, c, ie, s, t, w] * sw_unpb[t, w],
+                )
+            )
+            g.eqe_cpt.m[r, t, p] = sparse(
+                Sum(
+                    SwTsw[(*arg1_GP, t, w)],
+                    ese_cpt.m[r, t, p, t, w] * sw_unpc[t, w],
+                )
+            )
+            g.eqg_combal.l[r, t, c, s] = sparse(esg_combal.l[r, t, c, s, t, Sow])
+
+            # *-----------------------------------------------------------------------------
+            # * Calculate the reporting parameters
+            # *-----------------------------------------------------------------------------
+            # * Calculation of solution values for (due to reduction) substituted flows
+            # *-----------------------------------------------------------------------------
+            g.par_flo.setRecords(None)
+            g.par_flom.setRecords(None)
+            sol_flo_red_GP(
+                g=g,
+                config=SolFloRedConfig(arg1="PAR_FLO", arg2="", arg3=".L"),
+                v=v,
+                pgprim=pgprim,
+                sow=sow,
+                rtp_ffcs_defined=rtp_ffcs_defined,
+            )
+            sol_flo_red_GP(
+                g=g,
+                config=SolFloRedConfig(arg1="PAR_FLO", arg2="M", arg3=".M"),
+                v=v,
+                pgprim=pgprim,
+                sow=sow,
+                rtp_ffcs_defined=rtp_ffcs_defined,
+            )
+            sol_ire_rpt_GP(
+                g=g,
+                config=SolIreRptConfig(),
+                v=v,
+                sow=sow,
+                rtp_ffcs_defined=rtp_ffcs_defined,
+            )
+            # *-----------------------------------------------------------------------------
+            # * Objective function
+            # *-----------------------------------------------------------------------------
+            g.coef_objinv.setRecords(None)
+            rpt_obj_rpt_GP(
+                g=g,
+                cc=RptObjRptConfig(arg1="S", arg2=(Sow,), arg3=(Sow,), arg4=sysprefix),
+                stages=stages,
+                sysprefix=sysprefix,
+                etl=etl,
+                capjd=capjd,
+                capwd=capwd,
+                var=var,
+                discshift=discshift,
+                is_vnret_defined=is_vnret_defined,
+                timesed=timesed,
+                pgprim=pgprim,
+                obj=obj,
+                varcost=varcost,
+                varv=varv,
+                sws=sws,
+                varm=varm,
+                bencost=bencost,
+            )
+            # *-----------------------------------------------------------------------------
+            # * Calculation of annual costs
+            # *-----------------------------------------------------------------------------
+            cost_ann_rpt_GP(
+                g=g,
+                cc=CostAnnRptConfig(arg1="S", arg2=(Sow,)),
+                stages=stages,
+                etl=etl,
+                invlif=invlif,
+                anncost=anncost,
+                sysprefix=sysprefix,
+                pgprim=pgprim,
+                tpulse_GP=tpulse,
+                is_vnret_defined=is_vnret_defined,
+                varv=varv,
+                sws=sws,
+                varm=varm,
+                is_obj_combal_defined=is_obj_combal_defined,
+                sow=sow,
+                var=var,
+                vart=vart,
+                micro=micro,
+                is_mi_agc_defined=is_mi_agc_defined,
+            )
+            # *-----------------------------------------------------------------------------
+            # * Miscellaneous reportings
+            g.eqn_ucrtp.m[g.ucn, r, t, p, g.ucgrptype, bd["FX"]] = sparse(
+                Sum(
+                    SwTsw[Sow, t, w],
+                    ese_ucrtp.m[g.ucn, r, t, p, g.ucgrptype, bd, t, w] * sw_unpb[t, w],
+                )
+            )
+            g.eqn_ucrtp.m[g.ucn, r, t, p, g.ucgrptype, g.Bdneq[bd]] = sparse(
+                Sum(
+                    SwTsw[Sow, t, w],
+                    esn_ucrtp.m[g.ucn, r, t, p, g.ucgrptype, bd, t, w] * sw_unpb[t, w],
+                )
+            )
+
+            rptmisc_rpt_GP(
+                g=g,
+                cc=RptmiscRptConfig(
                     arg1="S",
-                    arg2="SOW,",
-                    arg3=",SOW",
-                    arg4=sysprefix,
-                    stages=stages,
-                    sysprefix=sysprefix,
-                    etl=etl,
-                    capjd=capjd,
-                    capwd=capwd,
-                    var=var,
-                    timesed=timesed,
-                    obj=obj,
-                    varcost=varcost,
-                    varv=varv,
-                    varm=varm,
-                    sws=sws,
-                    pgprim=pgprim,
-                    bencost=bencost,
-                    discshift=discshift,
-                    vnret_defined=vnret_defined,
-                )
-            }
-*-----------------------------------------------------------------------------
-* Calculation of annual costs
-*-----------------------------------------------------------------------------
-{
-                cost_ann_rpt(
-                    arg1="S",
-                    arg2="SOW,",
-                    stages=stages,
-                    etl=etl,
-                    invlif=invlif,
-                    anncost=anncost,
-                    sysprefix=sysprefix,
-                    pgprim=pgprim,
-                    tpulse=tpulse,
-                    is_vnret_defined=is_vnret_defined,
-                    varv=varv,
-                    sws=sws,
-                    varm=varm,
-                    is_obj_combal_defined=is_obj_combal_defined,
-                    sow=sow,
-                    var=var,
-                    vart=vart,
-                    micro=micro,
-                    is_mi_agc_defined=is_mi_agc_defined,
-                )
-            }
-*-----------------------------------------------------------------------------
-* Miscellaneous reportings
-  EQN_UCRTP.M(UC_N,R,T,P,UC_GRPTYPE,BD('FX'))  $= SUM(SW_TSW(SOW,T,W),{
-                eq
-            }E_UCRTP.M(UC_N,R,T,P,UC_GRPTYPE,BD,T,W)*SW_UNPB(T,W));
-  EQN_UCRTP.M(UC_N,R,T,P,UC_GRPTYPE,BDNEQ(BD)) $= SUM(SW_TSW(SOW,T,W),{
-                eq
-            }N_UCRTP.M(UC_N,R,T,P,UC_GRPTYPE,BD,T,W)*SW_UNPB(T,W));
-{
-                rptmisc_rpt(
-                    arg1="S",
-                    arg2="SOW,",
-                    arg3=",SOW",
-                    arg4=",W)*SW_UNPB(T,W)",
-                    arg5=",SOW)*SW_UNPB('0',SOW",
-                    var=var,
-                    cufscal=cufscal,
-                    sysprefix=sysprefix,
-                    vart=vart,
-                    sws=sws,
-                    eq=eq,
-                    rpt_flots=rpt_flots,
-                    stages=stages,
-                    var_uc=var_uc,
-                    solans=solans,
-                    model_name=model_name,
-                    if_defined_eqe_ucrtp=if_defined_eqe_ucrtp,
-                    if_defined_vnret=if_defined_vnret,
-                    if_not_defined_eq_g_ucmax=if_not_defined_eq_g_ucmax,
-                )
-            }
-* Non-common reporting
-  SPAR_CAPBD(SOW,RTP(R,T,P),'LO')  $= S_CAP_BND(RTP,'LO','1',SOW);
-  SPAR_CAPBD(SOW,RTP(R,T,P),'UP')$(S_CAP_BND(RTP,'UP','1',SOW)<INF) $= S_CAP_BND(RTP,'UP','1',SOW);
-*-----------------------------------------------------------------------------
-* ** End of SOW loop **
-*-----------------------------------------------------------------------------
-  );
-  REG_WOBJ(R,ITEM,CUR) $= SUM(W$SREG_WOBJ(W,R,ITEM,CUR),SW_PROB(W)*SREG_WOBJ(W,R,ITEM,CUR));
-""",
+                    arg2=(Sow,),
+                    arg3=(Sow,),
+                    arg4=(w,),
+                    arg4_weight=sw_unpb[t, w],
+                    arg5=(Sow,),
+                    arg5_weight=sw_unpb["0", Sow],
+                ),
+                var=var,
+                cufscal=cufscal,
+                var_uc=var_uc,
+                sysprefix=sysprefix,
+                vart=vart,
+                sws=sws,
+                sow=sow,
+                eq=eq,
+                rpt_flots=rpt_flots,
+                stages=stages,
+                solans=solans,
+                if_defined_vnret=is_vnret_defined,
+                if_defined_eqe_ucrtp=if_defined_eqe_ucrtp,
+                if_not_defined_eq_g_ucmax=if_not_defined_eq_g_ucmax,
+            )
+
+            # * Non-common reporting
+            g.spar_capbd[Sow, g.Rtp[r, t, p], "LO"] = sparse(
+                g.s_cap_bnd[g.Rtp, "LO", "1", Sow]
+            )
+            g.spar_capbd[Sow, g.Rtp[r, t, p], "UP"].where[
+                g.s_cap_bnd[g.Rtp, "UP", "1", Sow] < SpecialValues.POSINF
+            ] = sparse(g.s_cap_bnd[g.Rtp, "UP", "1", Sow])
+            # *-----------------------------------------------------------------------------
+            # * ** End of SOW loop **
+            # *-----------------------------------------------------------------------------
+        g.reg_wobj[r, g.item, g.cur] = sparse(
+            Sum(
+                w.where[g.sreg_wobj[w, r, g.item, g.cur]],
+                g.sw_prob[w] * g.sreg_wobj[w, r, g.item, g.cur],
+            )
         )
 
     def set_auxsow(self: RptmainStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-  AUXSOW(W) = YES;
-""",
-        )
+        g = self.tc
+        g.Auxsow[g.w] = True

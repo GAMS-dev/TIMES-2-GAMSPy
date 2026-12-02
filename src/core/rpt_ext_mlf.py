@@ -1,20 +1,50 @@
-# rpt_ext_mlf.py
+# *++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+# * Copyright (C) 2000-2025 Energy Technology Systems Analysis Programme (ETSAP)
+# * This file is part of the IEA-ETSAP TIMES model generator, licensed
+# * under the GNU General Public License v3.0 (see file NOTICE-GPLv3.txt).
+# *-----------------------------------------------------------------------------
+# * RPT_EXT.mlf - Extension for MACRO MLF: Negishi iteration and reporting
+# *-----------------------------------------------------------------------------
+
 
 from __future__ import annotations
 
 import logging
+import sys
 from typing import TYPE_CHECKING
 
+from gamspy import (
+    Card,
+    Domain,
+    Else,
+    If,
+    Loop,
+    Number,
+    Ord,
+    Parameter,
+    Problem,
+    Smax,
+    SpecialValues,
+    Sum,
+    sparse,
+)
+from gamspy.math import Max, Min, abs, log
+
 from core.base_class import GamsClass
-from core.cost_ann_rpt import cost_ann_rpt
+from core.cost_ann_rpt import CostAnnRptConfig, cost_ann_rpt_GP
 from core.par_uc_rpt import ParUcRpt, ParUcRptConfig
-from core.rpt_obj_rpt import rpt_obj_rpt
+from core.rpt_obj_rpt import RptObjRptConfig, rpt_obj_rpt_GP
 from core.rptlite_rpt import RptliteRpt, RptliteRptConfig
 from core.rptmisc_rpt import RptmiscRpt, RptmiscRptConfig
-from core.sol_flo_red import SolFloRed, SolFloRedConfig, sol_flo_red
-from core.sol_ire_rpt import sol_ire_rpt
+from core.sol_flo_red import SolFloRed, SolFloRedConfig, sol_flo_red_GP
+from core.sol_ire_rpt import SolIreRptConfig, sol_ire_rpt_GP
+from core.solve_mod import solver_for_method, write_run_solver_options
+from core.utils import expand_set
 
 if TYPE_CHECKING:
+    from gamspy._symbols.implicits import ImplicitParameter, ImplicitSet
+
+    from core.utils import SET_OR_ALIAS, SowGPType, TpulseType
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
 
@@ -41,18 +71,14 @@ class RptExtMlf(GamsClass):
         self.compile()
 
     def compile(self) -> None:
+        g = self.tc
+        m = g.container
         self.env.set_scoped("solveda", "1")
 
         self.include(RptliteRpt(self.tc, self.env, config=RptliteRptConfig()))
 
         # * Scenario index not supported in current version, use SOW 1
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=r"""
-  SET SOW / 1 /;
-""",
-        )
+        expand_set(g.Sow, ["1"])
         self.env.set_scoped("method", "LP")
 
         if self.env.nonlp.upper() == "NL":
@@ -61,32 +87,29 @@ class RptExtMlf(GamsClass):
         self.env.set_scoped("timesed", "NO")
         self.tc.enqueue(
             self.exec_loop,
-            model_name=self.env.model_name,
             method=self.env.method,
             v=self.env.v,
             pgprim=self.env.pgprim,
-            sow=self.env.sow,
+            sow=self.env.sow_GP,
             rtp_ffcs_defined=self.tc.defined("RTP_FFCS"),
             stages=self.env.stages,
             etl=self.env.etl,
-            capjd=self.env.capjd,
-            capwd=self.env.capwd,
+            capjd=self.env.capjd_GP,
+            capwd=self.env.capwd_GP,
             var=self.env.var,
             timesed=self.env.timesed,
             obj=self.env.obj,
             varcost=self.env.varcost,
-            vnret_defined=self.tc.defined("VNRET"),
+            is_vnret_defined=self.tc.defined("VNRET"),
             invlif=self.env.invlif,
             anncost=self.env.anncost,
             sysprefix=self.env.sysprefix,
-            tpulse=self.env.tpulse,
-            is_vnret_defined=self.tc.defined("VNRET"),
-            varv=self.env.varv,
-            sws=self.env.sws,
-            mx=self.env.mx,
-            varm=self.env.varm,
+            tpulse_GP=self.env.tpulse_GP,
+            varv=self.env.varv_GP,
+            sws=self.env.sws_GP,
+            varm=self.env.varm_GP,
             is_obj_combal_defined=self.tc.defined("OBJ_COMBAL"),
-            vart=self.env.vart,
+            vart=self.env.vart_GP,
             micro=self.env.micro,
             is_mi_agc_defined=self.tc.defined("MI_AGC"),
             bencost=self.env.bencost,
@@ -94,13 +117,8 @@ class RptExtMlf(GamsClass):
         )
 
         # * Calculation of undiscounted shadow prices in MACRO
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=r"""
-  PARAMETER VDA_DISC(R,ALLYEAR) //;
-""",
-        )
+        g.vda_disc = Parameter(m, name="VDA_DISC", domain=[g.r, g.allyear])
+
         self.tc.enqueue(self.exec1)
 
         # * Miscellaneous reportings
@@ -132,232 +150,313 @@ class RptExtMlf(GamsClass):
             ):
                 self.include(ParUcRpt(self.tc, self.env, config=config))
 
-        # GAMS's single-pass compiler registers every literal string in the
-        # whole program as a UEL during compilation, before anything executes
-        # -- including these TM_RESULT row labels from exec4 below, even
-        # though that assignment doesn't run until much later (post-solve).
-        # GAMSPy's incremental addGamsCode model only registers a literal once
-        # its owning snippet actually executes, so without this, ITEM/U2/U3/U4
-        # (all ALIAS(*,X)) are missing these 8 labels at compile-dump time.
-        # The $0 guard means the assignment body never runs, so this creates
-        # the UEL without creating a TM_RESULT record.
-        # TODO: shrink to a smaller assignment
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=r"""
-  TM_RESULT('TM_GDP-REF',R,T)$0 = 1;
-  TM_RESULT('TM_GDP-ACT',R,T)$0 = 1;
-  TM_RESULT('TM_PRD-Y',R,T)$0   = 1;
-  TM_RESULT('TM_CON-C',R,T)$0   = 1;
-  TM_RESULT('TM_CAP-K',R,T)$0   = 1;
-  TM_RESULT('TM_INV-I',R,T)$0   = 1;
-  TM_RESULT('TM_ESCOST',R,T)$0  = 1;
-  TM_RESULT('TM_GDPLOS',R,T)$0  = 1;
-""",
+        # GAMS registers these literals (used in exec4) as UELs at compile time
+        self.add_records_to_universe_item(
+            records=[
+                "TM_GDP-REF",
+                "TM_GDP-ACT",
+                "TM_PRD-Y",
+                "TM_CON-C",
+                "TM_CAP-K",
+                "TM_INV-I",
+                "TM_ESCOST",
+                "TM_GDPLOS",
+            ]
         )
 
         self.tc.enqueue(self.exec4)
 
     def exec_loop(
         self: RptExtMlf,
-        sysprefix: str,
-        model_name: str,
         method: str,
         v: str,
         pgprim: str,
-        sow: str,
+        sow: SowGPType,
         rtp_ffcs_defined: bool,
         stages: str,
         etl: str,
-        capjd: str,
-        capwd: str,
+        capjd: ImplicitParameter | Number,
+        capwd: ImplicitParameter | Number,
         var: str,
         timesed: str,
         obj: str,
         varcost: str,
-        vnret_defined: bool,
+        is_vnret_defined: bool,
         invlif: str,
         anncost: str,
-        tpulse: str,
-        is_vnret_defined: bool,
-        varv: str,
-        sws: str,
-        mx: str,
-        varm: str,
+        sysprefix: str,
+        tpulse_GP: TpulseType,
+        varv: tuple[str, ImplicitSet | None],
+        sws: tuple[SET_OR_ALIAS, ...] | tuple[()],
+        varm: tuple[str, ImplicitSet | None],
         is_obj_combal_defined: bool,
-        vart: str,
+        vart: tuple[str, ImplicitSet | tuple[ImplicitSet, ImplicitParameter] | None],
         micro: str,
         is_mi_agc_defined: bool,
         bencost: str,
         discshift: float,
     ) -> None:
-        include_sol_flo_red = sol_flo_red(
-            arg1="PAR_FLO",
-            arg2="",
-            arg3=".L",
-            v=v,
-            pgprim=pgprim,
-            sow=sow,
-            rtp_ffcs_defined=rtp_ffcs_defined,
+        g = self.tc
+        g.doiter[...] = (
+            1.0 - Number(SpecialValues.POSINF).where[g.doiter == SpecialValues.NA]
         )
-        include_rpt_obj = rpt_obj_rpt(
-            arg1="",
-            arg2="",
-            arg3="",
-            arg4=sysprefix,
-            arg5="0",
-            stages=stages,
-            sysprefix=sysprefix,
-            etl=etl,
-            capjd=capjd,
-            capwd=capwd,
-            var=var,
-            timesed=timesed,
-            obj=obj,
-            varcost=varcost,
-            vnret_defined=vnret_defined,
-            varv=varv,
-            varm=varm,
-            sws=sws,
-            pgprim=pgprim,
-            bencost=bencost,
-            discshift=discshift,
-        )
-        include_cost_ann = cost_ann_rpt(
-            arg1="",
-            arg2="",
-            stages=stages,
-            etl=etl,
-            invlif=invlif,
-            anncost=anncost,
-            sysprefix=sysprefix,
-            pgprim=pgprim,
-            tpulse=tpulse,
-            is_vnret_defined=is_vnret_defined,
-            varv=varv,
-            sws=sws,
-            varm=varm,
-            is_obj_combal_defined=is_obj_combal_defined,
-            sow=sow,
-            var=var,
-            vart=vart,
-            micro=micro,
-            is_mi_agc_defined=is_mi_agc_defined,
-        )
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  DOITER=1-INF$(DOITER=NA);
-  LOOP(NITER$DOITER,
-*   Perform Negishi iterations with tax rebate
-*-----------------------------------------------------------------------
-*   Calculation of annual costs and commodity marginals
-    OPTION CLEAR=PAR_FLO,CLEAR=PAR_IRE;
-{include_sol_flo_red}
-{sol_ire_rpt(v=v, sow=sow, mx=mx, rtp_ffcs_defined=rtp_ffcs_defined)}
-    OPTION CLEAR=CST_PVP,CLEAR=CST_ACTC,CLEAR=CST_INVC,CLEAR=CST_INVX,CLEAR=CST_FIXC,CLEAR=CST_FIXX;
-    OPTION CLEAR=CAP_NEW,CLEAR=CST_FLOC,CLEAR=CST_FLOX,CLEAR=CST_COMC,CLEAR=CST_COMX,CLEAR=CST_IREC;
-{include_rpt_obj}
-{include_cost_ann}
-*-----------------------------------------------------------------------
-*   Calculate new Negishi weights
-    IF(CARD(MR)-MIN(0,DOITER),
-      TM_NWTIT(NITER,MR) = TM_NWT(MR);
-      MY_ARRAY(PP) = ABS(EQ_TRDBAL.M(PP));
-      TM_NWT(MR(R)) = SUM(PP, MY_ARRAY(PP)*(VAR_C.L(R,PP)+VAR_NTX.L(R,PP)));
-      Z = SUM(MR(R), TM_NWT(R));
-      IF(Z>0, TM_NWT(MR) = TM_NWT(MR) / Z);
-      IF(CARD(MR)=1, Z=0; ELSE Z = SUM(MR, ABS(TM_NWTIT(NITER,MR)-TM_NWT(MR))));
-      F=TM_DEFVAL('NEGTOL'); IF(ORD(NITER)=1, F=F*(1+LOG(10**.1)) ELSE F=ABS(F));
-*     Calculate rebate of tax revenues
-      RB(MR(R),T)=TM_TAXREV(R,T);
-      TM_TAXREV(MR(R),PP(T)) = REG_ACOST(R,T,'INVX')+REG_ACOST(R,T,'FIXX')+REG_ACOST(R,T,'VARX');
-      DFUNC = SMAX(MR(R),TM_SCALE_CST*SUM(PP(T),COEF_PVT(R,T)*ABS(TM_TAXREV(R,T)-RB(R,T)))/SUM(PP(T),COEF_PVT(R,T)*VAR_EC.L(R,T)*TM_HDF(R,T)));
-      DISPLAY "Negishi Tolerance, Negishi Gap, Tax Gap:",F,Z,DFUNC;
-      DOITER=(MAX(Z,DFUNC)>=F+MIN(0,DOITER));
-      IF(DOITER, SOLVE {model_name} MAXIMIZING VAR_UTIL USING {method};
-        {self.tc.model_status_GP.name} = {model_name}.MODELSTAT)
-    ELSE DOITER=0));
-""",
-        )
+        with Loop(g.niter.where[g.doiter]):
+            # *   Perform Negishi iterations with tax rebate
+            # *-----------------------------------------------------------------------
+            # *   Calculation of annual costs and commodity marginals
+            g.par_flo.setRecords(None)
+            g.par_ire.setRecords(None)
+            sol_flo_red_GP(
+                g=g,
+                config=SolFloRedConfig(arg1="PAR_FLO", arg2="", arg3=".L"),
+                v=v,
+                pgprim=pgprim,
+                sow=sow,
+                rtp_ffcs_defined=rtp_ffcs_defined,
+            )
+            sol_ire_rpt_GP(
+                g=g,
+                config=SolIreRptConfig(),
+                v=v,
+                sow=sow,
+                rtp_ffcs_defined=rtp_ffcs_defined,
+            )
+            g.cst_pvp.setRecords(None)
+            g.cst_actc.setRecords(None)
+            g.cst_invc.setRecords(None)
+            g.cst_invx.setRecords(None)
+            g.cst_fixc.setRecords(None)
+            g.cst_fixx.setRecords(None)
+            g.cap_new.setRecords(None)
+            g.cst_floc.setRecords(None)
+            g.cst_flox.setRecords(None)
+            g.cst_comc.setRecords(None)
+            g.cst_comx.setRecords(None)
+            g.cst_irec.setRecords(None)
+            rpt_obj_rpt_GP(
+                g=g,
+                cc=RptObjRptConfig(arg4=sysprefix, arg5="0"),
+                stages=stages,
+                sysprefix=sysprefix,
+                etl=etl,
+                capjd=capjd,
+                capwd=capwd,
+                var=var,
+                discshift=discshift,
+                is_vnret_defined=is_vnret_defined,
+                timesed=timesed,
+                pgprim=pgprim,
+                obj=obj,
+                varcost=varcost,
+                varv=varv,
+                sws=sws,
+                varm=varm,
+                bencost=bencost,
+            )
+            cost_ann_rpt_GP(
+                g=g,
+                cc=CostAnnRptConfig(),
+                stages=stages,
+                etl=etl,
+                invlif=invlif,
+                anncost=anncost,
+                sysprefix=sysprefix,
+                pgprim=pgprim,
+                tpulse_GP=tpulse_GP,
+                is_vnret_defined=is_vnret_defined,
+                varv=varv,
+                sws=sws,
+                varm=varm,
+                is_obj_combal_defined=is_obj_combal_defined,
+                sow=sow,
+                var=var,
+                vart=vart,
+                micro=micro,
+                is_mi_agc_defined=is_mi_agc_defined,
+            )
+            # *-----------------------------------------------------------------------
+            # *   Calculate new Negishi weights
+            with If(Card(g.Mr) - Min(0.0, g.doiter)):
+                g.tm_nwtit[g.niter, g.Mr] = g.tm_nwt[g.Mr]
+                g.my_array[g.Pp] = abs(g.eq_trdbal.m[g.Pp])
+                g.tm_nwt[g.Mr[g.r]] = Sum(
+                    g.Pp,
+                    g.my_array[g.Pp] * (g.VAR_C.l[g.r, g.Pp] + g.VAR_NTX.l[g.r, g.Pp]),
+                )
+                g.z[...] = Sum(g.Mr[g.r], g.tm_nwt[g.r])
+                with If(g.z > 0.0):
+                    g.tm_nwt[g.Mr] = g.tm_nwt[g.Mr] / g.z
+                with If(Card(g.Mr) == 1.0):
+                    g.z[...] = 0.0
+                with Else():
+                    g.z[...] = Sum(
+                        g.Mr, abs(g.tm_nwtit[g.niter, g.Mr] - g.tm_nwt[g.Mr])
+                    )
+                g.f[...] = g.tm_defval["NEGTOL"]
+                with If(Ord(g.niter) == 1.0):
+                    g.f[...] = g.f * (1.0 + log(10.0**0.1))
+                with Else():
+                    g.f[...] = abs(g.f)
+                # *     Calculate rebate of tax revenues
+                g.rb[g.Mr[g.r], g.t] = g.tm_taxrev[g.r, g.t]
+                g.tm_taxrev[g.Mr[g.r], g.Pp[g.t]] = (
+                    g.reg_acost[g.r, g.t, "INVX"]
+                    + g.reg_acost[g.r, g.t, "FIXX"]
+                    + g.reg_acost[g.r, g.t, "VARX"]
+                )
+                g.dfunc[...] = Smax(
+                    g.Mr[g.r],
+                    g.tm_scale_cst
+                    * Sum(
+                        g.Pp[g.t],
+                        g.coef_pvt[g.r, g.t]
+                        * abs(g.tm_taxrev[g.r, g.t] - g.rb[g.r, g.t]),
+                    )
+                    / Sum(
+                        g.Pp[g.t],
+                        g.coef_pvt[g.r, g.t]
+                        * g.VAR_EC.l[g.r, g.t]
+                        * g.tm_hdf[g.r, g.t],
+                    ),
+                )
+                # DISPLAY "Negishi Tolerance, Negishi Gap, Tax Gap:",F,Z,DFUNC;
+                # per-iteration display, no GAMSPy equivalent inside Loop
+                g.doiter[...] = Max(g.z, g.dfunc) >= g.f + Min(0.0, g.doiter)
+                with If(g.doiter):
+                    # SOLVE %MODEL_NAME% MAXIMIZING VAR_UTIL USING %METHOD%: the
+                    # model built by solve_mod.build_model, solved USING this
+                    # loop's METHOD whatever problem type solve_mod gave it; its
+                    # MODELSTAT stays tracked by g.model_status_GP
+                    problem = g.model_GP.problem
+                    g.model_GP.problem = Problem(method)
+                    g.model_GP.solve(
+                        output=sys.stdout,
+                        options=g.solve_options,
+                        solver_options=write_run_solver_options(
+                            g, solver_for_method(g, method)
+                        ),
+                    )
+                    g.model_GP.problem = problem
+            with Else():
+                g.doiter[...] = 0.0
 
     def exec1(self: RptExtMlf) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-  VDA_DISC(MR,T) = ABS(-EQ_ENSCST.M(MR,T) * TM_SCALE_CST);
-  VDA_DISC(MR,T)$(NOT RT_PP(MR,T)) = COEF_PVT(MR,T);
-  LOOP(MIYR_1(TT(T-1)),VDA_DISC(R,TT)$(VDA_DISC(R,TT) LE 0) = COEF_PVT(R,TT)/COEF_PVT(R,T)*VDA_DISC(R,T));
-  VAR_OBJ.L(R,OBV(OBVANN),CUR)=0;
-* Trade prices and implied costs/revenues
-  PAR_IPRIC(MR(R),PP(T),P,C,TS,IE)$PAR_IPRIC(R,T,P,C,TS,IE) = -PAR_IPRIC(R,T,P,C,TS,IE)*COEF_PVT(R,T)/VDA_DISC(R,T);
-  CST_IREC(RTP_VINTYR(MR(R),V,PP(T),P),C)$(RPC(R,P,C)$RP_IRE(R,P)) $=
-     SUM((RTPCS_VARF(R,T,P,C,S),RPC_IREIO(R,P,C,IE,'IN')),PAR_IPRIC(R,T,P,C,S,IE)*PAR_IRE(R,V,T,P,C,S,IE));
-  REG_ACOST(MR(R),PP(T),'IRE') =  SUM((VNT(V,T),P,C)$CST_IREC(R,V,T,P,C),CST_IREC(R,V,T,P,C));
-""",
+        g = self.tc
+        g.vda_disc[g.Mr, g.t] = abs(-g.eq_enscst.m[g.Mr, g.t] * g.tm_scale_cst)
+        g.vda_disc[g.Mr, g.t].where[(~(g.RtPp[g.Mr, g.t]))] = g.coef_pvt[g.Mr, g.t]
+        with Loop(g.Miyr1[g.tt[g.t - 1]]):
+            g.vda_disc[g.r, g.tt].where[(g.vda_disc[g.r, g.tt] <= 0.0)] = (
+                g.coef_pvt[g.r, g.tt] / g.coef_pvt[g.r, g.t] * g.vda_disc[g.r, g.t]
+            )
+        g.VAR_OBJ.l[g.r, g.obv[g.Obvann], g.cur] = 0.0
+        # * Trade prices and implied costs/revenues
+        g.par_ipric[g.Mr[g.r], g.Pp[g.t], g.p, g.c, g.ts, g.ie].where[
+            g.par_ipric[g.r, g.t, g.p, g.c, g.ts, g.ie]
+        ] = (
+            -g.par_ipric[g.r, g.t, g.p, g.c, g.ts, g.ie]
+            * g.coef_pvt[g.r, g.t]
+            / g.vda_disc[g.r, g.t]
+        )
+        g.cst_irec[g.RtpVintyr[g.Mr[g.r], g.v, g.Pp[g.t], g.p], g.c].where[
+            (g.Rpc[g.r, g.p, g.c].where[g.RpIre[g.r, g.p]])
+        ] = sparse(
+            Sum(
+                [
+                    g.RtpcsVarf[g.r, g.t, g.p, g.c, g.s],
+                    g.RpcIreio[g.r, g.p, g.c, g.ie, "IN"],
+                ],
+                g.par_ipric[g.r, g.t, g.p, g.c, g.s, g.ie]
+                * g.par_ire[g.r, g.v, g.t, g.p, g.c, g.s, g.ie],
+            )
+        )
+        g.reg_acost[g.Mr[g.r], g.Pp[g.t], "IRE"] = Sum(
+            Domain(g.Vnt[g.v, g.t], g.p, g.c).where[
+                g.cst_irec[g.r, g.v, g.t, g.p, g.c]
+            ],
+            g.cst_irec[g.r, g.v, g.t, g.p, g.c],
         )
 
     def exec2(self: RptExtMlf) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-  TM_UDF(R,T)=COEF_PVT(R,T);
-  COEF_PVT(RT_PP(MR,T)) = -VDA_DISC(MR,T);
-""",
-        )
+        g = self.tc
+        g.tm_udf[g.r, g.t] = g.coef_pvt[g.r, g.t]
+        g.coef_pvt[g.RtPp[g.Mr, g.t]] = -g.vda_disc[g.Mr, g.t]
 
     def exec3(self: RptExtMlf, dam_cost_defined: bool) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  VAR_UTIL.UP = INF;
-  PAR_NCAPM(RTP(R,T,P))$(VAR_NCAP.M(RTP)*COEF_OBJINV(RTP)) = VAR_NCAP.M(RTP)*TM_UDF(R,T)/COEF_PVT(R,T)/COEF_OBJINV(RTP);
-*-----------------------------------------------------------------------
-* Discounted objective values by cost type(INV, FIX, VAR etc.)
-*-----------------------------------------------------------------------
-* Discounted objective value by region
-  REG_WOBJ(R,'INV',CUR)  = SUM(T, OBJ_PVT(R,T,CUR)*REG_ACOST(R,T,'INV'));
-  REG_WOBJ(R,'INVX',CUR) = SUM(T, OBJ_PVT(R,T,CUR)*REG_ACOST(R,T,'INVX'));
-  REG_WOBJ(R,'FIX',CUR)  = SUM(T, OBJ_PVT(R,T,CUR)*REG_ACOST(R,T,'FIX'));
-  REG_WOBJ(R,'FIXX',CUR) = SUM(T, OBJ_PVT(R,T,CUR)*REG_ACOST(R,T,'FIXX'));
-  REG_WOBJ(R,'VAR',CUR)  = SUM(T, OBJ_PVT(R,T,CUR)*REG_ACOST(R,T,'VAR'));
-  REG_WOBJ(R,'VARX',CUR) = SUM(T, OBJ_PVT(R,T,CUR)*REG_ACOST(R,T,'VARX'));
-  REG_WOBJ(R,'ELS',CUR)  = SUM(T, OBJ_PVT(R,T,CUR)*REG_ACOST(R,T,'ELS'));
-{"REG_WOBJ(R,'DAM',CUR)  = VAR_OBJ.L(R,'OBJDAM',CUR);" if dam_cost_defined else ""}
-  REG_IREC(R) = SUM(T,TM_UDF(R,T)*REG_ACOST(R,T,'IRE'));
-  REG_OBJ(R) = SUM((ITEM,RDCUR(R,CUR))$REG_WOBJ(R,ITEM,CUR), REG_WOBJ(R,ITEM,CUR));
-  OBJz.L = SUM(R,REG_OBJ(R));
-""",
+        g = self.tc
+        g.VAR_UTIL.up[...] = SpecialValues.POSINF
+        g.par_ncapm[g.Rtp[g.r, g.t, g.p]].where[
+            (g.VAR_NCAP.m[g.Rtp] * g.coef_objinv[g.Rtp])
+        ] = (
+            g.VAR_NCAP.m[g.Rtp]
+            * g.tm_udf[g.r, g.t]
+            / g.coef_pvt[g.r, g.t]
+            / g.coef_objinv[g.Rtp]
         )
+        # *-----------------------------------------------------------------------
+        # * Discounted objective values by cost type(INV, FIX, VAR etc.)
+        # *-----------------------------------------------------------------------
+        # * Discounted objective value by region
+        g.reg_wobj[g.r, "INV", g.cur] = Sum(
+            g.t, g.obj_pvt[g.r, g.t, g.cur] * g.reg_acost[g.r, g.t, "INV"]
+        )
+        g.reg_wobj[g.r, "INVX", g.cur] = Sum(
+            g.t, g.obj_pvt[g.r, g.t, g.cur] * g.reg_acost[g.r, g.t, "INVX"]
+        )
+        g.reg_wobj[g.r, "FIX", g.cur] = Sum(
+            g.t, g.obj_pvt[g.r, g.t, g.cur] * g.reg_acost[g.r, g.t, "FIX"]
+        )
+        g.reg_wobj[g.r, "FIXX", g.cur] = Sum(
+            g.t, g.obj_pvt[g.r, g.t, g.cur] * g.reg_acost[g.r, g.t, "FIXX"]
+        )
+        g.reg_wobj[g.r, "VAR", g.cur] = Sum(
+            g.t, g.obj_pvt[g.r, g.t, g.cur] * g.reg_acost[g.r, g.t, "VAR"]
+        )
+        g.reg_wobj[g.r, "VARX", g.cur] = Sum(
+            g.t, g.obj_pvt[g.r, g.t, g.cur] * g.reg_acost[g.r, g.t, "VARX"]
+        )
+        g.reg_wobj[g.r, "ELS", g.cur] = Sum(
+            g.t, g.obj_pvt[g.r, g.t, g.cur] * g.reg_acost[g.r, g.t, "ELS"]
+        )
+        if dam_cost_defined:
+            g.reg_wobj[g.r, "DAM", g.cur] = g.VAR_OBJ.l[g.r, "OBJDAM", g.cur]
+
+        g.reg_irec[g.r] = Sum(g.t, g.tm_udf[g.r, g.t] * g.reg_acost[g.r, g.t, "IRE"])
+        g.reg_obj[g.r] = Sum(
+            Domain(g.item, g.Rdcur[g.r, g.cur]).where[g.reg_wobj[g.r, g.item, g.cur]],
+            g.reg_wobj[g.r, g.item, g.cur],
+        )
+        g.OBJZ.l[...] = Sum(g.r, g.reg_obj[g.r])
 
     def exec4(self: RptExtMlf) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-  OPTION CLEAR=F_INOUT, CLEAR=F_INOUTS, CLEAR=F_IOSET;
-
-*---------------------------------------------------------------------
-* Report parameters for TIMES-MACRO
-*---------------------------------------------------------------------
-
-  PAR_Y(MR(R),T(TB))  = TM_Y0(R);   PAR_Y(MR(R),PP(T)) = VAR_C.L(R,T) + VAR_INV.L(R,T) + VAR_EC.L(R,T) + VAR_NTX.L(R,T);
-  TM_GDP(MR(R),T(TB)) = TM_GDP0(R); TM_GDP(MR(R),PP(T)) = VAR_C.L(R,T) + VAR_INV.L(R,T) + VAR_NTX.L(R,T);
-
-* Reporting parameters
-  TM_RESULT('TM_GDP-REF',MR,T) = TM_GDPGOAL(MR,T);
-  TM_RESULT('TM_GDP-ACT',MR,T) = TM_GDP(MR,T);
-  TM_RESULT('TM_PRD-Y',MR,T)   = PAR_Y(MR,T);
-  TM_RESULT('TM_CON-C',MR,T)   = VAR_C.L(MR,T);
-  TM_RESULT('TM_CAP-K',MR,T)   = VAR_K.L(MR,T);
-  TM_RESULT('TM_INV-I',MR,T)   = VAR_INV.L(MR,T);
-  TM_RESULT('TM_ESCOST',MR,T)  = VAR_EC.L(MR,T);
-  TM_RESULT('TM_GDPLOS',MR,T) = 100*(TM_GDPGOAL(MR,T)-TM_GDP(MR,T))/TM_GDPGOAL(MR,T);
-  DISPLAY TM_RESULT;
-""",
+        g = self.tc
+        g.f_inout.setRecords(None)
+        g.f_inouts.setRecords(None)
+        g.FIoset.setRecords(None)
+        # *---------------------------------------------------------------------
+        # * Report parameters for TIMES-MACRO
+        # *---------------------------------------------------------------------
+        g.par_y[g.Mr[g.r], g.t[g.tb]] = g.tm_y0[g.r]
+        g.par_y[g.Mr[g.r], g.Pp[g.t]] = (
+            g.VAR_C.l[g.r, g.t]
+            + g.VAR_INV.l[g.r, g.t]
+            + g.VAR_EC.l[g.r, g.t]
+            + g.VAR_NTX.l[g.r, g.t]
         )
+        g.tm_gdp[g.Mr[g.r], g.t[g.tb]] = g.tm_gdp0[g.r]
+        g.tm_gdp[g.Mr[g.r], g.Pp[g.t]] = (
+            g.VAR_C.l[g.r, g.t] + g.VAR_INV.l[g.r, g.t] + g.VAR_NTX.l[g.r, g.t]
+        )
+        # * Reporting parameters
+        g.tm_result["TM_GDP-REF", g.Mr, g.t] = g.tm_gdpgoal[g.Mr, g.t]
+        g.tm_result["TM_GDP-ACT", g.Mr, g.t] = g.tm_gdp[g.Mr, g.t]
+        g.tm_result["TM_PRD-Y", g.Mr, g.t] = g.par_y[g.Mr, g.t]
+        g.tm_result["TM_CON-C", g.Mr, g.t] = g.VAR_C.l[g.Mr, g.t]
+        g.tm_result["TM_CAP-K", g.Mr, g.t] = g.VAR_K.l[g.Mr, g.t]
+        g.tm_result["TM_INV-I", g.Mr, g.t] = g.VAR_INV.l[g.Mr, g.t]
+        g.tm_result["TM_ESCOST", g.Mr, g.t] = g.VAR_EC.l[g.Mr, g.t]
+        g.tm_result["TM_GDPLOS", g.Mr, g.t] = (
+            100.0
+            * (g.tm_gdpgoal[g.Mr, g.t] - g.tm_gdp[g.Mr, g.t])
+            / g.tm_gdpgoal[g.Mr, g.t]
+        )
+        print(g.tm_result.records)

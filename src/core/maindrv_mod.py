@@ -20,7 +20,7 @@ import logging
 import os
 from typing import TYPE_CHECKING, Literal
 
-from gamspy import Set
+from gamspy import Parameter, Set
 
 from core.base_class import GamsClass
 from core.bndmain_mod import BndmainMod
@@ -39,7 +39,7 @@ from core.equ_ext_ier import EquExtIer
 from core.equ_ext_mlf import EquExtMlf
 from core.equ_ext_msa import EquExtMsa
 from core.equ_ext_vda import EquExtVda
-from core.err_stat_mod import ErrStatMod
+from core.err_stat_mod import ErrStatMod, ErrStatModConfig
 from core.init_ext_abs import InitExtAbs
 from core.init_ext_dsc import InitExtDsc
 from core.init_ext_vda import InitExtVda
@@ -69,10 +69,10 @@ from core.ppmain_mod import PpmainMod
 from core.readbprice_mod import ReadbpriceMod
 from core.rptmain_mod import RptmainMod
 from core.rptmain_rpt import RptmainRpt
-from core.rptmain_stc import RptmainStc
+from core.rptmain_stc import RptmainStc, RptmainStcConfig
 from core.rptmain_tm import RptmainTm, RptmainTmConfig
 from core.setglobs_gms import SetglobsGms
-from core.solve_mod import SolveMod
+from core.solve_mod import SolveMod, build_model
 from core.solve_msa import SolveMsa
 from core.solve_stc import SolveStc
 from core.solve_stp import SolveStp
@@ -111,6 +111,8 @@ class MainDrvMod(GamsClass):
         m = g.container
 
         self.env.set_local("src", self.arg1)
+        # $SETENV GDXCOMPRESS 1
+        self.env.set_global("gdxcompress", "1")
         self.include(SetglobsGms(tc=self.tc, env=self.env, arg1="1"))
 
         self.env.set_scoped("model_name", "TIMES")
@@ -164,9 +166,8 @@ class MainDrvMod(GamsClass):
         self.env.set_scoped("r_v_t_GP", (g.r, g.v, g.t))
         self.env.set_scoped("rtpx", "")
 
-        # moved symbol declarion from pp_main.py
-        g.Subt = Set(m, name="SUBT", domain=[g.t])
         if self.env.is_set("stepped"):
+            g.Subt = Set(m, name="SUBT", domain=[g.t])
             self.env.set_scoped("r_t", "R,SUBT(T)")
             self.env.set_scoped("r_t_GP", (g.r, g.Subt[g.t]))
             self.env.set_scoped("tx", "SUBT(T)")
@@ -178,7 +179,7 @@ class MainDrvMod(GamsClass):
             r_t = self.env.r_t
             r_v_t = self.env.r_v_t
             self.env.set_scoped("r_t", f"RT_PP({r_t})")
-            self.env.set_scoped("r_t_GP", g.RtPp[*self.env.r_t_GP])
+            self.env.set_scoped("r_t_GP", (g.RtPp[*self.env.r_t_GP],))
             self.env.set_scoped("r_v_t", f"RVT({r_v_t})")
             self.env.set_scoped("r_v_t_GP", (g.Rvt[*self.env.r_v_t_GP],))
             self.env.set_scoped("rtpx", "X")
@@ -187,7 +188,11 @@ class MainDrvMod(GamsClass):
         arg2 = "ABORT"
         arg3 = "*** ERRORS IN INPUT DATA/COMPILE ***"
         self.include(
-            ErrStatMod(tc=self.tc, env=self.env, arg1=arg1, arg2=arg2, arg3=arg3)
+            ErrStatMod(
+                tc=self.tc,
+                env=self.env,
+                config=ErrStatModConfig(arg1=arg1, arg2=arg2, arg3=arg3),
+            )
         )
 
         # perform preprocessor tasks
@@ -285,12 +290,12 @@ class MainDrvMod(GamsClass):
 
         if self.env.extend != "":
             mod_var_extensions = {
-                "ABS": ModVarsAbs,
+                "MSA": ModVarsMsa,
+                "ETL": ModVarsEtl,
                 "CLI": ModVarsCli,
                 "DSC": ModVarsDsc,
-                "ETL": ModVarsEtl,
+                "ABS": ModVarsAbs,
                 "MOD": ModVarsMod,
-                "MSA": ModVarsMsa,
                 "TM": ModVarsTm,
             }
             requested_exts = set(self.env.extend.split())
@@ -372,8 +377,8 @@ class MainDrvMod(GamsClass):
 
         if self.env.merge.upper() != "YES" and self.env.extend != "":
             requested_exts = set(self.env.extend.split())
-            if "ABS" in requested_exts:
-                equations.extend(mod_ext_abs(tc=self.tc, obmac=self.env.obmac))
+            if "ETL" in requested_exts:
+                equations.extend(mod_ext_etl(tc=self.tc, eq=self.env.eq))
             if "CLI" in requested_exts:
                 equations.extend(mod_ext_cli(tc=self.tc, eq=self.env.eq))
             if "DSC" in requested_exts:
@@ -385,10 +390,6 @@ class MainDrvMod(GamsClass):
                         solmip=self.env.solmip,
                     )
                 )
-            if "ETL" in requested_exts:
-                equations.extend(mod_ext_etl(tc=self.tc, eq=self.env.eq))
-            if "IER" in requested_exts:
-                equations.extend(mod_ext_ier(tc=self.tc, chp_mode=self.env.chp_mode))
             if "VDA" in requested_exts:
                 equations.extend(
                     mod_ext_vda(
@@ -406,13 +407,13 @@ class MainDrvMod(GamsClass):
                         def_gg_mm=def_gg_mm,
                     )
                 )
+            if "ABS" in requested_exts:
+                equations.extend(mod_ext_abs(tc=self.tc, obmac=self.env.obmac))
+            if "IER" in requested_exts:
+                equations.extend(mod_ext_ier(tc=self.tc, chp_mode=self.env.chp_mode))
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=rf"""
-MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
-""",
+        build_model(
+            tc=self.tc, env=self.env, model_name=model_name, equations=equations
         )
 
         # establish bounds
@@ -425,22 +426,35 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
             ErrStatMod(
                 tc=self.tc,
                 env=self.env,
-                arg1="$IF NOT ERRORFREE",
-                arg2="ABORT",
-                arg3="*** ERRORS IN GAMS COMPILE ***",
+                config=ErrStatModConfig(
+                    arg1="$IF NOT ERRORFREE",
+                    arg2="ABORT",
+                    arg3="*** ERRORS IN GAMS COMPILE ***",
+                ),
             )
         )
         self.include(
             ErrStatMod(
                 tc=self.tc,
                 env=self.env,
-                arg1="ABORT",
-                arg2="EXECERROR",
-                arg3="*** ERRORS IN GAMS EXECUTION ***",
+                config=ErrStatModConfig(
+                    arg1="ABORT",
+                    arg2="EXECERROR",
+                    arg3="*** ERRORS IN GAMS EXECUTION ***",
+                ),
             )
         )
 
-        self.include(SpointMod(tc=self.tc, env=self.env, arg1="1"))
+        self.include(SpointMod(tc=self.tc, env=self.env, arg1=True))
+
+        # * declared here, not in solve.%EXT%, because solve.stp's stepped mode
+        # * $BATINCLUDEs solve.mod from inside an open WHILE(...) loop -- GAMS forbids
+        # * declarations (though not assignments) inside a LOOP/WHILE/IF block
+        # GAMS declares it only when RPOINT=NO; declared unconditionally here so
+        # rpt_ext.ecb's re-solve through solve.mod also has it otherwise.
+        self.tc.savepoint_modelstat = Parameter(
+            self.tc.container, name="savepointModelstat"
+        )
 
         if self.env.rpoint == "NO":
             # *-----------------------------------------------------------------------------
@@ -456,15 +470,7 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
 
             ext = self.env.ext
             if ext == "mod":
-                self.include(
-                    SolveMod(
-                        tc=self.tc,
-                        env=self.env,
-                        arg1=self.arg1,
-                        model_name=model_name,
-                        equations=equations,
-                    )
-                )
+                self.include(SolveMod(tc=self.tc, env=self.env, model_name=model_name))
             elif ext == "stc":
                 self.include(
                     SolveStc(
@@ -472,7 +478,6 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
                         env=self.env,
                         arg1=self.arg1,
                         model_name=model_name,
-                        equations=equations,
                     )
                 )
             elif ext == "stp":
@@ -482,7 +487,6 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
                         env=self.env,
                         arg1=self.arg1,
                         model_name=model_name,
-                        equations=equations,
                     )
                 )
             elif ext == "msa":
@@ -503,7 +507,6 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
                     arg1=self.arg1,
                     arg2="NO_EMTY",
                     model_name=model_name,
-                    equations=equations,
                 )
             )
         elif ext == "RPT":
@@ -517,12 +520,12 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
             )
         elif ext == "STC":
             self.include(
+                # maindrv.mod:126 `rptmain.%1 %1 NO_EMTY`: %1/%2 here are the
+                # extension and NO_EMTY, which have no native SOW-index handle.
                 RptmainStc(
                     tc=self.tc,
                     env=self.env,
-                    arg1=self.arg1,
-                    arg2="NO_EMTY",
-                    model_name=model_name,
+                    config=RptmainStcConfig(),
                 )
             )
         elif ext == "TM":
@@ -540,7 +543,7 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
             self.include(WrtbpriceMod(tc=self.tc, env=self.env))
 
         if self.env.is_set("spoint"):
-            self.include(SpointMod(tc=self.tc, env=self.env, arg1="0"))
+            self.include(SpointMod(tc=self.tc, env=self.env, arg1=False))
 
         # *-----------------------------------------------------------------------------
         # * do an check on compile/execute errors from reports
@@ -549,18 +552,22 @@ MODEL {model_name} / {", ".join([equation.name for equation in equations])} /;
             ErrStatMod(
                 tc=self.tc,
                 env=self.env,
-                arg1="$IF NOT ERRORFREE",
-                arg2="ABORT",
-                arg3="*** ERRORS IN GAMS COMPILE ***",
+                config=ErrStatModConfig(
+                    arg1="$IF NOT ERRORFREE",
+                    arg2="ABORT",
+                    arg3="*** ERRORS IN GAMS COMPILE ***",
+                ),
             )
         )
         self.include(
             ErrStatMod(
                 tc=self.tc,
                 env=self.env,
-                arg1="ABORT",
-                arg2="EXECERROR",
-                arg3="*** ERRORS IN GAMS EXECUTION ***",
+                config=ErrStatModConfig(
+                    arg1="ABORT",
+                    arg2="EXECERROR",
+                    arg3="*** ERRORS IN GAMS EXECUTION ***",
+                ),
             )
         )
 

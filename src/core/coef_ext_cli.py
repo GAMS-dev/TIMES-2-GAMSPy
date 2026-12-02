@@ -44,8 +44,6 @@ from gamspy.math import (
 
 from core.base_class import GamsClass
 from core.fillsow_stc import FillsowStc, FillsowStcConfig, exec_fillsow_stc
-
-# from core.fillparm_gms import FillparmGms
 from core.filparam_gms import FilparamGms, FilparamGmsConfig
 
 if TYPE_CHECKING:
@@ -247,31 +245,31 @@ class CoefExtCli(GamsClass):
 
         self.tc.enqueue(self.exec15)
 
-        if self.env.stages.upper() != "YES":
-            self.tc.enqueue(self.exec_slope)
-            return
+        # $IFI NOT %STAGES%==YES $GOTO SLOPE
+        if self.env.stages.upper() == "YES":
+            self.tc.enqueue(self.exec16)
 
-        self.tc.enqueue(self.exec16)
-
-        self.include(
-            FillsowStc(
-                self.tc,
-                self.env,
-                config=FillsowStcConfig(
-                    arg1="CM_MAXC",
-                    arg2=(),
-                    arg3=(g.cg,),
-                    arg4=(g.ll,),
-                    arg5=True,
-                    arg6=g.Superyr[g.t, g.ll],
-                    arg7=True,
-                ),
+            self.include(
+                FillsowStc(
+                    self.tc,
+                    self.env,
+                    config=FillsowStcConfig(
+                        arg1="CM_MAXC",
+                        arg2=(),
+                        arg3=(g.cg,),
+                        arg4=(g.ll,),
+                        arg5=True,
+                        arg6=g.Superyr[g.t, g.ll],
+                        arg7=True,
+                    ),
+                )
             )
-        )
+
+        # $LABEL SLOPE: reached on both paths
+        self.tc.enqueue(self.exec_slope)
 
     def exec_slope(self: CoefExtCli) -> None:
         coef_ext_cli_slope_GP(self.tc)
-        # self.tc.add_gams_code(module=self, phase="run", code=coef_ext_cli_slope())
 
     def exec1(self: CoefExtCli) -> None:
         g = self.tc
@@ -372,10 +370,7 @@ class CoefExtCli(GamsClass):
         project(source=g.cm_couple, target=g.CmCoupmap)
         # *-----------------------------------------------------------------------------
         # * Set up the 3x3 PHI matrix for emissions
-        if (
-            Sum([g.CmBox, g.CmBuck], g.cm_phi["CO2-GTC", g.CmBox, g.CmBuck]).toValue()
-            == 0
-        ):
+        with If(~Sum([g.CmBox, g.CmBuck], g.cm_phi["CO2-GTC", g.CmBox, g.CmBuck])):
             # * Set up the 3x3 PHI matrix
             g.cm_phi["CO2-GTC", "ATM", "UP"] = g.cm_const["PHI-UP-AT"]
             g.cm_phi["CO2-GTC", "UP", "ATM"] = g.cm_const["PHI-AT-UP"]
@@ -408,7 +403,7 @@ class CoefExtCli(GamsClass):
             (Sum(g.ll.where[g.cm_maxc[g.ll, "DELTA-ATM"]], 1) + (Card(g.CmEmis) > 1))
         ]
         # since Card is not zero if records exist
-        if g.uc_cli.records:
+        if g.uc_cli.number_records:
             g.CmKind["FORCING"] = True
         g.CmTkind[g.CmKind] = True
         with Loop(
@@ -455,7 +450,7 @@ class CoefExtCli(GamsClass):
         g.Fil.setRecords(None)
         g.yr_vl[...] = 0.0
         g.first_val[...] = g.cm_const["EXT-EOH"]
-        if g.first_val.toValue() > 0.0:
+        with If(g.first_val > 0.0):
             g.first_val[...] = Round(Max(g.miyr_vl, g.first_val))
             with Loop(g.Miyr1[g.ll]):
                 g.f[...] = g.first_val - g.yearval[g.ll]
@@ -475,7 +470,7 @@ class CoefExtCli(GamsClass):
                 ]
             ):
                 with If(
-                    (g.yearval[g.ll] > g.first_val | ~(g.CmEmis[g.CmVar])).where[
+                    ((g.yearval[g.ll] > g.first_val) | ~g.CmEmis[g.CmVar]).where[
                         g.yearval[g.ll]
                     ]
                 ):
@@ -692,7 +687,7 @@ class CoefExtCli(GamsClass):
         g.Superyr[g.t + 1, g.ll].where[
             ((g.yearval[g.ll] > g.yearval[g.t]).where[g.Periodyr[g.t, g.ll]])
         ] = True
-        with Loop(g.Miyr1[g.t + +1]):
+        with Loop(g.Miyr1[g.t.lead(1, "circular")]):
             g.Superyr[g.t, g.ll].where[(g.yearval[g.ll] > g.m[g.t])] = True
         project(source=g.cm_led, target=g.Fil)
         project(source=g.Y, target=g.MyFil)
@@ -764,27 +759,6 @@ class CoefExtCli(GamsClass):
         g.s_cm_maxc[g.ll, g.cg, g.j, g.w].where[(g.yearval[g.ll] < g.f)] = 0.0
 
 
-def coef_ext_cli_slope() -> str:
-    return r"""
-*-----------------------------------------------------------------------------
-* Calculate linear slope for FORCING from CO2
-IF(CM_KIND('FORCING'),OPTION FIL<CM_LED;
-LOOP(CM_ATMAP(CM_EMIS,CM_VAR),CM_LINFOR(FIL(LL),CM_EMIS,L) $= CM_LINFOR(LL,CM_VAR,L));
-CM_LINFOR(FIL(LL),'CO2-GTC',BDNEQ) $= CM_LINFOR(LL,'CO2-ATM',BDNEQ)*CM_CONST('CO2-PREIND')*(1/CM_PPM('CO2-GTC'));
-MY_ARRAY(FIL(LL)) = MAX(CM_LINFOR(LL,'CO2-GTC','LO'),
-    ((CM_LINFOR(LL,'CO2-GTC','UP')-CM_LINFOR(LL,'CO2-GTC','LO')) /
-    LOG(MAX(1.001,CM_LINFOR(LL,'CO2-GTC','UP')/CM_LINFOR(LL,'CO2-GTC','LO')))))$(CM_LINFOR(LL,'CO2-GTC','LO') GT 0);
-CM_LINFOR(FIL(LL),'CO2-GTC','N')$MY_ARRAY(LL) = CM_CONST('GAMMA')/MY_ARRAY(LL)/LOG(2);
-CM_LINFOR(FIL(LL),'CO2-GTC','FX')$MY_ARRAY(LL) =
-    (CM_CONST('GAMMA')/LOG(2) *
-    LOG(MY_ARRAY(LL)*CM_LINFOR(LL,'CO2-GTC','LO')/POWER(CM_CONST('CO2-PREIND')/CM_PPM('CO2-GTC'),2)) -
-    CM_LINFOR(LL,'CO2-GTC','N')*(MY_ARRAY(LL)+CM_LINFOR(LL,'CO2-GTC','LO')))/2);
-*-----------------------------------------------------------------------------
-* If EXOFORCING is not provided by the user, use default values
-IF(NOT SUM(T,CM_EXOFORC(T)),CM_EXOFORC(MY_FIL(LL)) = MIN(1.15, -0.1965 + 0.013465 * (YEARVAL(LL)-1995)));
-"""
-
-
 def coef_ext_cli_slope_GP(g: TimesModelClass) -> None:
     # * Calculate linear slope for FORCING from CO2
     if g.CmKind["FORCING"].records is not None:
@@ -830,7 +804,7 @@ def coef_ext_cli_slope_GP(g: TimesModelClass) -> None:
         ) / 2.0
     # *-----------------------------------------------------------------------------
     # * If EXOFORCING is not provided by the user, use default values
-    if (Sum(g.t, g.cm_exoforc[g.t])).toValue() == 0:
+    with If(~Sum(g.t, g.cm_exoforc[g.t])):
         g.cm_exoforc[g.MyFil[g.ll]] = Min(
             1.15, -0.1965 + 0.013465 * (g.yearval[g.ll] - 1995.0)
         )

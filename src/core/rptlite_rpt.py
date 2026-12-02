@@ -14,22 +14,31 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from gamspy import Alias, Loop, Number, Parameter, Set, Sum
+from gamspy import Alias, If, Loop, Number, Parameter, Set, Sum, sparse
 from gamspy.math import project
 
 from core.base_class import GamsClass
-from core.cost_ann_rpt import CostAnnRpt, CostAnnRptConfig, cost_ann_rpt
-from core.par_uc_rpt import declare_par_uc_rpt_params, par_uc_rpt
-from core.rpt_obj_rpt import rpt_obj_rpt
-from core.rptmisc_rpt import rptmisc_rpt
-from core.sol_flo_red import sol_flo_red
-from core.sol_ire_rpt import sol_ire_rpt
+from core.cost_ann_rpt import CostAnnRptConfig, cost_ann_rpt_GP
+from core.par_uc_rpt import ParUcRptConfig, declare_par_uc_rpt_params, par_uc_rpt_GP
+from core.rpt_obj_rpt import RptObjRptConfig, rpt_obj_rpt_GP
+from core.rptmisc_rpt import RptmiscRptConfig, rptmisc_rpt_GP
+from core.sol_flo_red import SolFloRedConfig, sol_flo_red_GP
+from core.sol_ire_rpt import SolIreRptConfig, sol_ire_rpt_GP
 from core.solsetv_v3 import SolsetvV3
 from core.solsysd_v3 import SolsysdSysucConfig, SolsysdV3
-from core.utils import add_records, apply_v_scope, resolve_ctst
+from core.utils import (
+    SET_OR_ALIAS,
+    SowGPType,
+    add_records,
+    apply_v_scope,
+    resolve_ctst,
+    set_tpulse_GP,
+)
 from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
+    from gamspy._symbols.implicits import ImplicitParameter, ImplicitSet
+
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
 
@@ -46,10 +55,15 @@ SOL_FLO_RED_V_SCOPE = "SCOPED"
 
 @dataclass
 class RptliteRptConfig:
-    arg1: str = ""  # Alias s
-    arg2: tuple[Alias] | tuple[()] = ()  # Alias ww
-    arg3: tuple[Literal["'1',"] | Alias | Set] | tuple[()] = ()
-    arg4: tuple[Literal["NO"]] | tuple[()] | str = ()
+    # %1 - prefix for the SOW-specific parameter names, e.g. "S" ("NO" after
+    #      the $SHIFT below moves %4 into %1)
+    arg1: Literal["", "S", "NO"] = ""
+    # %2 - leading index of the %1-prefixed declarations, e.g. (WW,)
+    arg2: tuple[Alias] | tuple[()] = ()
+    # %3 - leading index of the %1-prefixed references, e.g. ("1",) or (ALLSOW,)
+    arg3: tuple[Set | Alias | Literal["1"], ...] | tuple[()] = ()
+    # %4 - "NO" jumps straight to the REPORT block
+    arg4: Literal["", "NO"] = ""
 
 
 class RptliteRpt(GamsClass):
@@ -74,12 +88,12 @@ class RptliteRpt(GamsClass):
 
         # $IF NOT %SOLVEDA%==1 $SHIFT SHIFT SHIFT
         if self.env.solveda != "1":
-            cc.arg1 = cc.arg4  # type: ignore
+            cc.arg1 = cc.arg4
             cc.arg2 = ()
             cc.arg3 = ()
-            cc.arg4 = ()
+            cc.arg4 = ""
 
-        if cc.arg4 == ("NO",):
+        if cc.arg4 == "NO":
             self._label_report(cc=cc)
             return
 
@@ -139,8 +153,10 @@ class RptliteRpt(GamsClass):
             )
         )
 
-        # Moved up to rptmain_mod.py
-        # g.ww = Alias(m, name="WW", alias_with=g.allsow)
+        # ALIAS(ALLSOW,WW); rptmain_mod.py declares it earlier for its own
+        # RptliteRpt, but rptmain.mod can skip that include (e.g. DEFINED VAR_NTX)
+        if g.ww is None:
+            g.ww = Alias(m, name="WW", alias_with=g.allsow)
 
         if self.env.is_set("rpt_opt"):
             if g.rpt_opt is not None:
@@ -148,7 +164,10 @@ class RptliteRpt(GamsClass):
             else:
                 g.rpt_opt = Parameter(m, name="RPT_OPT", records=self.env.rpt_opt)
 
-        self.tc.enqueue(self.exec1, rpt_flots=self.env.rpt_flots == "COM")
+        if self.env.rpt_flots == "COM":
+            self.tc.enqueue(self.exec1)
+
+        self.tc.enqueue(self.exec2)
 
         (
             j,
@@ -240,7 +259,6 @@ class RptliteRpt(GamsClass):
         rpm = g.rpm = Set(m, name="RPM", records=["-", "+"])
         g.Rnglim = Set(m, name="RNGLIM", domain=[sysuc])
         g.Sysinv = Set(m, name="SYSINV", domain=[sysuc])
-        g.Sysinv = Set(m, name="SYSINV", domain=[sysuc])
         g.Sucmap = Set(
             m,
             name="SUCMAP",
@@ -272,13 +290,7 @@ class RptliteRpt(GamsClass):
         )
         g.sysplit = Parameter(m, name="SYSPLIT", domain=[sysuc])
 
-        arg1 = next(iter(cc.arg1), "")
-        g.set_parameter(
-            name=f"{arg1}CST_PVC",
-            parameter=Parameter(
-                m, name=f"{arg1}CST_PVC", domain=[*cc.arg2, sysuc, r, c]
-            ),
-        )
+        arg1 = cc.arg1
         g.set_parameter(
             name=f"{arg1}CST_PVC",
             parameter=Parameter(
@@ -635,51 +647,9 @@ class RptliteRpt(GamsClass):
         apply_v_scope(self.env, SOL_FLO_RED_V_SCOPE, self.env.var)
 
         self.tc.enqueue(
-            self.exec_label_report_part1,
+            self.exec_label_report,
             config=cc,
-            sow=self.env.sow,
-            sysprefix=self.env.sysprefix,
-            sensis=self.env.sensis,
-            stages=self.env.stages,
-            var=self.env.var,
-            v=self.env.v,
-            pgprim=self.env.pgprim,
-            bencost=self.env.bencost,
-            rtp_ffcs_defined=self.tc.defined("RTP_FFCS"),
-            etl=self.env.etl,
-            capjd=self.env.capjd,
-            capwd=self.env.capwd,
-            timesed=self.env.timesed,
-            obj=self.env.obj,
-            varcost=self.env.varcost,
-            vnret_defined=self.tc.defined("VNRET"),
-            varv=self.env.varv,
-            sws=self.env.sws,
-            varm=self.env.varm,
-            mx=self.env.mx,
-            discshift=self.env.discshift,
-        )
-
-        # * Calculation of annual costs
-        # $ BATINCLUDE cost_ann.rpt '%1' "%3"
-        self.include(
-            CostAnnRpt(
-                self.tc,
-                self.env,
-                config=CostAnnRptConfig(
-                    arg1=next(iter(cc.arg1), ""),
-                    arg2=tuple(
-                        arg.strip("',") if isinstance(arg, str) else arg
-                        for arg in cc.arg3
-                    ),
-                ),
-            )
-        )
-
-        self.tc.enqueue(
-            self.exec_label_report_part2,
-            config=cc,
-            sow=self.env.sow,
+            sow=self.env.sow_GP,
             sysprefix=self.env.sysprefix,
             sensis=self.env.sensis,
             var_uc=self.env.var_uc,
@@ -687,76 +657,39 @@ class RptliteRpt(GamsClass):
             obmac=self.env.obmac,
             abs_=self.env.abs,
             var=self.env.var,
+            v=self.env.v,
+            pgprim=self.env.pgprim,
+            rtp_ffcs_defined=self.tc.defined("RTP_FFCS"),
+            etl=self.env.etl,
+            capjd=self.env.capjd_GP,
+            capwd=self.env.capwd_GP,
+            timesed=self.env.timesed,
+            obj=self.env.obj,
+            varcost=self.env.varcost,
             vnret_defined=self.tc.defined("VNRET"),
-            sws=self.env.sws,
-            vart=self.env.vart,
+            invlif=self.env.invlif,
+            anncost=self.env.anncost,
+            varv=self.env.varv_GP,
+            sws=self.env.sws_GP,
+            varm=self.env.varm_GP,
+            obj_combal_defined=self.tc.defined("OBJ_COMBAL"),
+            vart=self.env.vart_GP,
+            micro=self.env.micro,
+            mi_agc_defined=self.tc.defined("MI_AGC"),
             cufscal=self.env.cufscal,
-            model_name=self.env.model_name,
             eq=self.env.eq,
             rpt_flots=self.env.rpt_flots,
             solans=self.env.solans,
+            bencost=self.env.bencost,
+            discshift=self.env.discshift,
             eqe_ucrtp_defined=self.tc.defined("EQE_UCRTP"),
             eq_g_ucmax_not_defined=not self.tc.defined(f"{self.env.eq}G_UCMAX"),
         )
 
-    def exec_label_report_part1(
+    def exec_label_report(
         self: RptliteRpt,
         config: RptliteRptConfig,
-        sow: str,
-        sysprefix: str,
-        sensis: str,
-        stages: str,
-        var: str,
-        v: str,
-        pgprim: str,
-        rtp_ffcs_defined: bool,
-        etl: str,
-        capjd: str,
-        capwd: str,
-        timesed: str,
-        obj: str,
-        varcost: str,
-        vnret_defined: bool,
-        varv: str,
-        sws: str,
-        bencost: str,
-        varm: str,
-        mx: str,
-        discshift: float,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rptlite_rpt_part1(
-                config=config,
-                sow=sow,
-                sysprefix=sysprefix,
-                sensis=sensis,
-                stages=stages,
-                var=var,
-                v=v,
-                pgprim=pgprim,
-                rtp_ffcs_defined=rtp_ffcs_defined,
-                bencost=bencost,
-                etl=etl,
-                capjd=capjd,
-                capwd=capwd,
-                timesed=timesed,
-                obj=obj,
-                varcost=varcost,
-                vnret_defined=vnret_defined,
-                varv=varv,
-                sws=sws,
-                varm=varm,
-                mx=mx,
-                discshift=discshift,
-            ),
-        )
-
-    def exec_label_report_part2(
-        self: RptliteRpt,
-        config: RptliteRptConfig,
-        sow: str,
+        sow: SowGPType,
         sysprefix: str,
         sensis: str,
         var_uc: str,
@@ -764,50 +697,81 @@ class RptliteRpt(GamsClass):
         obmac: str,
         abs_: str,
         var: str,
+        v: str,
+        pgprim: str,
+        rtp_ffcs_defined: bool,
+        etl: str,
+        capjd: ImplicitParameter | Number,
+        capwd: ImplicitParameter | Number,
+        timesed: str,
+        obj: str,
+        varcost: str,
         vnret_defined: bool,
-        sws: str,
-        vart: str,
-        cufscal: str,
-        model_name: str,
+        invlif: str,
+        anncost: str,
+        varv: tuple[str, ImplicitSet | None],
+        sws: tuple[SET_OR_ALIAS, ...] | tuple[()],
+        varm: tuple[str, ImplicitSet | None],
+        obj_combal_defined: bool,
+        vart: tuple[str, ImplicitSet | tuple[ImplicitSet, ImplicitParameter] | None],
+        micro: str,
+        mi_agc_defined: bool,
+        cufscal: int,
         eq: str,
         rpt_flots: str,
         solans: str,
+        bencost: str,
+        discshift: float,
         eqe_ucrtp_defined: bool,
         eq_g_ucmax_not_defined: bool,
     ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rptlite_rpt_part2(
-                config=config,
-                sow=sow,
-                sysprefix=sysprefix,
-                sensis=sensis,
-                var_uc=var_uc,
-                stages=stages,
-                obmac=obmac,
-                abs_=abs_,
-                var=var,
-                vnret_defined=vnret_defined,
-                sws=sws,
-                vart=vart,
-                cufscal=cufscal,
-                model_name=model_name,
-                eq=eq,
-                rpt_flots=rpt_flots,
-                solans=solans,
-                eqe_ucrtp_defined=eqe_ucrtp_defined,
-                eq_g_ucmax_not_defined=eq_g_ucmax_not_defined,
-            ),
+        rptlite_rpt_GP(
+            g=self.tc,
+            config=config,
+            sow=sow,
+            sysprefix=sysprefix,
+            sensis=sensis,
+            var_uc=var_uc,
+            stages=stages,
+            obmac=obmac,
+            abs_=abs_,
+            var=var,
+            v=v,
+            pgprim=pgprim,
+            rtp_ffcs_defined=rtp_ffcs_defined,
+            etl=etl,
+            capjd=capjd,
+            capwd=capwd,
+            timesed=timesed,
+            obj=obj,
+            varcost=varcost,
+            vnret_defined=vnret_defined,
+            invlif=invlif,
+            anncost=anncost,
+            varv=varv,
+            sws=sws,
+            varm=varm,
+            obj_combal_defined=obj_combal_defined,
+            vart=vart,
+            micro=micro,
+            mi_agc_defined=mi_agc_defined,
+            cufscal=cufscal,
+            eq=eq,
+            rpt_flots=rpt_flots,
+            solans=solans,
+            bencost=bencost,
+            discshift=discshift,
+            eqe_ucrtp_defined=eqe_ucrtp_defined,
+            eq_g_ucmax_not_defined=eq_g_ucmax_not_defined,
         )
 
-    def exec1(self: RptliteRpt, rpt_flots: bool) -> None:
+    def exec1(self: RptliteRpt) -> None:
+        self.tc.rpt_opt["FLO", "1"] = 1
+
+    def exec2(self: RptliteRpt) -> None:
         g = self.tc
 
         rpt_opt, item, j = g.rpt_opt, g.item, g.j
-
-        if rpt_flots:
-            rpt_opt["FLO", "1"] = 1
 
         rpt_opt[item, j].where[rpt_opt[item, j] == 0] = 0
         rpt_opt["FLO", "1"].where[rpt_opt["FLO", "3"]] = 1
@@ -866,10 +830,11 @@ class RptliteRpt(GamsClass):
         self.tc.coef_rtp.setRecords(None)
 
 
-def rptlite_rpt(
+def rptlite_rpt_GP(
     *,
+    g: TimesModelClass,
     config: RptliteRptConfig,
-    sow: str,
+    sow: SowGPType,
     sysprefix: str,
     sensis: str,
     var_uc: str,
@@ -881,310 +846,189 @@ def rptlite_rpt(
     pgprim: str,
     rtp_ffcs_defined: bool,
     etl: str,
-    capjd: str,
-    capwd: str,
+    capjd: ImplicitParameter | Number,
+    capwd: ImplicitParameter | Number,
     timesed: str,
     obj: str,
     varcost: str,
     vnret_defined: bool,
     invlif: str,
     anncost: str,
-    varv: str,
-    sws: str,
-    varm: str,
+    varv: tuple[str, ImplicitSet | None],
+    sws: tuple[SET_OR_ALIAS, ...] | tuple[()],
+    varm: tuple[str, ImplicitSet | None],
     obj_combal_defined: bool,
-    vart: str,
+    vart: tuple[str, ImplicitSet | tuple[ImplicitSet, ImplicitParameter] | None],
     micro: str,
     mi_agc_defined: bool,
-    cufscal: str,
-    model_name: str,
+    cufscal: int,
     eq: str,
     rpt_flots: str,
     solans: str,
     bencost: str,
-    mx: str,
     discshift: float,
     eqe_ucrtp_defined: bool,
     eq_g_ucmax_not_defined: bool,
-) -> str:
-    """Legacy GAMS text of the rptlite.rpt REPORT block, cost_ann.rpt included.
-
-    Kept for solve.stc, which embeds the whole block into a GAMS ``LOOP`` it
-    builds itself. :class:`RptliteRpt` instead emits part 1, runs the translated
-    :class:`~core.cost_ann_rpt.CostAnnRpt` and then emits part 2.
-
-    TODO: drop once solve.stc is translated. Also drops the need for arg3 to
-    carry raw GAMS text (e.g. "'1',") for this function, and thus the
-    ``.strip("',")`` adapter in :meth:`RptliteRpt._label_report`.
-    """
-    arg1 = next(iter(config.arg1), "")
-    arg3_raw = next(iter(config.arg3), "")
-    arg3 = f"{arg3_raw.name}," if isinstance(arg3_raw, (Set | Alias)) else arg3_raw
-
-    return (
-        rptlite_rpt_part1(
-            config=config,
-            sow=sow,
-            sysprefix=sysprefix,
-            sensis=sensis,
-            stages=stages,
-            var=var,
-            v=v,
-            pgprim=pgprim,
-            rtp_ffcs_defined=rtp_ffcs_defined,
-            etl=etl,
-            capjd=capjd,
-            capwd=capwd,
-            timesed=timesed,
-            obj=obj,
-            varcost=varcost,
-            vnret_defined=vnret_defined,
-            varv=varv,
-            sws=sws,
-            varm=varm,
-            bencost=bencost,
-            mx=mx,
-            discshift=discshift,
-        )
-        + cost_ann_rpt(
-            arg1=arg1,
-            arg2=arg3,
-            stages=stages,
-            etl=etl,
-            invlif=invlif,
-            anncost=anncost,
-            sysprefix=sysprefix,
-            pgprim=pgprim,
-            tpulse=tpulse_expression(obj=obj, varcost=varcost),
-            is_vnret_defined=vnret_defined,
-            varv=varv,
-            sws=sws,
-            varm=varm,
-            is_obj_combal_defined=obj_combal_defined,
-            sow=sow,
-            var=var,
-            vart=vart,
-            micro=micro,
-            is_mi_agc_defined=mi_agc_defined,
-        )
-        + rptlite_rpt_part2(
-            config=config,
-            sow=sow,
-            sysprefix=sysprefix,
-            sensis=sensis,
-            var_uc=var_uc,
-            stages=stages,
-            obmac=obmac,
-            abs_=abs_,
-            var=var,
-            vnret_defined=vnret_defined,
-            sws=sws,
-            vart=vart,
-            cufscal=cufscal,
-            model_name=model_name,
-            eq=eq,
-            rpt_flots=rpt_flots,
-            solans=solans,
-            eqe_ucrtp_defined=eqe_ucrtp_defined,
-            eq_g_ucmax_not_defined=eq_g_ucmax_not_defined,
-        )
-    )
-
-
-def tpulse_expression(obj: str, varcost: str) -> str:
-    """%TPULSE% of rptlite.rpt as passed on to cost_ann.rpt."""
-    if varcost.upper() == "LIN":
-        return "Y_EOH$OBJ_LINT(R,T,Y_EOH,CUR),OBJ_LINT(R,T,Y_EOH,CUR)*"
-    if obj.upper() == "LIN":
-        return "TPULSEYR(T,Y_EOH),TPULSE(T,Y_EOH)*OBJ_DISC(R,Y_EOH,CUR)*"
-    if obj.upper() == "ALT":
-        return "PERIODYR(T,Y_EOH),OBJ_DISC(R,Y_EOH,CUR)* OBJ_ALTV(R,T)*"
-    return "PERIODYR(T,Y_EOH),OBJ_DISC(R,Y_EOH,CUR)*"
-
-
-def rptlite_rpt_part1(
-    *,
-    config: RptliteRptConfig,
-    sow: str,
-    sysprefix: str,
-    sensis: str,
-    stages: str,
-    var: str,
-    v: str,
-    pgprim: str,
-    rtp_ffcs_defined: bool,
-    etl: str,
-    capjd: str,
-    capwd: str,
-    timesed: str,
-    obj: str,
-    varcost: str,
-    vnret_defined: bool,
-    varv: str,
-    sws: str,
-    varm: str,
-    bencost: str,
-    mx: str,
-    discshift: float,
-) -> str:
-    """rptlite.rpt REPORT block up to the annual cost calculation."""
-    arg1 = next(iter(config.arg1), "")
-    arg3_raw = next(iter(config.arg3), "")
-    arg3 = f"{arg3_raw.name}," if isinstance(arg3_raw, (Set | Alias)) else arg3_raw
-
-    return rf"""
-*------------------------------------------------------------------------------
-* Reports based on SOW-specific values
-*------------------------------------------------------------------------------
-* Calculation of solution values for (due to reduction) substituted flows
-*------------------------------------------------------------------------------
-  OPTION CLEAR=PAR_FLO,CLEAR=PAR_FLOM;
-
-{
-        sol_flo_red(
-            arg1="PAR_FLO",
-            arg2="",
-            arg3=".L",
-            v=v,
-            pgprim=pgprim,
-            sow=sow,
-            rtp_ffcs_defined=rtp_ffcs_defined,
-        )
-    }
-{
-        sol_flo_red(
-            arg1="PAR_FLO",
-            arg2="M",
-            arg3=".M",
-            v=v,
-            pgprim=pgprim,
-            sow=sow,
-            rtp_ffcs_defined=rtp_ffcs_defined,
-        )
-    }
-{sol_ire_rpt(v=v, sow=sow, mx=mx, rtp_ffcs_defined=rtp_ffcs_defined)}
-
-*------------------------------------------------------------------------------
-* Objective function
-*------------------------------------------------------------------------------
-  OPTION CLEAR=COEF_OBJINV;
-
-{
-        rpt_obj_rpt(
-            arg1=arg1,
-            arg2=arg3,
-            arg3=sow,
-            arg4=sysprefix,
-            stages=stages,
-            sysprefix=sysprefix,
-            etl=etl,
-            capjd=capjd,
-            capwd=capwd,
-            var=var,
-            varv=varv,
-            varm=varm,
-            sws=sws,
-            pgprim=pgprim,
-            bencost=bencost,
-            timesed=timesed,
-            obj=obj,
-            varcost=varcost,
-            discshift=discshift,
-            vnret_defined=vnret_defined,
-        )
-    }
-
-* Calculation of annual costs
-"""
-
-
-def rptlite_rpt_part2(
-    *,
-    config: RptliteRptConfig,
-    sow: str,
-    sysprefix: str,
-    sensis: str,
-    var_uc: str,
-    stages: str,
-    obmac: str,
-    abs_: str,
-    var: str,
-    vnret_defined: bool,
-    sws: str,
-    vart: str,
-    cufscal: str,
-    model_name: str,
-    eq: str,
-    rpt_flots: str,
-    solans: str,
-    eqe_ucrtp_defined: bool,
-    eq_g_ucmax_not_defined: bool,
-) -> str:
-    """rptlite.rpt REPORT block from the miscellaneous reportings onwards."""
+) -> None:
+    """The rptlite.rpt REPORT block."""
     sensis_yes = sensis.upper() == "YES"
     var_uc_yes = var_uc == "YES"
     stages_yes = stages == "YES"
-    obmac_yes = obmac.upper() == "YES"
     abs_yes = abs_.upper() == "YES"
-    arg1 = next(iter(config.arg1), "")
-    arg3_raw = next(iter(config.arg3), "")
-    arg3 = f"{arg3_raw.name}," if isinstance(arg3_raw, (Set | Alias)) else arg3_raw
+    arg1 = config.arg1
+    arg3 = config.arg3
 
-    return rf"""
-* Miscellaneous reportings
-{
-        rptmisc_rpt(
-            arg1=arg1,
-            arg2=arg3,
-            arg3=sow,
-            arg4=sws,
-            arg5=sow,
-            var=var,
-            cufscal=cufscal,
-            sysprefix=sysprefix,
-            model_name=model_name,
-            vart=vart,
-            sws=sws,
-            eq=eq,
-            if_defined_vnret=vnret_defined,
-            rpt_flots=rpt_flots,
-            stages=stages,
-            if_defined_eqe_ucrtp=eqe_ucrtp_defined,
-            var_uc=var_uc,
-            if_not_defined_eq_g_ucmax=eq_g_ucmax_not_defined,
-            solans=solans,
+    # *------------------------------------------------------------------------------
+    # * Reports based on SOW-specific values
+    # *------------------------------------------------------------------------------
+    # * Calculation of solution values for (due to reduction) substituted flows
+    # *------------------------------------------------------------------------------
+    g.par_flo.setRecords(None)
+    g.par_flom.setRecords(None)
+
+    sol_flo_red_GP(
+        g=g,
+        config=SolFloRedConfig(arg1="PAR_FLO", arg2="", arg3=".L"),
+        v=v,
+        pgprim=pgprim,
+        sow=sow,
+        rtp_ffcs_defined=rtp_ffcs_defined,
+    )
+    sol_flo_red_GP(
+        g=g,
+        config=SolFloRedConfig(arg1="PAR_FLO", arg2="M", arg3=".M"),
+        v=v,
+        pgprim=pgprim,
+        sow=sow,
+        rtp_ffcs_defined=rtp_ffcs_defined,
+    )
+    sol_ire_rpt_GP(
+        g=g,
+        config=SolIreRptConfig(),
+        v=v,
+        sow=sow,
+        rtp_ffcs_defined=rtp_ffcs_defined,
+    )
+
+    # *------------------------------------------------------------------------------
+    # * Objective function
+    # *------------------------------------------------------------------------------
+    g.coef_objinv.setRecords(None)
+
+    rpt_obj_rpt_GP(
+        g=g,
+        cc=RptObjRptConfig(arg1=arg1, arg2=arg3, arg3=sow, arg4=sysprefix),
+        stages=stages,
+        sysprefix=sysprefix,
+        etl=etl,
+        capjd=capjd,
+        capwd=capwd,
+        var=var,
+        varv=varv,
+        varm=varm,
+        sws=sws,
+        pgprim=pgprim,
+        bencost=bencost,
+        timesed=timesed,
+        obj=obj,
+        varcost=varcost,
+        discshift=discshift,
+        is_vnret_defined=vnret_defined,
+    )
+
+    # * Calculation of annual costs
+    cost_ann_rpt_GP(
+        g=g,
+        cc=CostAnnRptConfig(arg1=arg1, arg2=arg3),
+        stages=stages,
+        etl=etl,
+        invlif=invlif,
+        anncost=anncost,
+        sysprefix=sysprefix,
+        pgprim=pgprim,
+        tpulse_GP=set_tpulse_GP(g=g, varcost=varcost, obj=obj),
+        is_vnret_defined=vnret_defined,
+        varv=varv,
+        sws=sws,
+        varm=varm,
+        is_obj_combal_defined=obj_combal_defined,
+        sow=sow,
+        var=var,
+        vart=vart,
+        micro=micro,
+        is_mi_agc_defined=mi_agc_defined,
+    )
+
+    # * Miscellaneous reportings
+    rptmisc_rpt_GP(
+        g=g,
+        cc=RptmiscRptConfig(arg1=arg1, arg2=arg3, arg3=sow, arg4=sws, arg5=sow),
+        var=var,
+        cufscal=cufscal,
+        sysprefix=sysprefix,
+        vart=vart,
+        sws=sws,
+        sow=sow,
+        eq=eq,
+        if_defined_vnret=vnret_defined,
+        rpt_flots=rpt_flots,
+        stages=stages,
+        if_defined_eqe_ucrtp=eqe_ucrtp_defined,
+        var_uc=var_uc,
+        if_not_defined_eq_g_ucmax=eq_g_ucmax_not_defined,
+        solans=solans,
+    )
+
+    # * Add aggregation levels
+    if not sensis_yes:
+        agg_out = g.get_parameter(f"{arg1}AGG_OUT")
+        with Loop(g.nrgtype):
+            g.z[...] = g.rpt_opt[g.nrgtype, "1"]
+            with If(g.z):
+                g.par_rtcs[g.RtcsVarc[g.r, g.t, g.c, g.s]].where[
+                    g.NrgTmap[g.r, g.nrgtype, g.c]
+                ] = agg_out[*arg3, g.r, g.t, g.c, g.s] / g.g_yrfr[g.r, g.s] / g.z
+
+    if not var_uc_yes:
+        for eq_prefix in ("EQE", "EQG", "EQL"):
+            par_uc_rpt_GP(
+                g,
+                ParUcRptConfig(arg1="SM", arg2=eq_prefix, arg3=arg1, arg4=arg3),
+            )
+
+    if stages_yes:
+        g.reg_wobj[g.r, g.item, g.cur] = sparse(
+            Sum(
+                g.w.where[g.sreg_wobj[g.w, g.r, g.item, g.cur]],
+                g.sw_prob[g.w] * g.sreg_wobj[g.w, g.r, g.item, g.cur],
+            )
         )
-    }
-
-* Add aggregation levels
-{
-        rf'''LOOP(NRG_TYPE,Z=RPT_OPT(NRG_TYPE,'1'); IF(Z,PAR_RTCS(RTCS_VARC(R,T,C,S))$NRG_TMAP(R,NRG_TYPE,C)={arg1}AGG_OUT({arg3}R,T,C,S)/G_YRFR(R,S)/Z));'''
-        if not sensis_yes
-        else ""
-    }
-
-{"" if var_uc_yes else par_uc_rpt(arg1="SM", arg2="EQE", arg3=arg1, arg4=arg3)}
-{"" if var_uc_yes else par_uc_rpt(arg1="SM", arg2="EQG", arg3=arg1, arg4=arg3)}
-{"" if var_uc_yes else par_uc_rpt(arg1="SM", arg2="EQL", arg3=arg1, arg4=arg3)}
-
-{
-        r'''REG_WOBJ(R,ITEM,CUR) $= SUM(W$SREG_WOBJ(W,R,ITEM,CUR),SW_PROB(W)*SREG_WOBJ(W,R,ITEM,CUR));'''
-        if stages_yes
-        else (
-            rf'''REG_WOBJ(R,ITEM,CUR) $= {arg1}REG_WOBJ({arg3}R,ITEM,CUR);'''
-            if stages.upper() != "YES"
-            else ""
+    elif stages.upper() != "YES":
+        arg1_reg_wobj = g.get_parameter(f"{arg1}REG_WOBJ")
+        g.reg_wobj[g.r, g.item, g.cur] = sparse(
+            arg1_reg_wobj[*arg3, g.r, g.item, g.cur]
         )
-    }
 
-{"$ONDOTL" if obmac_yes else ""}
+    # $IFI %OBMAC%==YES $ONDOTL: GAMSPy emits $onDotL around every statement
 
-{
-        rf'''Z=RPT_OPT('RATE','1'); IF(Z,TRACKPC(BS_BSC)=YES; TRACKPC(BS_STGP(R,P),C)$=BS_RTYPE(R,C));
-{arg1}P_OUT({arg3}RTP(R,T,P),C,S)$(PRC_TS(R,P,S)$BS_COMTS(R,C,S)$TRACKPC(R,P,C)$Z)=SUM(RTP_VINTYR(R,V,T,P),{macro.var_bs.var_bsfsp("R", "V", "T", "P", "C", "S")}+{macro.var_bs.var_bsfnsp("R", "V", "T", "P", "C", "S")})*PRC_CAPACT(R,P)/Z;'''
-        if abs_yes
-        else ""
-    }
+    if abs_yes:
+        p_out = g.get_parameter(f"{arg1}P_OUT")
+        g.z[...] = g.rpt_opt["RATE", "1"]
+        with If(g.z):
+            g.Trackpc[g.BsBsc[g.r, g.p, g.c]] = True
+            g.Trackpc[g.BsStgp[g.r, g.p], g.c] = sparse(g.bs_rtype[g.r, g.c])
+        p_out[*arg3, g.Rtp[g.r, g.t, g.p], g.c, g.s].where[
+            g.PrcTs[g.r, g.p, g.s].where[
+                g.BsComts[g.r, g.c, g.s].where[g.Trackpc[g.r, g.p, g.c].where[g.z]]
+            ]
+        ] = (
+            Sum(
+                g.RtpVintyr[g.r, g.v, g.t, g.p],
+                macro.var_bs.var_bsfsp_GP(g.r, g.v, g.t, g.p, g.c, g.s)
+                + macro.var_bs.var_bsfnsp_GP(g.r, g.v, g.t, g.p, g.c, g.s),
+            )
+            * g.prc_capact[g.r, g.p]
+            / g.z
+        )
 
-OPTION CLEAR=TRACKPC;
-"""
+    g.Trackpc.setRecords(None)

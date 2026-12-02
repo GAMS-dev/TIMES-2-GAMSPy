@@ -113,10 +113,11 @@ class EqstgfloMod(GamsClass):
 
         eq_stg[Rtpc[*r_t, p, c], s, *swt].where[
             (stginout_bnd[r, t, p, c, s, cc.arg3] != cc.arg4).where[
-                PrcVint[r, p] + (~RpcsVar[r, p, c, s])
-                & RpsPrcts[r, p, s]
-                & RpcStg[r, p, c]
-                & stginout_bnd[r, t, p, c, s, cc.arg3]
+                (PrcVint[r, p] + (~RpcsVar[r, p, c, s])).where[
+                    RpsPrcts[r, p, s].where[
+                        RpcStg[r, p, c].where[stginout_bnd[r, t, p, c, s, cc.arg3]]
+                    ]
+                ]
             ]
         ] = generate_equation(
             Sum(  # sum over all possible flow variables at process TS-level

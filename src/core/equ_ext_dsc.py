@@ -95,7 +95,7 @@ class EquExtDsc(GamsClass):
         eq_dscncap_final, dscncap_swt = macro.EQ_DSCNCAP_GP(
             self.env.eq, self.env.swt_GP
         )
-        eq_dscncap_final[Rtp[*r_t, p, *dscncap_swt]].where[PrcDscncap[r, p]] = VAR_NCAP[
+        eq_dscncap_final[Rtp[*r_t, p], *dscncap_swt].where[PrcDscncap[r, p]] = VAR_NCAP[
             r, t, p, *sow
         ] == (
             Sum(
@@ -105,7 +105,7 @@ class EquExtDsc(GamsClass):
             + VAR_SNCAP[r, t, p, *sow].where[ncap_semi[r, t, p]]
         )
         eq_dscone_final, dscone_swt = macro.EQ_DSCONE_GP(self.env.eq, self.env.swt_GP)
-        eq_dscone_final[Rtp[*r_t, p, *dscone_swt]].where[
+        eq_dscone_final[Rtp[*r_t, p], *dscone_swt].where[
             ncap_disc[r, t, p, "0"].where[PrcDscncap[r, p]]
         ] = (
             Sum(

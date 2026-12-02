@@ -10,20 +10,42 @@
 from __future__ import annotations
 
 import logging
+import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from gamspy import Domain, Else, If, Loop, Model, Ord, Parameter, Set, Smax
-from gamspy.math import Max, abs, aggregate
+from gamspy import (
+    Card,
+    Domain,
+    Else,
+    ElseIf,
+    If,
+    Loop,
+    Model,
+    Ord,
+    Parameter,
+    Problem,
+    Set,
+    Smax,
+    SpecialValues,
+    Sum,
+)
+from gamspy.math import Max, Min, Round, abs, aggregate, log
 
 from core.base_class import GamsClass
-from core.clearsol_stp import clearsol_stp
-from core.ddfupd_msa import ddfupd_msa, ddfupd_msa_GP
-from core.preppm_msa import preppm_msa_label_tolp
+from core.clearsol_stp import clearsol_stp_GP
+from core.ddfupd_msa import ddfupd_msa_GP
+from core.preppm_msa import preppm_msa_label_tolp_GP
 from core.rptlite_rpt import RptliteRpt, RptliteRptConfig
-from core.solprep_msa import solprep_msa
-from core.writeddf_msa import writeddf_msa
+from core.solprep_msa import SolprepMsaConfig, solprep_msa_GP
+from core.solve_mod import solver_for_method, write_run_solver_options
+from core.writeddf_msa import writeddf_msa_GP
 
 if TYPE_CHECKING:
+    from gamspy import Number
+    from gamspy._symbols.implicits import ImplicitParameter, ImplicitSet
+
+    from core.utils import SET_OR_ALIAS, SowGPType, TpulseType
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
 
@@ -46,7 +68,7 @@ class SolveMsa(GamsClass):
         self.env = env.fork()
         self._sub_modules = {}
         self.tc = tc
-        self.arg1 = arg1
+        self.arg1 = arg1  # Never used
         self.compile()
 
     def compile(self) -> None:
@@ -61,45 +83,37 @@ class SolveMsa(GamsClass):
             self.tc.enqueue(self.exec_policy)
         else:
             self.tc.enqueue(self.exec2)
-            if self.env.objann.upper() != "YES":
-                pass
-            else:
+            if self.env.objann.upper() == "YES":
                 self.tc.enqueue(
                     self.exec3,
-                    model_name=self.env.model_name,
                     msa=self.env.msa,
                     v=self.env.v,
                     pgprim=self.env.pgprim,
-                    sow=self.env.sow,
+                    sow=self.env.sow_GP,
                     rtp_ffcs_defined=self.tc.defined("RTP_FFCS"),
                     stages=self.env.stages,
                     etl=self.env.etl,
                     invlif=self.env.invlif,
                     anncost=self.env.anncost,
-                    mx=self.env.mx,
                     sysprefix=self.env.sysprefix,
-                    tpulse=self.env.tpulse,
+                    tpulse=self.env.tpulse_GP,
                     is_vnret_defined=self.tc.defined("VNRET"),
-                    varv=self.env.varv,
-                    sws=self.env.sws,
-                    varm=self.env.varm,
+                    varv=self.env.varv_GP,
+                    sws=self.env.sws_GP,
+                    varm=self.env.varm_GP,
                     is_obj_combal_defined=self.tc.defined("OBJ_COMBAL"),
                     var=self.env.var,
-                    vart=self.env.vart,
+                    vart=self.env.vart_GP,
                     micro=self.env.micro,
                     is_mi_agc_defined=self.tc.defined("MI_AGC"),
-                    capjd=self.env.capjd,
-                    capwd=self.env.capwd,
+                    capjd=self.env.capjd_GP,
+                    capwd=self.env.capwd_GP,
                     timesed=self.env.timesed,
                     obj=self.env.obj,
                     varcost=self.env.varcost,
-                    vnret_defined=self.tc.defined("VNRET"),
-                    is_tm_catt_defined=self.tc.defined("TM-CATT"),
+                    is_tm_catt_defined=self.tc.defined("TM_CATT"),
                     is_dam_cost_defined=self.tc.defined("DAM_COST"),
-                    cli=self.env.cli,
                     solveda=self.env.solveda,
-                    scum=self.env.scum,
-                    sw_notags=self.env.sw_notags,
                     objann=self.env.objann,
                     dflbl=self.env.dflbl,
                     bencost=self.env.bencost,
@@ -110,43 +124,38 @@ class SolveMsa(GamsClass):
         self.tc.enqueue(
             self.exec_negishi_iteration,
             msa=self.env.msa,
-            model_name=self.env.model_name,
             is_tm_catt_defined=self.tc.defined("TM_CATT"),
             var=self.env.var,
-            sow=self.env.sow,
+            sow=self.env.sow_GP,
             eq=self.env.eq,
-            swt=self.env.swt,
+            swt=self.env.swt_GP,
             cli=self.env.cli,
             abs_=self.env.abs,
             macro=self.env.macro,
             stages=self.env.stages,
             v=self.env.v,
-            mx=self.env.mx,
             pgprim=self.env.pgprim,
             rtp_ffcs_defined=self.tc.defined("RTP_FFCS"),
             etl=self.env.etl,
             invlif=self.env.invlif,
             anncost=self.env.anncost,
             sysprefix=self.env.sysprefix,
-            tpulse=self.env.tpulse,
+            tpulse=self.env.tpulse_GP,
             is_vnret_defined=self.tc.defined("VNRET"),
-            varv=self.env.varv,
-            sws=self.env.sws,
-            varm=self.env.varm,
+            varv=self.env.varv_GP,
+            sws=self.env.sws_GP,
+            varm=self.env.varm_GP,
             is_obj_combal_defined=self.tc.defined("OBJ_COMBAL"),
-            vart=self.env.vart,
+            vart=self.env.vart_GP,
             micro=self.env.micro,
             is_mi_agc_defined=self.tc.defined("MI_AGC"),
-            capjd=self.env.capjd,
-            capwd=self.env.capwd,
+            capjd=self.env.capjd_GP,
+            capwd=self.env.capwd_GP,
             timesed=self.env.timesed,
             obj=self.env.obj,
             varcost=self.env.varcost,
-            vnret_defined=self.tc.defined("VNRET"),
             is_dam_cost_defined=self.tc.defined("DAM_COST"),
             solveda=self.env.solveda,
-            scum=self.env.scum,
-            sw_notags=self.env.sw_notags,
             objann=self.env.objann,
             dflbl=self.env.dflbl,
             bencost=self.env.bencost,
@@ -158,45 +167,47 @@ class SolveMsa(GamsClass):
             RptliteRpt(
                 self.tc,
                 self.env,
-                config=RptliteRptConfig(arg4=("NO",)),
+                config=RptliteRptConfig(arg4="NO"),
             )
         )
 
         if self.env.qsf.upper() == "YES":
             self.tc.enqueue(
-                self.exex_solprep_msa,
+                solprep_msa_GP,
+                module=self,
+                cc=SolprepMsaConfig(arg1="OUT"),
                 msa=self.env.msa,
                 v=self.env.v,
                 pgprim=self.env.pgprim,
-                sow=self.env.sow,
-                rtp_ffcs_defined=self.tc.defined("RTP_FFCS"),
+                sow=self.env.sow_GP,
                 stages=self.env.stages,
                 etl=self.env.etl,
                 invlif=self.env.invlif,
                 anncost=self.env.anncost,
                 sysprefix=self.env.sysprefix,
-                mx=self.env.mx,
-                tpulse=self.env.tpulse,
-                is_vnret_defined=self.tc.defined("VNRET"),
-                varv=self.env.varv,
-                sws=self.env.sws,
-                varm=self.env.varm,
+                tpulse=self.env.tpulse_GP,
+                varv=self.env.varv_GP,
+                sws=self.env.sws_GP,
+                varm=self.env.varm_GP,
                 var=self.env.var,
-                vart=self.env.vart,
+                vart=self.env.vart_GP,
                 micro=self.env.micro,
-                capjd=self.env.capjd,
-                capwd=self.env.capjd,
+                capjd=self.env.capjd_GP,
+                capwd=self.env.capwd_GP,
                 timesed=self.env.timesed,
                 obj=self.env.obj,
                 varcost=self.env.varcost,
-                cli=self.env.cli,
                 solveda=self.env.solveda,
-                scum=self.env.scum,
-                sw_notags=self.env.sw_notags,
                 objann=self.env.objann,
                 dflbl=self.env.dflbl,
                 bencost=self.env.bencost,
                 discshift=self.env.discshift,
+                rtp_ffcs_defined=self.tc.defined("RTP_FFCS"),
+                is_vnret_defined=self.tc.defined("VNRET"),
+                is_obj_combal_defined=self.tc.defined("OBJ_COMBAL"),
+                is_mi_agc_defined=self.tc.defined("MI_AGC"),
+                is_tm_catt_defined=self.tc.defined("TM_CATT"),
+                is_dam_cost_defined=self.tc.defined("DAM_COST"),
             )
 
         if self.env.msa.upper() != "CSA":
@@ -204,125 +215,26 @@ class SolveMsa(GamsClass):
 
         self.tc.enqueue(self.exec_calc_ivetol)
 
-        self.tc.enqueue(self.exex_writeddf_msa)
+        self.tc.enqueue(self.exec_writeddf_msa)
 
-    def exex_writeddf_msa(self) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=writeddf_msa(arg1="MSADDF", arg2="PAR_GRGDP"),
-        )
-
-    def exex_solprep_msa(
-        self: SolveMsa,
-        msa: str,
-        v: str,
-        pgprim: str,
-        sow: str,
-        rtp_ffcs_defined: bool,
-        stages: str,
-        etl: str,
-        invlif: str,
-        anncost: str,
-        sysprefix: str,
-        tpulse: str,
-        is_vnret_defined: bool,
-        varv: str,
-        sws: str,
-        varm: str,
-        var: str,
-        vart: str,
-        micro: str,
-        capjd: str,
-        capwd: str,
-        timesed: str,
-        obj: str,
-        varcost: str,
-        cli: str,
-        solveda: str,
-        scum: str,
-        sw_notags: str,
-        mx: str,
-        objann: str,
-        dflbl: str,
-        bencost: str,
-        discshift: float,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=solprep_msa(
-                arg1="OUT",
-                arg2="",
-                msa=msa,
-                v=v,
-                pgprim=pgprim,
-                sow=sow,
-                rtp_ffcs_defined=rtp_ffcs_defined,
-                stages=stages,
-                etl=etl,
-                mx=mx,
-                invlif=invlif,
-                anncost=anncost,
-                sysprefix=sysprefix,
-                tpulse=tpulse,
-                is_vnret_defined=is_vnret_defined,
-                varv=varv,
-                sws=sws,
-                varm=varm,
-                is_obj_combal_defined=self.tc.defined("OBJ_COMBAL"),
-                var=var,
-                vart=vart,
-                micro=micro,
-                is_mi_agc_defined=self.tc.defined("MI_AGC"),
-                capjd=capjd,
-                capwd=capwd,
-                timesed=timesed,
-                obj=obj,
-                varcost=varcost,
-                vnret_defined=self.tc.defined("VNRET"),
-                is_tm_catt_defined=self.tc.defined("TM-CATT"),
-                is_dam_cost_defined=self.tc.defined("DAM_COST"),
-                cli=cli,
-                solveda=solveda,
-                scum=scum,
-                sw_notags=sw_notags,
-                objann=objann,
-                dflbl=dflbl,
-                bencost=bencost,
-                discshift=discshift,
-            ),
-        )
+    def exec_writeddf_msa(self) -> None:
+        # $BATINCLUDE writeddf.msa MSADDF PAR_GRGDP
+        writeddf_msa_GP(self.tc, path=Path("MSADDF.DD"), gr=self.tc.par_grgdp)
 
     def exec_tm_ycheck(self) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code="TM_YCHECK(R) = TM_IVETOL(R); TM_IVETOL(R)=MAX(1,TM_IVETOL(R));",
-        )
+        g = self.tc
+        g.tm_ycheck[g.r] = g.tm_ivetol[g.r]
+        g.tm_ivetol[g.r] = Max(1.0, g.tm_ivetol[g.r])
 
     def comp1(self: SolveMsa, is_tm_catt_defined: bool) -> None:
         g = self.tc
         m = g.container
-        # ABORT$EXECERROR and SOLPRINT/SOLVELINK/DECIMALS are GAMS
-        # constructs with no GAMSPy equivalent reachable outside a native
-        # SOLVE (GAMSPy runs every SOLVE as its own GAMS job, so neither an
-        # ABORT nor an OPTION statement here can reach it -- see
-        # solve_stp.py's BRATIO/SOLVEOPT note; every other ABORT in this
-        # codebase is likewise left raw). Emitted verbatim to keep the
-        # generated source in step with solve.msa.
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code="""
-* Abort execution if execute errors
-  ABORT$EXECERROR '*** ERRORS IN EXECUTION ***'
-
-  OPTION SOLPRINT = OFF;
-  OPTION SOLVELINK = 1;
-  OPTION DECIMALS = 5;
-""",
-        )
+        # * Abort execution if execute errors
+        # ABORT$EXECERROR -- GAMSPy raises on execution errors itself
+        # OPTION SOLPRINT = OFF; -- report_solution=0 on every solve below
+        # OPTION SOLVELINK = 1; -- solver process/memory handling only; GAMSPy
+        # has no SOLVELINK=1 (solve_link_type offers only disk=2/memory=5)
+        # OPTION DECIMALS = 5; -- display-only, no GAMSPy equivalent
 
         equations = [
             g.eq_util,
@@ -351,14 +263,10 @@ class SolveMsa(GamsClass):
             sense="MAX",
             objective=g.VAR_UTIL,
         )
-        # MCE.MODELSTAT/.SOLVESTAT/.OPTFILE are GAMS model suffixes with no
-        # GAMSPy equivalent (status/solve_status are read-only post-solve
-        # outputs, and optfile has no per-model setter) -- emitted verbatim
-        # to keep the generated source in step with solve.msa.
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code="MCE.MODELSTAT=0; MCE.SOLVESTAT=0; MCE.OPTFILE=1;",
+        # MCE.MODELSTAT=0; MCE.SOLVESTAT=0; -- GAMSPy sets both on every solve()
+        # MCE.OPTFILE=1; -- MCE solves (all USING NLP) read the NLP solver's .opt file
+        self.mce_solver_options = write_run_solver_options(
+            g, solver_for_method(g, "NLP")
         )
 
         g.loops = Set(m, name="LOOPS", records=["NWT", "DDF", "GDP"])
@@ -390,28 +298,26 @@ class SolveMsa(GamsClass):
         g.doiter = Parameter(m, name="DOITER", records=1)
 
     def comp1_seed(self: SolveMsa) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code="""
-  TM_GDP(MR(R),T) = TM_GDPGOAL(R,T);
-  PAR_Y(R,T)      = TM_GDPGOAL(R,T);
-  TM_NWT(MR) = 1;
-""",
-        )
+        g = self.tc
+        g.tm_gdp[g.Mr[g.r], g.t] = g.tm_gdpgoal[g.r, g.t]
+        g.par_y[g.r, g.t] = g.tm_gdpgoal[g.r, g.t]
+        g.tm_nwt[g.Mr] = 1.0
 
     def exec_policy(self: SolveMsa) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code="""
-* Get initial solution
-  TM_CAL=0;
-  OPTION SOLVEOPT=MERGE;
-  LOOP(MREG, MR(R)= NO; MR(R(MREG))=YES; SOLVE MCE MAXIMIZING VAR_UTIL USING NLP);
-  MR(R(MREG))=YES;
-""",
-        )
+        g = self.tc
+        # * Get initial solution
+        g.tm_cal[...] = 0.0
+        # OPTION SOLVEOPT=MERGE;
+        with Loop(g.Mreg):
+            g.Mr[g.r] = False
+            g.Mr[g.r[g.Mreg]] = True
+            g.mce.solve(
+                options=g.solve_options.model_copy(
+                    update={"report_solution": 0, "merge_strategy": "merge"}
+                ),
+                solver_options=self.mce_solver_options,
+            )
+        g.Mr[g.r[g.Mreg]] = True
 
     def exec2(self: SolveMsa) -> None:
         g = self.tc
@@ -421,15 +327,14 @@ class SolveMsa(GamsClass):
             g.r, g.t, g.Dm
         ]
         g.doiter[...] = 1.0
-        # SOLVEOPT/LIMROW/BRATIO are GAMS solve options with no GAMSPy
-        # equivalent reachable from a native SOLVE (GAMSPy runs every SOLVE
-        # as its own GAMS job, so an OPTION statement here can't reach it --
-        # see solve_stp.py's BRATIO/SOLVEOPT note). Emitted verbatim to keep
-        # the generated source in step with solve.msa.
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code="OPTION SOLVEOPT=MERGE,LIMROW=0,BRATIO=0.25;",
+        # OPTION SOLVEOPT=MERGE,LIMROW=0,BRATIO=0.25;
+        mce_options = g.solve_options.model_copy(
+            update={
+                "report_solution": 0,
+                "merge_strategy": "merge",
+                "equation_listing_limit": 0,
+                "basis_detection_threshold": 0.25,
+            }
         )
         with Loop(g.niter.where[g.doiter]):
             ddfupd_msa_GP(g)
@@ -437,10 +342,12 @@ class SolveMsa(GamsClass):
                 with Loop(g.Mreg):
                     g.Mr[g.r] = False
                     g.Mr[g.r[g.Mreg]] = True
-                    g.mce.solve()
+                    g.mce.solve(
+                        options=mce_options, solver_options=self.mce_solver_options
+                    )
                 g.Mr[g.r[g.Mreg]] = True
             with Else():
-                g.mce.solve()
+                g.mce.solve(options=mce_options, solver_options=self.mce_solver_options)
             g.tm_gdp[g.r, g.t] = g.VAR_C.l[g.r, g.t] + g.VAR_INV.l[g.r, g.t]
             g.par_grgdp[g.Mr[g.r], g.tp[g.t - 1]] = 100.0 * (
                 ((g.tm_gdp[g.r, g.t] / g.tm_gdp[g.r, g.tp]) ** (1.0 / g.nyper[g.tp]))
@@ -480,48 +387,78 @@ class SolveMsa(GamsClass):
 
     def exec3(
         self: SolveMsa,
-        model_name: str,
         msa: str,
         v: str,
         pgprim: str,
-        sow: str,
+        sow: SowGPType,
         rtp_ffcs_defined: bool,
         stages: str,
         etl: str,
         invlif: str,
         anncost: str,
         sysprefix: str,
-        tpulse: str,
+        tpulse: TpulseType,
         is_vnret_defined: bool,
-        varv: str,
-        sws: str,
-        varm: str,
+        varv: tuple[str, ImplicitSet | None],
+        sws: tuple[SET_OR_ALIAS, ...] | tuple[()],
+        varm: tuple[str, ImplicitSet | None],
         is_obj_combal_defined: bool,
         var: str,
-        vart: str,
+        vart: tuple[str, ImplicitSet | tuple[ImplicitSet, ImplicitParameter] | None],
         micro: str,
         is_mi_agc_defined: bool,
-        capjd: str,
-        capwd: str,
+        capjd: ImplicitParameter | Number,
+        capwd: ImplicitParameter | Number,
         timesed: str,
         obj: str,
         varcost: str,
-        vnret_defined: bool,
         is_tm_catt_defined: bool,
         is_dam_cost_defined: bool,
-        cli: str,
         solveda: str,
-        scum: str,
-        sw_notags: str,
         objann: str,
         dflbl: str,
         bencost: str,
-        mx: str,
         discshift: float,
     ) -> None:
-        include_solprep = solprep_msa(
-            arg1="",
-            arg2="",
+        g = self.tc
+
+        # * Update discounting factors
+        g.tm_cal[...] = 2.0
+        with Loop(g.Pp[g.t - 1]):
+            g.obj_pvt[g.Mr[g.r], g.t, g.cur] = (
+                g.obj_pvt[g.r, g.Pp, g.cur]
+                * g.eq_escost.m[g.r, g.t]
+                / g.eq_escost.m[g.r, g.Pp]
+            )
+        g.coef_pvt[g.Mr[g.r], g.t] = Sum(
+            g.GRcur[g.r, g.cur], g.obj_pvt[g.r, g.t, g.cur]
+        )
+        # OPTION SOLVEOPT=REPLACE,LIMROW=0,BRATIO=1;
+        # SOLVE %MODEL_NAME% MINIMIZING objZ USING LP;
+        # %MODEL_NAME% is the TIMES model solve_mod built (OBJZ, MIN) as g.model_GP,
+        # solved USING LP whatever problem type solve_mod gave it (GAMS $65 if the
+        # model has discrete variables)
+        problem = g.model_GP.problem
+        g.model_GP.problem = Problem.LP
+        # USING LP holds for this SOLVE only (GAMS models have no stored type):
+        # restore solve_mod's problem type afterwards
+        g.model_GP.solve(
+            output=sys.stdout,
+            options=g.solve_options.model_copy(
+                update={
+                    "report_solution": 0,
+                    "merge_strategy": "replace",
+                    "equation_listing_limit": 0,
+                    "basis_detection_threshold": 1.0,
+                }
+            ),
+            solver_options=write_run_solver_options(g, solver_for_method(g, "LP")),
+        )
+        g.model_GP.problem = problem
+
+        solprep_msa_GP(
+            self,
+            cc=SolprepMsaConfig(),
             msa=msa,
             v=v,
             pgprim=pgprim,
@@ -529,7 +466,6 @@ class SolveMsa(GamsClass):
             rtp_ffcs_defined=rtp_ffcs_defined,
             stages=stages,
             etl=etl,
-            mx=mx,
             invlif=invlif,
             anncost=anncost,
             sysprefix=sysprefix,
@@ -548,41 +484,23 @@ class SolveMsa(GamsClass):
             timesed=timesed,
             obj=obj,
             varcost=varcost,
-            vnret_defined=vnret_defined,
             is_tm_catt_defined=is_tm_catt_defined,
             is_dam_cost_defined=is_dam_cost_defined,
-            cli=cli,
             solveda=solveda,
-            scum=scum,
-            sw_notags=sw_notags,
             objann=objann,
             dflbl=dflbl,
             bencost=bencost,
             discshift=discshift,
         )
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Update discounting factors
-  TM_CAL = 2;
-  LOOP(PP(T-1),OBJ_PVT(MR(R),T,CUR) = OBJ_PVT(R,PP,CUR)*EQ_ESCOST.M(R,T)/EQ_ESCOST.M(R,PP));
-  COEF_PVT(MR(R),T) = SUM(G_RCUR(R,CUR),OBJ_PVT(R,T,CUR));
-  OPTION SOLVEOPT=REPLACE,LIMROW=0,BRATIO=1;
-  SOLVE {model_name} MINIMIZING objZ USING LP;
-{include_solprep}
-""",
-        )
 
     def exec_negishi_iteration(
         self: SolveMsa,
         msa: str,
-        model_name: str,
         is_tm_catt_defined: bool,
         var: str,
-        sow: str,
+        sow: SowGPType,
         eq: str,
-        swt: str,
+        swt: tuple[SET_OR_ALIAS, ...] | tuple[()],
         cli: str,
         abs_: str,
         macro: str,
@@ -594,174 +512,271 @@ class SolveMsa(GamsClass):
         invlif: str,
         anncost: str,
         sysprefix: str,
-        tpulse: str,
+        tpulse: TpulseType,
         is_vnret_defined: bool,
-        varv: str,
-        sws: str,
-        varm: str,
+        varv: tuple[str, ImplicitSet | None],
+        sws: tuple[SET_OR_ALIAS, ...] | tuple[()],
+        varm: tuple[str, ImplicitSet | None],
         is_obj_combal_defined: bool,
-        vart: str,
+        vart: tuple[str, ImplicitSet | tuple[ImplicitSet, ImplicitParameter] | None],
         micro: str,
         is_mi_agc_defined: bool,
-        capjd: str,
-        capwd: str,
+        capjd: ImplicitParameter | Number,
+        capwd: ImplicitParameter | Number,
         timesed: str,
         obj: str,
         varcost: str,
-        vnret_defined: bool,
         is_dam_cost_defined: bool,
         solveda: str,
-        scum: str,
-        mx: str,
-        sw_notags: str,
         objann: str,
         dflbl: str,
         bencost: str,
         discshift: float,
     ) -> None:
-        include_clearsol_stp = clearsol_stp(
-            var=var,
-            sow=sow,
-            eq=eq,
-            swt=swt,
-            cli=cli,
-            abs_=abs_,
-            macro=macro,
-            stages=stages,
-        )
-        include_solprep = solprep_msa(
-            arg1="",
-            arg2="",
-            msa=msa,
-            v=v,
-            pgprim=pgprim,
-            sow=sow,
-            rtp_ffcs_defined=rtp_ffcs_defined,
-            stages=stages,
-            etl=etl,
-            invlif=invlif,
-            mx=mx,
-            anncost=anncost,
-            sysprefix=sysprefix,
-            tpulse=tpulse,
-            is_vnret_defined=is_vnret_defined,
-            varv=varv,
-            sws=sws,
-            varm=varm,
-            is_obj_combal_defined=is_obj_combal_defined,
-            var=var,
-            vart=vart,
-            micro=micro,
-            is_mi_agc_defined=is_mi_agc_defined,
-            capjd=capjd,
-            capwd=capwd,
-            timesed=timesed,
-            obj=obj,
-            varcost=varcost,
-            vnret_defined=vnret_defined,
-            is_tm_catt_defined=is_tm_catt_defined,
-            is_dam_cost_defined=is_dam_cost_defined,
-            cli=cli,
-            solveda=solveda,
-            scum=scum,
-            sw_notags=sw_notags,
-            objann=objann,
-            dflbl=dflbl,
-            bencost=bencost,
-            discshift=discshift,
-        )
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Prepare Negishi iterations
+        g = self.tc
+        # * Prepare Negishi iterations
+        # * Calculate initial Negishi weights as in MERGE, e.g. based on the regional GDP
+        g.tm_nwt[g.Mr[g.r]] = Sum(g.tp, g.tm_gdpgoal[g.r, g.tp] * g.tm_dfact[g.r, g.tp])
+        g.z[...] = Sum(g.Mr[g.r], g.tm_nwt[g.r])
+        g.tm_nwt[g.Mr[g.r]] = g.tm_nwt[g.r] / g.z
+        g.msa_err.setRecords(None)
+        # * Relax trades
+        g.VAR_NTX.up[g.Mr, g.Pp, g.trd] = SpecialValues.POSINF
+        g.VAR_NTX.lo[g.Mr, g.Pp, g.trd] = SpecialValues.NEGINF
+        g.RtPp[g.r, g.t].where[(~(g.no_rt[g.r, g.t]))] = True
+        g.doiter[...] = 1.0
+        g.errdem[...] = 0.8
+        with Loop(g.miter.where[g.doiter]):
+            # *   Heuristic tightening of demand bounds
+            g.tm_tol["BND"] = Min(g.tm_tol["BND"], g.errdem)
+            with If(~(g.tm_cal)):
+                g.VAR_DEM.lo[g.RtPp[g.Mr[g.r], g.t], g.c].where[
+                    ((g.tm_ddatpref[g.r, g.c] > 0.0).where[g.tm_dem[g.r, g.t, g.c]])
+                ] = g.tm_dem[g.r, g.t, g.c] * (1.0 - g.tm_tol["BND"] * g.tm_tol["TIG"])
+                g.VAR_DEM.up[g.RtPp[g.Mr[g.r], g.t], g.c].where[
+                    ((g.tm_ddatpref[g.r, g.c] > 0.0).where[g.tm_dem[g.r, g.t, g.c]])
+                ] = g.tm_dem[g.r, g.t, g.c] * (1.0 + g.tm_tol["BND"] * g.tm_tol["TIG"])
+            with Loop(g.niter.where[g.doiter]):
+                # OPTION BRATIO=0.25,SOLVEOPT=REPLACE;
+                g.mce.solve(
+                    options=g.solve_options.model_copy(
+                        update={
+                            "report_solution": 0,
+                            "basis_detection_threshold": 0.25,
+                            "merge_strategy": "replace",
+                        }
+                    ),
+                    solver_options=self.mce_solver_options,
+                )
+                # *-- Calculate Macro parameters
+                g.eq_trdbal.m[g.Pp, g.trd] = g.eq_trdbal.m[g.Pp, "NMR"]
+                g.VAR_NTX.l[g.Mr, g.Pp, g.trd["IRE"]] = (
+                    -g.reg_acost[g.Mr, g.Pp, g.trd] * g.tm_scale_cst
+                )
+                g.tm_gdp[g.Mr[g.r], g.Pp] = (
+                    g.VAR_C.l[g.r, g.Pp]
+                    + g.VAR_INV.l[g.r, g.Pp]
+                    + Sum(
+                        g.trd,
+                        abs(g.eq_trdbal.m[g.Pp, g.trd] / g.eq_trdbal.m[g.Pp, "NMR"])
+                        * g.VAR_NTX.l[g.r, g.Pp, g.trd],
+                    )
+                )
+                g.par_grgdp[g.Mr[g.r], g.tp[g.t - 1]] = 100.0 * (
+                    (
+                        (g.tm_gdp[g.r, g.t] / g.tm_gdp[g.r, g.tp])
+                        ** (1.0 / g.nyper[g.tp])
+                    )
+                    - 1.0
+                )
+                g.par_y[g.r, g.t] = g.VAR_Y.l[g.r, g.t]
+                g.par_mc[g.Mr[g.r], g.Pp[g.t], g.c].where[g.tm_dem[g.r, g.t, g.c]] = (
+                    Max(
+                        abs(g.VAR_SP.m[g.r, g.t, g.c] * g.tm_scale_nrg),
+                        abs(g.eq_dd.m[g.r, g.t, g.c]),
+                    )
+                    / Max(g.eq_escost.m[g.r, g.t], -g.VAR_EC.m[g.r, g.t])
+                    / g.tm_scale_cst
+                )
+                g.msa_err[g.miter, g.niter, "DDF", g.Mr[g.r]] = Smax(
+                    Domain(g.t, g.c).where[g.tm_dem[g.r, g.t, g.c]],
+                    abs(g.tm_dem[g.r, g.t, g.c] - g.VAR_DEM.l[g.r, g.t, g.c])
+                    / g.tm_dem[g.r, g.t, g.c],
+                )
+                g.msa_err[g.miter, g.niter, "GDP", g.Mr[g.r]] = Smax(
+                    g.t,
+                    abs(g.tm_gdpgoal[g.r, g.t] - g.tm_gdp[g.r, g.t])
+                    / g.tm_gdpgoal[g.r, g.t],
+                )
+                g.errdem[...] = Smax(g.Mr, g.msa_err[g.miter, g.niter, "DDF", g.Mr])
+                # print(g.errdem) # inside Loop
+                g.errgdp[...] = Smax(g.Mr, g.msa_err[g.miter, g.niter, "GDP", g.Mr])
+                g.dfunc[...] = (
+                    (g.errgdp > 1.5 * g.tm_tol["GDP"])
+                    + (g.errdem > 1.5 * g.tm_tol["DEM"])
+                ) * (Max(g.errdem, g.errgdp) > g.tm_tol["MST"]).where[g.tm_cal]
+                # *-- Calculate deflators and new Negishi weights
+                with Loop(g.Tb[g.t - 1]):
+                    g.tm_pvpi[g.trd, g.Pp] = abs(
+                        g.eq_trdbal.m[g.Pp, g.trd] / g.eq_trdbal.m[g.t, "NMR"]
+                    )
+                g.tm_nwt[g.Mr[g.r]] = Sum(
+                    g.Pp,
+                    g.tm_pvpi["NMR", g.Pp] * g.VAR_C.l[g.r, g.Pp]
+                    + Sum(
+                        g.trd, g.tm_pvpi[g.trd, g.Pp] * g.VAR_NTX.l[g.r, g.Pp, g.trd]
+                    ),
+                )
+                g.tm_nwt[g.Mr] = g.tm_nwt[g.Mr] / Sum(g.Reg, g.tm_nwt[g.Reg])
+                g.tm_nwtit[g.niter, g.Mr] = g.tm_nwt[g.Mr]
+                with If(Card(g.Mr) == 1.0):
+                    g.tm_tol["EQUIL"] = 0.0
+                with Else():
+                    g.tm_tol["EQUIL"] = Sum(
+                        g.Mr, abs(g.tm_nwtit[g.niter - 1, g.Mr] - g.tm_nwt[g.Mr])
+                    )
+                g.msa_err[g.miter, g.niter, "NWT", g.Mr] = g.tm_tol["EQUIL"]
+                with If((g.tm_cal == 1.0).where[g.dfunc]):
+                    g.tm_tol["EQUIL"] = 1.0
+                    g.dfunc[...] = 0.0
+                with If(
+                    (g.tm_tol["EQUIL"] <= g.tm_tol["MST"])
+                    | (Ord(g.niter) == Card(g.niter))
+                ):
+                    g.doiter[...] = 0.0
+                if msa.upper() == "CSA":
+                    with If(g.doiter + g.dfunc):
+                        # *-- Recalibrate DDF factors
+                        ddfupd_msa_GP(g)
 
-* Calculate initial Negishi weights as in MERGE, e.g. based on the regional GDP
-  TM_NWT(MR(R)) = SUM(TP, TM_GDPGOAL(R,TP)*TM_DFACT(R,TP));
-  Z = SUM(MR(R),TM_NWT(R));
-  TM_NWT(MR(R)) = TM_NWT(R) / Z;
-  OPTION CLEAR=MSA_ERR;
-
-* Relax trades
-  VAR_NTX.UP(MR,PP,TRD) = INF;
-  VAR_NTX.LO(MR,PP,TRD) = -INF;
-  RT_PP(R,T)$(NOT NO_RT(R,T)) = YES;
-  DOITER=1; ERRDEM=0.8;
-
-  LOOP(MITER$DOITER,
-*   Heuristic tightening of demand bounds
-    TM_TOL('BND')=MIN(TM_TOL('BND'),ERRDEM);
-    IF(NOT TM_CAL,
-      VAR_DEM.LO(RT_PP(MR(R),T),C)$((TM_DDATPREF(R,C)>0)$TM_DEM(R,T,C)) = TM_DEM(R,T,C)*(1-TM_TOL('BND')*TM_TOL('TIG'));
-      VAR_DEM.UP(RT_PP(MR(R),T),C)$((TM_DDATPREF(R,C)>0)$TM_DEM(R,T,C)) = TM_DEM(R,T,C)*(1+TM_TOL('BND')*TM_TOL('TIG'));
-    );
-   LOOP(NITER$DOITER,
-
-    OPTION BRATIO=0.25,SOLVEOPT=REPLACE;
-    SOLVE MCE MAXIMIZING VAR_UTIL USING NLP;
-
-*-- Calculate Macro parameters
-    EQ_TRDBAL.M(PP,TRD) = EQ_TRDBAL.M(PP,"NMR");
-    VAR_NTX.L(MR,PP,TRD('IRE')) = -REG_ACOST(MR,PP,TRD)*TM_SCALE_CST;
-    TM_GDP(MR(R),PP) = VAR_C.L(R,PP)+VAR_INV.L(R,PP) + SUM(TRD, ABS(EQ_TRDBAL.M(PP,TRD)/EQ_TRDBAL.M(PP,"NMR"))*VAR_NTX.L(R,PP,TRD));
-    PAR_GRGDP(MR(R),tp(T-1)) = 100 * ((TM_GDP(R,T)/TM_GDP(R,TP))**(1/NYPER(TP))-1);
-    PAR_Y(R,T) = VAR_Y.L(R,T);
-    PAR_MC(MR(R),PP(T),C)$TM_DEM(R,T,C) = MAX(ABS(VAR_SP.M(R,T,C)*TM_SCALE_NRG),ABS(EQ_DD.M(R,T,C))) / MAX(EQ_ESCOST.M(R,T),-VAR_EC.M(R,T)) / TM_SCALE_CST;
-    MSA_ERR(MITER,NITER,'DDF',MR(R)) = SMAX((T,C)$TM_DEM(R,T,C),ABS(TM_DEM(R,T,C)-VAR_DEM.L(R,T,C))/TM_DEM(R,T,C));
-    MSA_ERR(MITER,NITER,'GDP',MR(R)) = SMAX(T,ABS(TM_GDPGOAL(R,T)-TM_GDP(R,T))/TM_GDPGOAL(R,T));
-    ERRDEM = SMAX(MR, MSA_ERR(MITER,NITER,'DDF',MR)); DISPLAY ERRDEM;
-    ERRGDP = SMAX(MR, MSA_ERR(MITER,NITER,'GDP',MR));
-    DFUNC = ((ERRGDP>1.5*TM_TOL('GDP'))+(ERRDEM>1.5*TM_TOL('DEM')))*(MAX(ERRDEM,ERRGDP)>TM_TOL('MST'))$TM_CAL;
-
-*-- Calculate deflators and new Negishi weights
-    LOOP(TB(T-1), TM_PVPI(TRD,PP) = ABS(EQ_TRDBAL.M(PP,TRD)/EQ_TRDBAL.M(T,"NMR")));
-    TM_NWT(MR(R)) = SUM(PP,TM_PVPI("NMR",PP)*VAR_C.L(R,PP) + SUM(TRD, TM_PVPI(TRD,PP)*VAR_NTX.L(R,PP,TRD)));
-    TM_NWT(MR) = TM_NWT(MR) / SUM(REG, TM_NWT(REG));
-    TM_NWTIT(NITER,MR) = TM_NWT(MR);
-    IF(CARD(MR)=1, TM_TOL('EQUIL')=0;
-    ELSE TM_TOL('EQUIL') = SUM(MR, ABS(TM_NWTIT(NITER-1,MR) - TM_NWT(MR))));
-    MSA_ERR(MITER,NITER,'NWT',MR) = TM_TOL('EQUIL');
-    IF((TM_CAL=1)$DFUNC, TM_TOL('EQUIL')=1; DFUNC=0);
-    IF(TM_TOL('EQUIL') LE TM_TOL('MST') OR ORD(NITER)=CARD(NITER), DOITER=0);
-
-    IF(DOITER+DFUNC,
-*-- Recalibrate DDF factors
-{ddfupd_msa() if msa.upper() == "CSA" else ""}
-    ));
-
-   GDPLOSS(MITER,MR,TP)= 100*(TM_GDPGOAL(MR,TP)-TM_GDP(MR,TP))/TM_GDPGOAL(MR,TP);
-   TM_DDF_DM(MR,TP,DM)$TM_DEM(MR,TP,DM)=(VAR_DEM.L(MR,TP,DM)/TM_DEM(MR,TP,DM));
-   OPTION TM_DD < TM_DDF_DM;
-*  DISPLAY 'Demand ratio VAR_DEM/TM_DEM', TM_dd;
-   IF(TM_CAL=2, DOITER=DFUNC; ELSEIF NOT TM_CAL, DOITER=ROUND(ERRDEM/CARD(MR),5)>3*TM_TOL('MST'));
-{preppm_msa_label_tolp() if is_tm_catt_defined else ""}
-   IF(DOITER$(ORD(MITER) < CARD(MITER)),
-*     Update either demands or PVT factors
-      IF(NOT TM_CAL,OPTION CLEAR=RCJ; COM_PROJ(MR(R),PP(T),C)$TM_DEM(R,T,C) = COM_PROJ(R,T,C)+VAR_DEM.L(R,T,C)-TM_DEM(R,T,C);
-      ELSEIF TM_CAL=2,LOOP(PP(T-1),OBJ_PVT(MR(R),T,CUR) = OBJ_PVT(R,PP,CUR)*EQ_ESCOST.M(R,T)/EQ_ESCOST.M(R,PP));
-         COEF_PVT(MR(R),T) = SUM(G_RCUR(R,CUR),OBJ_PVT(R,T,CUR)) DISPLAY "UDF updated";);
-      OPTION BRATIO=1;
-{include_clearsol_stp}
-      OPTION SOLVEOPT=MERGE;
-      SOLVE {model_name} MINIMIZING objZ USING LP;
-{include_solprep}
-    );
-  );
-  OPTION MSA_ERR:6:3:1;
-  DISPLAY MSA_ERR,GDPLOSS,ERRDEM,ERRGDP;
-""",
-        )
+            g.gdploss[g.miter, g.Mr, g.tp] = (
+                100.0
+                * (g.tm_gdpgoal[g.Mr, g.tp] - g.tm_gdp[g.Mr, g.tp])
+                / g.tm_gdpgoal[g.Mr, g.tp]
+            )
+            g.tm_ddf_dm[g.Mr, g.tp, g.Dm].where[g.tm_dem[g.Mr, g.tp, g.Dm]] = (
+                g.VAR_DEM.l[g.Mr, g.tp, g.Dm] / g.tm_dem[g.Mr, g.tp, g.Dm]
+            )
+            aggregate(source=g.tm_ddf_dm, target=g.tm_dd)
+            # *  DISPLAY 'Demand ratio VAR_DEM/TM_DEM', TM_dd;
+            with If(g.tm_cal == 2.0):
+                g.doiter[...] = g.dfunc
+            with ElseIf(~(g.tm_cal)):
+                g.doiter[...] = Round(g.errdem / Card(g.Mr), 5) > 3.0 * g.tm_tol["MST"]
+            if is_tm_catt_defined:
+                preppm_msa_label_tolp_GP(g)
+            with If(g.doiter.where[Ord(g.miter) < Card(g.miter)]):
+                # *     Update either demands or PVT factors
+                with If(~(g.tm_cal)):
+                    g.Rcj[...] = False
+                    g.com_proj[g.Mr[g.r], g.Pp[g.t], g.c].where[
+                        g.tm_dem[g.r, g.t, g.c]
+                    ] = (
+                        g.com_proj[g.r, g.t, g.c]
+                        + g.VAR_DEM.l[g.r, g.t, g.c]
+                        - g.tm_dem[g.r, g.t, g.c]
+                    )
+                with ElseIf(g.tm_cal == 2.0):
+                    with Loop(g.Pp[g.t - 1]):
+                        g.obj_pvt[g.Mr[g.r], g.t, g.cur] = (
+                            g.obj_pvt[g.r, g.Pp, g.cur]
+                            * g.eq_escost.m[g.r, g.t]
+                            / g.eq_escost.m[g.r, g.Pp]
+                        )
+                    g.coef_pvt[g.Mr[g.r], g.t] = Sum(
+                        g.GRcur[g.r, g.cur], g.obj_pvt[g.r, g.t, g.cur]
+                    )
+                    # DISPLAY "UDF updated";
+                clearsol_stp_GP(
+                    g=g,
+                    var=var,
+                    sow=sow,
+                    eq=eq,
+                    swt=swt,
+                    cli=cli,
+                    abs_=abs_,
+                    macro=macro,
+                    stages=stages,
+                )
+                # OPTION BRATIO=1; OPTION SOLVEOPT=MERGE;
+                # SOLVE %MODEL_NAME% MINIMIZING objZ USING LP;
+                # g.model_GP = solve_mod's %MODEL_NAME%: already MIN objZ, only LP set here
+                problem = g.model_GP.problem
+                g.model_GP.problem = Problem.LP
+                # USING LP holds for this SOLVE only (GAMS models have no stored type):
+                # restore solve_mod's problem type afterwards
+                g.model_GP.solve(
+                    output=sys.stdout,
+                    options=g.solve_options.model_copy(
+                        update={
+                            "report_solution": 0,
+                            "merge_strategy": "merge",
+                            "basis_detection_threshold": 1.0,
+                        }
+                    ),
+                    solver_options=write_run_solver_options(
+                        g, solver_for_method(g, "LP")
+                    ),
+                )
+                g.model_GP.problem = problem
+                solprep_msa_GP(
+                    self,
+                    cc=SolprepMsaConfig(),
+                    msa=msa,
+                    v=v,
+                    pgprim=pgprim,
+                    sow=sow,
+                    rtp_ffcs_defined=rtp_ffcs_defined,
+                    stages=stages,
+                    etl=etl,
+                    invlif=invlif,
+                    anncost=anncost,
+                    sysprefix=sysprefix,
+                    tpulse=tpulse,
+                    is_vnret_defined=is_vnret_defined,
+                    varv=varv,
+                    sws=sws,
+                    varm=varm,
+                    is_obj_combal_defined=is_obj_combal_defined,
+                    var=var,
+                    vart=vart,
+                    micro=micro,
+                    is_mi_agc_defined=is_mi_agc_defined,
+                    capjd=capjd,
+                    capwd=capwd,
+                    timesed=timesed,
+                    obj=obj,
+                    varcost=varcost,
+                    is_tm_catt_defined=is_tm_catt_defined,
+                    is_dam_cost_defined=is_dam_cost_defined,
+                    solveda=solveda,
+                    objann=objann,
+                    dflbl=dflbl,
+                    bencost=bencost,
+                    discshift=discshift,
+                )
+        # OPTION MSA_ERR:6:3:1;  (.lst display format: 6 decimals, 3 row/1 col dims)
+        # DISPLAY MSA_ERR,GDPLOSS,ERRDEM,ERRGDP;
+        print(g.msa_err.records)
+        print(g.gdploss.records)
+        print(g.errdem.records)
+        print(g.errgdp.records)
 
     def exec_calc_ivetol(self: SolveMsa) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code="""
-* Calculate IVETOL for policy run
-  TM_IVETOL(MR(R)) = MAX(TM_YCHECK(R),SMAX(PP$(TM_L(R,PP)>1),LOG((VAR_INV.L(R,PP)+VAR_EC.L(R,PP))/TM_Y0(R))/LOG(TM_L(R,PP)))+.005);
-  PAR_IV(MR(R),T) = VAR_INV.L(R,T);
-
-* Write out final calibrated DDF factors and realized GDP
-  OPTION CLEAR=TM_UDF; IF(TM_CAL=2,TM_UDF(MR(R),T)=COEF_PVT(R,T); DISPLAY TM_UDF);
-""",
+        g = self.tc
+        # * Calculate IVETOL for policy run
+        g.tm_ivetol[g.Mr[g.r]] = Max(
+            g.tm_ycheck[g.r],
+            Smax(
+                g.Pp.where[(g.tm_l[g.r, g.Pp] > 1.0)],
+                log((g.VAR_INV.l[g.r, g.Pp] + g.VAR_EC.l[g.r, g.Pp]) / g.tm_y0[g.r])
+                / log(g.tm_l[g.r, g.Pp]),
+            )
+            + 0.005,
         )
+        g.par_iv[g.Mr[g.r], g.t] = g.VAR_INV.l[g.r, g.t]
+        # * Write out final calibrated DDF factors and realized GDP
+        g.tm_udf.setRecords(None)
+        if ((g.tm_cal == 2.0) * 1).toValue():
+            g.tm_udf[g.Mr[g.r], g.t] = g.coef_pvt[g.r, g.t]
+            print(g.tm_udf)

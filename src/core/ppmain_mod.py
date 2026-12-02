@@ -61,8 +61,8 @@ from core.filshape_gms import FilshapeGms
 from core.main_ext_mod import include_extension
 from core.pp_chp_ier import PpChpIer
 from core.pp_chp_mod import PpChpMod
-from core.pp_lvlbd_mod import PpLvlbdMod
-from core.pp_lvlbr_mod import PpLvlbrMod
+from core.pp_lvlbd_mod import PpLvlbdMod, PpLvlbdModConfig
+from core.pp_lvlbr_mod import PpLvlbrMod, PpLvlbrModConfig
 from core.pp_lvlfc_mod import PpLvlfcMod, PpLvlfcModConfig
 from core.pp_lvlff_mod import PpLvlffMod
 from core.pp_lvlfs_mod import PpLvlfsMod
@@ -84,7 +84,7 @@ from utils.macros import macro_config as macro
 if TYPE_CHECKING:
     from core.utils import SET_OR_ALIAS
     from utils.compile_environment import CompileEnvironment
-    from utils.times_model_class import GamsPhase, TimesModelClass
+    from utils.times_model_class import TimesModelClass
 
 logger = logging.getLogger(__name__)
 
@@ -277,20 +277,15 @@ class PpmainMod(GamsClass):
         self.compile()
 
     def compile(self) -> None:
-        phase: GamsPhase = "init"
         g = self.tc
         m = g.container
 
         r, t, p, s, c = g.r, g.t, g.p, g.s, g.c
 
-        self.tc.add_gams_code(
-            module=self,
-            phase=phase,
-            code=r"""
-* establish the QC error message log file
-  FILE QLOG / QA_CHECK.LOG /; QLOG.LW=0;
-""",
-        )
+        # * establish the QC error message log file
+        # FILE QLOG / QA_CHECK.LOG /; QLOG.LW=0; -- the QA messages are logged
+        # by g.pp_qaput_logger (pp_qaput_mod.QALogger); writing them to a
+        # QA_CHECK.LOG file comes with issue 446
 
         g.putout = Parameter(m, name="PUTOUT", records=0)
         g.putgrp = Parameter(m, name="PUTGRP", records=0)
@@ -383,7 +378,9 @@ class PpmainMod(GamsClass):
             return
 
         # initialize timestep control
-        # moved symbol declarion to maindrv_mod.py
+        # SET SUBT(T) / SET.T /;  -- already declared by maindrv_mod.py if STEPPED
+        if g.Subt is None:
+            g.Subt = Set(m, name="SUBT", domain=[g.t])
         g.Subt.setRecords(records=g.t.toList())
 
         self.tc.enqueue(self.phase_six, ctst=self.env.ctst)
@@ -505,12 +502,14 @@ class PpmainMod(GamsClass):
             PpLvlbrMod(
                 tc=self.tc,
                 env=self.env,
-                arg1="NCAP_AF",
-                arg2="",
-                arg3="PRC_TS",
-                arg4=",'0','0'",
-                arg5="0",
-                arg6="1",
+                config=PpLvlbrModConfig(
+                    arg1=g.ncap_af,
+                    arg2=(),
+                    arg3=g.PrcTs,
+                    arg4=("0", "0"),
+                    arg5=Number(0),
+                    arg6=True,
+                ),
             )
         )
 
@@ -525,6 +524,17 @@ class PpmainMod(GamsClass):
         batincludes = [
             PpLvlfcModConfig(
                 arg1=g.flo_cost,
+                arg2=(g.p, g.c),
+                arg3=g.RpcsVar,
+                arg4=(g.cur,),
+                arg5=("0",) * 2,
+                arg6=g.allts,
+                arg7=(g.Datayear,),
+                arg8=g.Rpc[g.r, g.p, g.c],
+                arg11="N",
+            ),
+            PpLvlfcModConfig(
+                arg1=g.flo_deliv,
                 arg2=(g.p, g.c),
                 arg3=g.RpcsVar,
                 arg4=(g.cur,),
@@ -634,13 +644,15 @@ class PpmainMod(GamsClass):
             PpLvlbrMod(
                 tc=self.tc,
                 env=self.env,
-                arg1="FLO_SHAR",
-                arg2=",C,CG",
-                arg3="RPCS_VAR",
-                arg4="",
-                arg5="1",
-                arg6="0",
-                arg7="C,",
+                config=PpLvlbrModConfig(
+                    arg1=g.flo_shar,
+                    arg2=(g.c, g.cg),
+                    arg3=g.RpcsVar,
+                    arg4=(),
+                    arg5=Number(1),
+                    arg6=False,
+                    arg7=(g.c,),
+                ),
             )
         )
         # preprocessing of FLO_MARK/PRC_MARK
@@ -693,32 +705,53 @@ class PpmainMod(GamsClass):
         )
 
         # process bounds to see if aggregation is necessary
-        # fmt: off
-        pplvlbd_batincludes = [
-            ("ACT_BND",    "P", '', '', '',          "PRC_TS", "RPS_PRCTS", "RTPS_BD", "EPS"),
-            ("FLO_FR",     "P", "C,", '', ",''",     "RPCS_VAR", "RPCS_VAR", "UNCD7", "0"),
-            ("COM_BNDNET", "C", '', '', ",'',''",    "COM_TS", "RCS_COMTS", "UNCD7"),
-            ("COM_BNDPRD", "C", '', '', ",'',''",    "COM_TS", "RCS_COMTS", "UNCD7"),
-            ("IRE_BND",    "C", '', 'ALL_R,IE,', '', "COM_TS", "RCS_COMTS", "UNCD7", "EPS"),
-
+        pplvlbd_batincludes: list[PpLvlbdModConfig] = [
+            PpLvlbdModConfig(
+                arg1=g.act_bnd,
+                arg2=g.p,
+                arg6=g.PrcTs,
+                arg7=g.RpsPrcts,
+                arg8=g.RtpsBd,
+                arg9=SpecialValues.EPS,
+            ),
+            PpLvlbdModConfig(
+                arg1=g.flo_fr,
+                arg2=g.p,
+                arg3=(g.c,),
+                arg5=("",),
+                arg6=g.RpcsVar,
+                arg7=g.RpcsVar,
+                arg8=g.Uncd7,
+                arg9=0.0,
+            ),
+            PpLvlbdModConfig(
+                arg1=g.com_bndnet,
+                arg2=g.c,
+                arg5=("", ""),
+                arg6=g.ComTs,
+                arg7=g.RcsComts,
+                arg8=g.Uncd7,
+            ),
+            PpLvlbdModConfig(
+                arg1=g.com_bndprd,
+                arg2=g.c,
+                arg5=("", ""),
+                arg6=g.ComTs,
+                arg7=g.RcsComts,
+                arg8=g.Uncd7,
+            ),
+            PpLvlbdModConfig(
+                arg1=g.ire_bnd,
+                arg2=g.c,
+                arg4=(g.allr, g.ie),
+                arg6=g.ComTs,
+                arg7=g.RcsComts,
+                arg8=g.Uncd7,
+                arg9=SpecialValues.EPS,
+            ),
         ]
-        # fmt: on
-        for arg in pplvlbd_batincludes:
-            self.include(
-                PpLvlbdMod(
-                    tc=self.tc,
-                    env=self.env,
-                    arg1=arg[0],
-                    arg2=arg[1],
-                    arg3=arg[2],
-                    arg4=arg[3],
-                    arg5=arg[4],
-                    arg6=arg[5],
-                    arg7=arg[6],
-                    arg8=arg[7],
-                    arg9=arg[8] if len(arg) > 8 else "",
-                )
-            )
+        for lvlbd_config in pplvlbd_batincludes:
+            self.include(PpLvlbdMod(tc=self.tc, env=self.env, config=lvlbd_config))
 
         self.tc.enqueue(self.phase_nineteen, pgprim=self.env.pgprim)
 
@@ -840,7 +873,8 @@ class PpmainMod(GamsClass):
         if self.env.macro == "YES":
             self.include(PpmainTm(tc=self.tc, env=self.env))
 
-        self.tc.enqueue(self.phase_twenty_six)
+        # PUTCLOSE QLOG; IF(PUTOUT, QLOG.AP = 1); -- no QLOG file to close,
+        # see the FILE QLOG comment in compile()
 
     def control_set_for_balance_production_equations(
         self: PpmainMod, validate: bool
@@ -948,11 +982,9 @@ class PpmainMod(GamsClass):
         g.PrcAct[g.Rp].where[~(Sum(g.RpPg[g.Rp, g.cg], 1.0))] = True
         if g.PrcAct.number_records:
             g.Trackpc[g.PrcAct[g.r, g.p], g.c].where[
-                (
-                    ~(g.ComTmap[g.r, "ENV", g.c] + g.ComTmap[g.r, "FIN", g.c]).where[
-                        g.Top[g.r, g.p, g.c, "OUT"]
-                    ]
-                )
+                (~(g.ComTmap[g.r, "ENV", g.c] + g.ComTmap[g.r, "FIN", g.c])).where[
+                    g.Top[g.r, g.p, g.c, "OUT"]
+                ]
             ] = True
             g.PrcAct[g.Rp].where[(Sum(g.Trackpc[g.Rp, g.c], 1.0) != 1.0)] = False
             g.RpPg[g.Trackpc[g.PrcAct, g.c]] = True
@@ -1268,8 +1300,9 @@ class PpmainMod(GamsClass):
         g.Rtp[g.r, g.pyr, g.p].where[
             (
                 g.Rp[g.r, g.p].where[
-                    (g.ncap_pasti[g.r, g.pyr, g.p] > 0.0)
-                    & g.ncap_pasti[g.r, g.pyr, g.p]
+                    (g.ncap_pasti[g.r, g.pyr, g.p] > 0.0).where[
+                        g.ncap_pasti[g.r, g.pyr, g.p]
+                    ]
                 ]
             )
         ] = True
@@ -1404,8 +1437,9 @@ class PpmainMod(GamsClass):
                             g.Rpc[g.r, g.p, g.c].where[g.ComTmap[g.r, "MAT", g.c]],
                             1.0,
                         ).where[
-                            Sum(g.PrcMap[g.r, g.Matprc, g.p], 1.0)
-                            & g.RpPgtype[g.r, g.p, "DEM"]
+                            Sum(g.PrcMap[g.r, g.Matprc, g.p], 1.0).where[
+                                g.RpPgtype[g.r, g.p, "DEM"]
+                            ]
                         ]
                     ):
                         g.PrcSpg[g.r, g.p, "MAT"] = True
@@ -1647,7 +1681,7 @@ class PpmainMod(GamsClass):
         g.Trackpc[g.RpcStg[g.r, g.p, g.c]].where[
             (
                 (g.Top[g.r, g.p, g.c, "OUT"] + g.PrcNstts[g.r, g.p, "ANNUAL"]).where[
-                    g.ComTs[g.r, g.c, "ANNUAL"] & g.PrcMap[g.r, "NST", g.p]
+                    g.ComTs[g.r, g.c, "ANNUAL"].where[g.PrcMap[g.r, "NST", g.p]]
                 ]
             )
         ] = True
@@ -1799,8 +1833,7 @@ class PpmainMod(GamsClass):
                             g.ncap_iled[g.r, g.v, g.p]
                             + g.coef_rpti[g.r, g.v, g.p] * g.ncap_tlife[g.r, g.v, g.p]
                             > g.ykval[g.v, g.t]
-                        )
-                        & g.Rtp[g.r, g.v, g.p]
+                        ).where[g.Rtp[g.r, g.v, g.p]]
                     ]
                 )
             ] = True
@@ -1818,8 +1851,9 @@ class PpmainMod(GamsClass):
             g.RtpCptyr[g.r, g.Vnt[g.v, g.t], g.p].where[
                 (
                     (g.pastsum[g.r, g.v, g.p] > g.ykval[g.v, g.t]).where[
-                        (g.b[g.v] + g.ncap_iled[g.r, g.v, g.p] < g.e[g.t] + 1.0)
-                        & g.Rtp[g.r, g.v, g.p]
+                        (g.b[g.v] + g.ncap_iled[g.r, g.v, g.p] < g.e[g.t] + 1.0).where[
+                            g.Rtp[g.r, g.v, g.p]
+                        ]
                     ]
                 )
             ] = True
@@ -2051,7 +2085,7 @@ class PpmainMod(GamsClass):
         ] = g.coef_iled[g.Rtp]
         # * defaults for CHP plants
         g.ncap_bpme[g.Rtp[g.r, g.v, g.p]].where[
-            ((~g.ncap_bpme[g.Rtp]).where[g.ncap_cdme[g.Rtp] & g.Chp[g.r, g.p]])
+            ((~g.ncap_bpme[g.Rtp]).where[g.ncap_cdme[g.Rtp].where[g.Chp[g.r, g.p]]])
         ] = 1.0
         g.ncap_chpr[g.Rtp[g.r, g.v, g.p], "UP"].where[
             (
@@ -2508,8 +2542,9 @@ class PpmainMod(GamsClass):
         g.ire_flosum[g.Rtp[g.r, g.t, g.p], g.c, g.s, g.ie, g.Com, g.io].where[
             (
                 g.RpcPg[g.r, g.p, g.c].where[
-                    g.RpAire[g.r, g.p, g.ie]
-                    & g.ire_flosum[g.Rtp, pgprim, g.s, g.ie, g.Com, g.io]
+                    g.RpAire[g.r, g.p, g.ie].where[
+                        g.ire_flosum[g.Rtp, pgprim, g.s, g.ie, g.Com, g.io]
+                    ]
                 ]
             )
         ] = g.ire_flosum[g.Rtp, pgprim, g.s, g.ie, g.Com, g.io] * (
@@ -2623,18 +2658,16 @@ class PpmainMod(GamsClass):
         g.flo_bnd[g.Rtp[g.r, g.t, g.p], g.cg[g.ComType], g.s, g.bd].where[
             (
                 g.PrcTs[g.r, g.p, g.s].where[
-                    g.RpIre[g.r, g.p] & g.flo_bdlvl[g.Rtp, g.cg, g.s, g.bd]
+                    g.RpIre[g.r, g.p].where[g.flo_bdlvl[g.Rtp, g.cg, g.s, g.bd]]
                 ]
             )
         ] = g.flo_bdlvl[g.Rtp, g.cg, g.s, g.bd] * g.g_yrfr[g.r, g.s] * 8760.0
         # *  ACT_BND(RTP(R,T,P),S,BD)$((RP_STG(R,P)->0)$PRC_TS(R,P,S)$FLO_BDLVL(RTP,pgprim,S,BD)) = FLO_BDLVL(RTP,pgprim,S,BD)*G_YRFR(R,S)*8760;
+        # (RP_STG -> 0) is just NOT RP_STG
         g.act_bnd[g.Rtp[g.r, g.t, g.p], g.s, g.bd].where[
-            (
-                (g.RpStg[g.r, g.p]).where[
-                    (~g.PrcTs[g.r, g.p, g.s] | Number(0))
-                    & g.flo_bdlvl[g.Rtp, pgprim, g.s, g.bd]
-                ]
-            )
+            (~g.RpStg[g.r, g.p]).where[
+                g.PrcTs[g.r, g.p, g.s].where[g.flo_bdlvl[g.Rtp, pgprim, g.s, g.bd]]
+            ]
         ] = g.flo_bdlvl[g.Rtp, pgprim, g.s, g.bd] * g.g_yrfr[g.r, g.s] * 8760.0
         # *-----------------------------------------------------------------------------
         # * process cumulative bounds
@@ -2894,7 +2927,9 @@ class PpmainMod(GamsClass):
                             ~g.stg_sift[g.r, g.t, g.p, g.c, g.s]
                         ] = sparse(
                             g.stg_sift[g.r, g.t, g.p, g.c, g.ts].where[
-                                (g.stoal[g.r, g.s] == g.f) & g.RsBelow[g.r, g.ts, g.s]
+                                (g.stoal[g.r, g.s] == g.f).where[
+                                    g.RsBelow[g.r, g.ts, g.s]
+                                ]
                             ]
                         )
                 g.stg_sift[g.r, g.t, g.p, g.c, g.s].where[
@@ -2946,7 +2981,7 @@ class PpmainMod(GamsClass):
                     (~(g.uc_rhsrts[g.RUc, g.t, g.s, g.lA])).where[g.UcDs[g.RUc, g.tsl]]
                 ] = sparse(
                     g.uc_rhsrts[g.RUc, g.t, g.ts, g.lA].where[
-                        g.RsBelow[g.r, g.ts, g.s] & g.TsGroup[g.r, g.tsl, g.s]
+                        g.RsBelow[g.r, g.ts, g.s].where[g.TsGroup[g.r, g.tsl, g.s]]
                     ]
                 )
         with Loop(
@@ -3316,13 +3351,3 @@ class PpmainMod(GamsClass):
         g.RUc.setRecords(None)
         g.Rvp.setRecords(None)
         g.RtpcsOut.setRecords(None)
-
-    def phase_twenty_six(self: PpmainMod) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code="""
-    PUTCLOSE QLOG;
-    IF(PUTOUT, QLOG.AP = 1);
-""",
-        )

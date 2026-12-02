@@ -313,7 +313,7 @@ class EqobjinvMod(GamsClass):
         )
         g.maxlife[...] = Max(Smax(t, 2 * g.d[t]), g.z, ceil(g.maxlife))
         g.Opyear[life, age].where[
-            (Ord(age) <= Ord(life)) & (Ord(life) <= g.maxlife)
+            (Ord(age) <= Ord(life)).where[Ord(life) <= g.maxlife]
         ] = True
         # *--------------------------------------------------------------------------------------
 
@@ -325,7 +325,7 @@ class EqobjinvMod(GamsClass):
         # * Case 1.a: ILEDt <= ILEDmin,t and TLIFEt + ILEDt >= D(t)
         # *===============================================================================
         g.Obj1a[g.Rtp[r, v, p]].where[
-            (~g.ObjI2[r, v, p]) & (g.coef_rpti[r, v, p] < 1.01)
+            (~g.ObjI2[r, v, p]).where[g.coef_rpti[r, v, p] < 1.01]
         ] = True
         # *------------------------------------------------------------------------------
         # * build trapazoid covering year and number of payment blocks for a process
@@ -372,7 +372,9 @@ class EqobjinvMod(GamsClass):
         # * Case 1.b: ILEDt <= ILEDmin,t and TLIFEt + ILEDt < D(t)
         # *   Note - no PASTINV as TLIFE always >= D(t) which = 1
         # *===============================================================================
-        g.Obj1b[g.Rtp[r, t, p]].where[(~g.ObjI2[r, t, p]) & (~g.Obj1a[r, t, p])] = True
+        g.Obj1b[g.Rtp[r, t, p]].where[(~g.ObjI2[r, t, p]).where[~g.Obj1a[r, t, p]]] = (
+            True
+        )
 
     def _label_m2t_2(self: EqobjinvMod) -> None:
         g = self.tc

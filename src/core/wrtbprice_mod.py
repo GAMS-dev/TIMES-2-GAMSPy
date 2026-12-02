@@ -78,6 +78,7 @@ class WrtbpriceMod(GamsClass):
             anncost=self.env.anncost,
             gdxpath=self.env.gdxpath,
             run_name=self.env.run_name,
+            gdxcompress=self.env.gdxcompress == "1",
             dam_elast_defined=self.tc.defined("DAM_ELAST"),
             dam_cost_defined=self.tc.defined("DAM_COST"),
         )
@@ -88,6 +89,7 @@ class WrtbpriceMod(GamsClass):
         anncost: str,
         gdxpath: str,
         run_name: str,
+        gdxcompress: bool,
         dam_elast_defined: bool,
         dam_cost_defined: bool,
     ) -> None:
@@ -153,17 +155,17 @@ class WrtbpriceMod(GamsClass):
 
         # Undiscounting via matrix inversion currently disabled; using direct method
         dinv[r, t, cur].where[GRcur[r, cur]] = 1 / coef_pvt[r, t]
-        sol_bprice[r, t, c, s, cur].where[RcsCombal[r, t, c, s, "LO"] & Dem[r, c]] = (
-            dinv[r, t, cur] * eqg_combal[r, t, c, s].m
-        )
-        sol_bprice[r, t, c, s, cur].where[RcsCombal[r, t, c, s, "FX"] & Dem[r, c]] = (
-            dinv[r, t, cur] * eqe_combal[r, t, c, s].m
-        )
+        sol_bprice[r, t, c, s, cur].where[
+            RcsCombal[r, t, c, s, "LO"].where[Dem[r, c]]
+        ] = dinv[r, t, cur] * eqg_combal[r, t, c, s].m
+        sol_bprice[r, t, c, s, cur].where[
+            RcsCombal[r, t, c, s, "FX"].where[Dem[r, c]]
+        ] = dinv[r, t, cur] * eqe_combal[r, t, c, s].m
 
         # Check elastic supply curve requests
         if dam_elast_defined:
             Trackc, Rc, dam_bqty, dam_elast = g.Trackc, g.Rc, g.dam_bqty, g.dam_elast
-            Trackc[Rc].where[~dam_bqty[Rc] & dam_elast[Rc, "N"]] = True
+            Trackc[Rc].where[(~dam_bqty[Rc]).where[dam_elast[Rc, "N"]]] = True
 
         if dam_cost_defined:
             r, t, c, cur, dam_cost, Trackc = g.r, g.t, g.c, g.cur, g.dam_cost, g.Trackc
@@ -217,8 +219,10 @@ class WrtbpriceMod(GamsClass):
         m.write(
             "com_bprice",
             symbol_names=["SOL_BPRICE", "DAM_COEF", "DAM_TVOC", "SOL_ACFR"],
+            compress=gdxcompress,
         )
         m.write(
             f"{gdxpath}{run_name}_DP",
             symbol_names=["SOL_BPRICE", "DAM_COEF", "DAM_TVOC", "SOL_ACFR"],
+            compress=gdxcompress,
         )

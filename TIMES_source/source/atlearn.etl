@@ -17,6 +17,16 @@
 *=============================================================================*
 FILE ETL / %RUN_NAME%.ETL /;
 PUT ETL;
+* GAMSPy translation (atlearn_etl.py) writes this report from the reporting
+* parameters ETL_REPORT_BY_PERIOD/_BY_COLUMN instead of PUT; declaring their
+* labels here keeps the label universe of both runs identical
+SET ETL_REPORT_LABELS 'Table and column labels of the .ETL report' /
+  LEARNING_PARAMETERS, CLUSTER_PRCS, CUMULATIVE_CAPACITY, SPECIFIC_COST_LINEARIZED,
+  SPECIFIC_COST_FORMULA, CLUSTER_INVESTMENT_COST, INVESTMENT, CAPACITY,
+  GROWTH_PER_PERIOD, GROWTH_ANNUAL_AVG,
+  PROGRESS_RATIO, START_COST, INITIAL_CUM_CAPACITY, MAX_CUM_CAPACITY, FLOOR_COST,
+  FLOOR_COST_PCT, MAX_DOUBLINGS, SEGMENTS, CLUSTER_TECHNOLOGIES, COUPLING_FACTOR,
+  PCT_MAX_CUM_CAPACITY_REACHED, PCT_OF_START_COST /;
 $IF NOT %STAGES% == YES $GOTO REPORT
 *-----------------------------------------------------------------------------
 * If running stochastics, loop over SOW and write results for each
@@ -24,7 +34,6 @@ $IF NOT %STAGES% == YES $GOTO REPORT
 *-----------------------------------------------------------------------------
 $%SW_NOTAGS%
 $   BATINCLUDE mod_vars.etl
-$   BATINCLUDE eqdeclr.etl
 $%SW_TAGS%
 LOOP(SOW,
 * Get levels

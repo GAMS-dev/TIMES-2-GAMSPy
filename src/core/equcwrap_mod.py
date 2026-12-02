@@ -265,7 +265,7 @@ class EqucwrapMod(GamsClass):
                 arg1=cc.arg1,
                 arg2={
                     "eq": "RTS",
-                    "dom": Domain(*self.env.r_t_GP, g.ucn, rts_GP, *self.env.swt_GP),
+                    "dom": Domain(*self.env.r_t_GP, g.ucn, rts_GP, *self.env.swt_GP),  # type: ignore[arg-type]  # Domain accepts the S+NORTS lead at runtime
                     "cond": g.UcRhsmap[g.r, g.t, g.ucn, "EACH", g.s, *cc.arg3],
                 },
                 arg3={"legacy": "(", "gp": None},
@@ -314,7 +314,7 @@ class EqucwrapMod(GamsClass):
                 arg1=cc.arg1,
                 arg2={
                     "eq": "RSUS",
-                    "dom": Domain(g.UcRtsuc[g.r, g.t, g.ucn], rts_GP, *self.env.sow_GP),
+                    "dom": Domain(g.UcRtsuc[g.r, g.t, g.ucn], rts_GP, *self.env.sow_GP),  # type: ignore[arg-type]  # Domain accepts the S+NORTS lead at runtime
                     "cond": sws_GP
                     * g.UcRhsmap[g.r, g.t, g.ucn, "SUCC", g.s, *cc.arg3]
                     * swd_GP,
@@ -329,10 +329,12 @@ class EqucwrapMod(GamsClass):
             EqusercoModConfig(
                 arg1=cc.arg1,
                 arg2={
-                    "cond": Sum(
+                    "cond": sws_GP
+                    * Sum(
                         g.UcTSucc[set_uc_r_sum, g.t].where[g.UcTsEach[g.r, g.ucn, g.s]],
                         1.0,
-                    ).where[g.UcUts[g.ucn, g.t, g.s, *cc.arg3]],
+                    ).where[g.UcUts[g.ucn, g.t, g.s, *cc.arg3]]
+                    * swd_GP,
                     "eq": "SUS",
                     "dom": Domain(g.ucn, g.t, g.s, *self.env.sow_GP),
                 },
@@ -354,7 +356,7 @@ class EqucwrapMod(GamsClass):
                         *self.env.r_t_GP,
                         g.ucn,
                         g.tsl[g.ucnumber],
-                        rts_GP_sl,
+                        rts_GP_sl,  # type: ignore[arg-type]  # Domain accepts the S+NORTS lead at runtime
                         *self.env.swt_GP,
                     ),
                 },

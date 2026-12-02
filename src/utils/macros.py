@@ -8,7 +8,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from gamspy import Domain, Number, Sum
 from gamspy.math import Max, power, sqrt
 
-from core.utils import SET_OR_ALIAS, SowGPType, extract_var_domain, wrap_in_sum
+from core.utils import (
+    RTS_TYPE,
+    SET_OR_ALIAS,
+    SowGPType,
+    extract_var_domain,
+    wrap_in_sum,
+)
 
 if TYPE_CHECKING:
     from gamspy import Alias, Equation, Expression, Set
@@ -584,14 +590,19 @@ class RtcsFrContext:
         """SOW is not one of RTCS_FR's formal params: GAMS's textual $macro
         expansion makes it refer to whichever SOW is already bound by the
         calling equation's own domain, so callers pass their own current
-        `sow` (e.g. self.env.sow_GP or cc.sow).
+        `sow` (e.g. self.env.sow_GP or cc.sow). An empty `sow` means SOW is
+        uncontrolled there (e.g. rptmain.stc's final rptlite.rpt call), and
+        GAMS then sums over it as well, like over W and T0.
         """
         g = self.g
         if not self.active:
             return g.rtcs_fr[r, t, c, s, ts]
-        sow_scalar = sow[0] if sow else None
+        if sow:
+            sw_t2w = Domain(g.w, g.T0).where[g.SwT2w[sow[0], t, g.w, g.T0]]
+        else:
+            sw_t2w = Domain(g.Sow, g.w, g.T0).where[g.SwT2w[g.Sow, t, g.w, g.T0]]
         return self.rtcs_frmx_GP(r, t, c, s, ts) + Sum(
-            Domain(g.w, g.T0).where[g.SwT2w[sow_scalar, t, g.w, g.T0]],
+            sw_t2w,
             g.rcs_ssfr[r, c, s, ts, g.w, g.T0],
         )
 
@@ -1163,13 +1174,11 @@ class Macros:
 
     def rts_GP(
         self, s: SET_OR_ALIAS, env: CompileEnvironment, g: TimesModelClass
-    ) -> SET_OR_ALIAS:
-        # Return environment variable
+    ) -> RTS_TYPE:
+        # Return environment variable: S, or S+NORTS(R,T,S) with dynamic timeslices
         if self.rts_active:
             rts = env.rts_GP(s)
-            assert isinstance(rts, (SET_OR_ALIAS)), (
-                f"rts returned an enexpected value {rts=}"
-            )
+            assert isinstance(rts, RTS_TYPE), f"rts returned an enexpected value {rts=}"
             return rts
         # Return the Alias
         return g.rts

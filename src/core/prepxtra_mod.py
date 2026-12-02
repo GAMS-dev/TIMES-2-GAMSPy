@@ -322,7 +322,7 @@ class PrepxtraMod(GamsClass):
             # * Rename and move saved data GDX file
             # Compute and pad timestamps in Python (Replaces JSTART math and PAD loop)
             now = datetime.datetime.now()
-            py_gdate = now.strftime("%Y%m%d")  # E.g., '20260324'
+            py_gdate = now.strftime("%y%m%d")  # E.g., '260324'
             py_gtime = now.strftime("%H%M%S")  # E.g., '093000'
 
             self.tc.enqueue(
@@ -394,7 +394,7 @@ class PrepxtraMod(GamsClass):
             with Else():
                 f[...] = z
             with If(z != f):
-                UcTSum[UcDt, t[ll]].where[(Ord(ll) > f) & (Ord(ll) < z)] = True
+                UcTSum[UcDt, t[ll]].where[(Ord(ll) > f).where[Ord(ll) < z]] = True
             with Else():
                 UcTSum[UcDt, t] = True
         UcDt.setRecords(None)
@@ -402,13 +402,13 @@ class PrepxtraMod(GamsClass):
         UcTEach[r, ucn, t].where[UcTEach[r, ucn, dflbl]] = True
         with Loop(t[year]):
             UcTEach[r, ucn, ll + (Ord(year) - Ord(ll))].where[
-                g.Eohyears[ll] & g.Periodyr[t, ll] & UcTEach[r, ucn, ll]
+                g.Eohyears[ll].where[g.Periodyr[t, ll].where[UcTEach[r, ucn, ll]]]
             ] = True
             UcTSucc[r, ucn, ll + (Ord(year) - Ord(ll))].where[
-                g.Eohyears[ll] & g.Periodyr[t, ll] & UcTSucc[r, ucn, ll]
+                g.Eohyears[ll].where[g.Periodyr[t, ll].where[UcTSucc[r, ucn, ll]]]
             ] = True
             UcTSum[r, ucn, ll + (Ord(year) - Ord(ll))].where[
-                g.Eohyears[ll] & g.Periodyr[t, ll] & UcTSum[r, ucn, ll]
+                g.Eohyears[ll].where[g.Periodyr[t, ll].where[UcTSum[r, ucn, ll]]]
             ] = True
 
     def exec3(self: PrepxtraMod, gdxpath: str, run_name: str) -> None:
@@ -418,14 +418,23 @@ class PrepxtraMod(GamsClass):
     def exec4(
         self: PrepxtraMod, gdxpath: str, run_name: str, gtime: str, gdate: str
     ) -> None:
-        # PUT / PUT_UTILITY has no GAMSPy equivalent, so this stays raw GAMS.
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-PUT QLOG; FILE.PW=512; PUT_UTILITY 'SHELL' / 'mv -f _dd_.gdx ' '{gdxpath}{run_name}' @(Z+12) '{gtime}' '.GDX' @(Z+5) '{gdate}' "_" @Z '~Data_';
-""",
-        )
+        # PUT QLOG; FILE.PW=512; PUT_UTILITY 'SHELL' / 'mv -f _dd_.gdx ' '%GDXPATH%%RUN_NAME%' @(Z+12) (%GTIME%+10**6):0:0 '.GDX' @(Z+5) (%GDATE%+10**6):0:0 "_" @Z '~Data_';
+        # (%GTIME%+10**6) / (%GDATE%+10**6) pad with a leading 1, which the
+        # overlays at @(Z+5) and @Z overwrite with "_" / '~Data_', leaving
+        # mv -f _dd_.gdx %GDXPATH%%RUN_NAME%~Data_<gdate>_<gtime>.GDX
+        source = Path("_dd_.gdx")
+        target = Path(f"{gdxpath}{run_name}~Data_{gdate}_{gtime}.GDX")
+
+        if not source.exists():
+            # PUT_UTILITY 'SHELL' ignores the command's error level
+            logger.debug("No %s to move to %s", source, target)
+            return
+
+        try:
+            # shutil.move replaces an existing target, just like mv -f
+            shutil.move(source, target)
+        except OSError:
+            logger.warning("Could not move %s to %s", source, target)
 
     def comp1(
         self: PrepxtraMod, gdxpath: str, run_name: str, gtime: str, gdate: str

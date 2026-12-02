@@ -127,13 +127,16 @@ class ModVarsMsa(GamsClass):
             domain=[g.r, g.t, g.item],
             description="trade (exports positive)",
         )
+        # OPTION CLEAR of a symbol also defines that symbol: rptmain.mod's
+        # `$IF DEFINED VAR_NTX $GOTO FINISH` relies on it to skip the pre-MACRO report
+        self.tc.register_assignment(g.VAR_NTX)
 
         self.tc.enqueue(self.exec1)
 
-        if self.tc.defined("tm_udf"):
+        if self.tc.defined(g.tm_udf):
             self.env.set_global("objann", "YES")
 
-        if not self.tc.defined("tm_udf"):
+        if not self.tc.defined(g.tm_udf):
             self.tc.enqueue(self.exec2)
 
     def exec1(self) -> None:

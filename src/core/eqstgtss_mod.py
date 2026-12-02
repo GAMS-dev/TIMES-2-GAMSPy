@@ -146,18 +146,18 @@ class EqstgtssMod(GamsClass):
         eq_stgtss = g.get_equation(f"{self.env.eq}_stgtss")
 
         eq_stgtss[RtpVintyr[*r_v_t, p], rts, *swt].where[
-            RpsStg[r, p, s] & RpStg[r, p]
+            RpsStg[r, p, s].where[RpStg[r, p]]
         ] = (
             VAR_ACT[r, v, t, p, s, *sow]
             == Sum(
-                RpsStg[r, p, allts[s.lag(rs_stg[r, s])]],
+                RpsStg[r, p, allts[s.lag(rs_stg[r, s], "circular")]],
                 VAR_ACT[r, v, t, p, allts, *sow]
                 + (
                     Sum(
                         Domain(RpcsVar[RpcStg[r, p, c], ts], TsMap[r, ts, allts]),
                         (
                             VAR_SIN[r, v, t, p, c, ts, *sow].where[
-                                Top[r, p, c, "IN"] & PrcNstts[r, p, ts]
+                                Top[r, p, c, "IN"].where[PrcNstts[r, p, ts]]
                             ]
                             - VAR_SOUT[r, v, t, p, c, ts, *sow].where[
                                 Top[r, p, c, "OUT"].where[
@@ -202,7 +202,7 @@ class EqstgtssMod(GamsClass):
                     )
                 ).where[stg_loss[r, v, p, allts]],
             )
-            + stg_chrg[r, t, p, s.lag(rs_stg[r, s])]
+            + stg_chrg[r, t, p, s.lag(rs_stg[r, s], "circular")]
         )
 
         # storage level in time-slice s
@@ -219,7 +219,7 @@ class EqstgtssMod(GamsClass):
         eq_stsbal = g.get_equation(f"{self.env.eq}_stsbal")
 
         eq_stsbal[RtpVintyr[*r_v_t, p], tsl, rts, lA, *swt].where[
-            TsGroup[r, tsl, s] & PrcTs[r, p, s] & RpStl[r, p, tsl, lA]
+            TsGroup[r, tsl, s].where[PrcTs[r, p, s].where[RpStl[r, p, tsl, lA]]]
         ] = Sum(
             RsBelow[r, Annual, s],
             VAR_ACT[r, v, t, p, s, *sow]
@@ -228,7 +228,7 @@ class EqstgtssMod(GamsClass):
                 + macro.var_sts.render_GP(r, v, t, p, s, "N")
             ).where[RpStl[r, p, tsl, "UP"]],
         ) == Sum(
-            RsBelow[r, Annual, sl[s.lag(rs_stg[r, s])]],
+            RsBelow[r, Annual, sl[s.lag(rs_stg[r, s], "circular")]],
             VAR_ACT[r, v, t, p, sl, *sow].where[ips[lA]]
             + VAR_UDP[r, v, t, p, sl, "LO", *sow].where[bd[lA]]
             + (
@@ -284,9 +284,11 @@ class EqstgtssMod(GamsClass):
         # balancer flow
         # --- Levelizer Equation ---
         g.eq_stslev[RtpVintyr[*r_v_t, p], tsl, rts, *swx].where[
-            swtx.where[stoal[r, s] == prc_sgl[r, p]]
-            & TsGroup[r, tsl, s]
-            & RpStl[r, p, tsl, "UP"]
+            swtx.where[
+                (stoal[r, s] == prc_sgl[r, p]).where[
+                    TsGroup[r, tsl, s].where[RpStl[r, p, tsl, "UP"]]
+                ]
+            ]
         ] = Sum(
             TsMap[r, ts, s].where[stoa[ts]],
             (

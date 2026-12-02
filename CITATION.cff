@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "TIMES for GAMSPy"
+abstract: "A translation of the IEA-ETSAP TIMES model generator from GAMS to GAMSPy, file by file, with results identical to GAMS TIMES."
+type: software
+authors:
+  - name: "GAMS Software GmbH"
+repository-code: "https://github.com/GAMS-dev/TIMES-2-GAMSPy"
+license: GPL-3.0-or-later
+version: 0.6.0
+keywords:
+  - TIMES
+  - IEA-ETSAP
+  - energy system model
+  - GAMSPy
+  - GAMS

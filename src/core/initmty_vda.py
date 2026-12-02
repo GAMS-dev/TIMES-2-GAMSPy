@@ -28,8 +28,8 @@ class InitmtyVda(GamsClass):
     """Translation unit for initmty.vda."""
 
     # Instance attributes
-    module_name: str = "initmty_msa"
-    gams_source: str = "initmty.msa"
+    module_name: str = "initmty_vda"
+    gams_source: str = "initmty.vda"
 
     def __init__(
         self,

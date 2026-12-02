@@ -9,10 +9,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from gamspy import Alias, Set
+    from gamspy._symbols.implicits import ImplicitSet
 
     from core.utils import SowGPType
 
@@ -21,124 +22,12 @@ import logging
 from gamspy import Domain, Else, If, Loop, Number, Product, SpecialValues, Sum, sparse
 from gamspy.math import Min, diag, power
 
-from core.bnd_set_mod import bnd_set_mod, bnd_set_mod_GP
-from core.bnd_ucw_mod import bnd_ucw_mod, bnd_ucw_mod_GP
-from core.clearsol_stp import clearsol_stp
+from core.bnd_set_mod import bnd_set_mod_GP
+from core.bnd_ucw_mod import bnd_ucw_mod_GP
+from core.clearsol_stp import clearsol_stp_GP
 from utils.times_model_class import TimesModelClass
 
 logger = logging.getLogger(__name__)
-
-
-def sensis_stc(
-    *,
-    var: str,
-    cufscal: str,
-    cucscal: str,
-    cli: str,
-    model_name: str,
-    mca: str,
-    stages: str,
-    swd: str,
-    sow: str,
-    eq: str,
-    swt: str,
-    abs_: str,
-    macro: str,
-    rtp_ffcs_defined: bool,
-    s_cap_bnd_declared: bool,
-    bnd_ucw_defined: dict[str, bool],
-) -> str:
-    coef_ext_code = ""
-    if mca.upper() == "YES":
-        # from core.coef_ext_mca import coef_ext_mca
-        # coef_ext_code = coef_ext_mca(arg1="MCA", arg2="sensis")
-        raise FileNotFoundError("coef_ext.mca does not exist.")
-
-    return rf"""
-{coef_ext_code}
-*------------------------------------------------------------------------------
-* Clear deterministic parameter if to be set from uncertain
-{"OPTION CLEAR=CM_MAXC;" if cli == "YES" else ""}
-{"OPTION CLEAR=RTP_FFCS;" if rtp_ffcs_defined else ""}
-* Cumulative variable bounds
- VAR_CUMFLO.LO(R,P,C,ALLYEAR,LL) = 0;
- VAR_CUMFLO.UP(R,P,C,ALLYEAR,LL) = INF;
- VAR_CUMCOM.LO(R,C,COM_VAR,ALLYEAR,LL) = 0;
- VAR_CUMCOM.UP(R,C,COM_VAR,ALLYEAR,LL) = INF;
-*------------------------------------------------------------------------------
-  LOOP(SOW,
-{
-        bnd_ucw_mod(
-            arg1="",
-            arg2="I",
-            var=var,
-            stages=stages,
-            swd=swd,
-            sow=sow,
-            defined_symbols=bnd_ucw_defined,
-        )
-    }
-{
-        bnd_set_mod(
-            arg1=f"{var}_CAP",
-            arg2="R,T,P",
-            arg3="CAP_BND",
-            arg4="RTP(RT_PP(R,T),P)",
-            arg5="",
-            arg6="I",
-            stages=stages,
-            swd=swd,
-            sow=sow,
-            stochastic_symbol_declared=s_cap_bnd_declared,
-        )
-    }
-* Cumulative variable bounds
-    VAR_CUMFLO.LO(R,P,C,YEAR,LL)$S_FLO_CUM(R,P,C,YEAR,LL,'LO','1',SOW) = S_FLO_CUM(R,P,C,YEAR,LL,'LO','1',SOW)*(1/{
-        cufscal
-    })*(FLO_CUM(R,P,C,YEAR,LL,'N')+1);
-    VAR_CUMFLO.UP(R,P,C,YEAR,LL)$S_FLO_CUM(R,P,C,YEAR,LL,'UP','1',SOW) = S_FLO_CUM(R,P,C,YEAR,LL,'UP','1',SOW)*(1/{
-        cufscal
-    })*(FLO_CUM(R,P,C,YEAR,LL,'N')+1);
-    S_COM_CUM(RC_CUMCOM(R,COM_VAR,YEAR,LL,C),L('LO'),'1',SOW)$(NOT S_COM_CUM(RC_CUMCOM,L,'1',SOW)) = -INF$SUM((RTC(R,T,C),ANNUAL(S)),MIN(0,COM_BNDPRD(RTC,S,L)$DIAG(COM_VAR,'PRD')+COM_BNDNET(RTC,S,L)$DIAG(COM_VAR,'NET')+1-1));
-    VAR_CUMCOM.LO(R,C,COM_VAR,YEAR,LL)$S_COM_CUM(R,COM_VAR,YEAR,LL,C,'LO','1',SOW) = S_COM_CUM(R,COM_VAR,YEAR,LL,C,'LO','1',SOW)*(1/{
-        cucscal
-    })*(COM_CUM(R,COM_VAR,YEAR,LL,C,'N')+1);
-    VAR_CUMCOM.UP(R,C,COM_VAR,YEAR,LL)$S_COM_CUM(R,COM_VAR,YEAR,LL,C,'UP','1',SOW) = S_COM_CUM(R,COM_VAR,YEAR,LL,C,'UP','1',SOW)*(1/{
-        cucscal
-    })*(COM_CUM(R,COM_VAR,YEAR,LL,C,'N')+1);
-
-{
-        '''
-  RTP_FFCS(RTP(R,T,P),CG,COM_GRP)$RP_FFSGG(R,P,CG,COM_GRP) =
-    SUM((RP_FFSGGM(R,P,CG,COM_GRP,CG1,CG2),SW_TSW(SOW,T,W)),PROD(SW_MAP(T,W,J,WW)$S_FLO_FUNC(RTP,CG1,CG2,J,WW),S_FLO_FUNC(RTP,CG1,CG2,J,WW))-1);
-* Remap reduced FUNC flows
-  LOOP(RPCG_PTRAN(RP,C,COM,CG,CG2)$RP_FFSGG(RP,CG,CG2),IF(RPC_FFUNC(RP,C),RP_DCGG(RP,C,CG,CG2,'UP')=YES; ELSE RP_DCGG(RP,COM,CG,CG2,'LO')=YES));
-  RP_DCGG(RPC_FFUNC(RP,COM),CG,C,'UP')$(RPG_1ACE(RP,CG,COM)$RPC_ACT(RP,C)) $= RP_FFSGG(RP,CG,C);
-  RTP_FFCS(RTP(R,T,P),ACTCG,C)$RPC_FFUNC(R,P,C) $= SUM(RP_DCGG(R,P,C,CG,CG2,L),(POWER(RTP_FFCS(RTP,CG,CG2)+1,BDSIG(L))-1)$(RTP_FFCS(RTP,CG,CG2)+1));
-  OPTION CLEAR=RP_DCGG;
-'''
-        if rtp_ffcs_defined
-        else ""
-    }
-{"CM_MAXC(ALLYEAR,ITEM) $= S_CM_MAXC(ALLYEAR,ITEM,'1',SOW);" if cli == "YES" else ""}
-  );
-*------------------------------------------------------------------------------
-IF(SW_PHASE=2,SPAR_UCSL(SOW,UC_N,U2,U3,U4)=0);
-IF(CARD(REG_FIXT)=0,EQ_OBJ.M$({model_name}.SOLVEOPT<>1)=0; OPTION SOLVEOPT=REPLACE);
-{
-        clearsol_stp(
-            arg1="$EQ_OBJ.M",
-            var=var,
-            sow=sow,
-            eq=eq,
-            swt=swt,
-            cli=cli,
-            abs_=abs_,
-            macro=macro,
-            stages=stages,
-        )
-    }
-"""
 
 
 def sensis_stc_GP(
@@ -147,19 +36,18 @@ def sensis_stc_GP(
     cufscal: int,
     cucscal: int,
     cli: str,
-    model_name: str,
     mca: str,
     stages: str,
     swd_GP: tuple[Set | Alias] | tuple[()],
     sow_GP: SowGPType,
     eq: str,
-    swt_GP: str,
+    swt_GP: tuple[Set | Alias | ImplicitSet, ...] | tuple[()],
     abs_: str,
     macro: str,
     rtp_ffcs_defined: bool,
     s_cap_bnd_declared: bool,
     bnd_ucw_defined: dict[str, bool],
-) -> tuple[str, dict[str, Any]]:
+) -> None:
     if mca.upper() == "YES":
         # from core.coef_ext_mca import coef_ext_mca
         # coef_ext_code = coef_ext_mca(arg1="MCA", arg2="sensis")
@@ -309,21 +197,27 @@ def sensis_stc_GP(
                 g.s_cm_maxc[g.allyear, g.item, "1", g.Sow]
             )
 
-    sw_phase = 0.0 if g.sw_phase.records is None else float(g.sw_phase.toValue())
-    if sw_phase == 2:
+    # *------------------------------------------------------------------------------
+    with If(g.sw_phase == 2):
         g.spar_ucsl[g.Sow, g.ucn, g.u2, g.u3, g.u4] = 0
-
-    return (
-        rf"""IF(CARD(REG_FIXT)=0,EQ_OBJ.M$({model_name}.SOLVEOPT<>1)=0; OPTION SOLVEOPT=REPLACE);""",
-        {  # clearsol_stp_GP args
-            "arg1": "$EQ_OBJ.M",
-            "var": var,
-            "sow": sow_GP,
-            "eq": eq,
-            "swt": swt_GP,
-            "cli": cli,
-            "abs_": abs_,
-            "macro": macro,
-            "stages": stages,
-        },
-    )
+    # IF(CARD(REG_FIXT)=0,EQ_OBJ.M$(%MODEL_NAME%.SOLVEOPT<>1)=0;
+    # OPTION SOLVEOPT=REPLACE): the model attribute takes precedence over the
+    # option, so REPLACE only applies while dynslite.vda has not set it
+    if g.reg_fixt.number_records == 0 and g.model_solveopt_GP != 1:
+        g.eq_obj.m[...] = 0
+        g.solve_options.merge_strategy = "replace"
+    # $BATINCLUDE clearsol.stp $EQ_OBJ.M -> IF(1$EQ_OBJ.M, ...). The tail after
+    # that IF only runs for STAGES==YES, which never includes sensis.stc, so
+    # guarding the whole call is exact.
+    if (Number(1).where[g.eq_obj.m] * 1).toValue():
+        clearsol_stp_GP(
+            g=g,
+            var=var,
+            sow=sow_GP,
+            eq=eq,
+            swt=swt_GP,
+            cli=cli,
+            abs_=abs_,
+            macro=macro,
+            stages=stages,
+        )

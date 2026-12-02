@@ -8,10 +8,16 @@ __pycache__
 *.ref
 *.lxi
 *.gdx
+/*.etl
+/*.ETL
+/*.ant
+/*.ANT
+test_output/
 .env
 *.egg-info
 build
 *.opt
 end_gams
+END_GAMS
 src/data
 gams-lark/

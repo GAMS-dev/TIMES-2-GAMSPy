@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import gamspy.math as gams_math
@@ -28,13 +29,13 @@ from core.base_class import GamsClass
 from core.cost_ann_rpt import CostAnnRpt, CostAnnRptConfig
 from core.ddfupd_msa import ddfupd_msa_GP
 from core.par_uc_rpt import ParUcRpt, ParUcRptConfig
-from core.rpt_obj_rpt import RptObjRpt
+from core.rpt_obj_rpt import RptObjRpt, RptObjRptConfig
 from core.rptlite_rpt import RptliteRpt, RptliteRptConfig
 from core.rptmisc_rpt import RptmiscRpt, RptmiscRptConfig
 from core.sol_flo_red import SolFloRed, SolFloRedConfig
 from core.sol_ire_rpt import SolIreRpt, SolIreRptConfig
-from core.utils import expand_set, str_repr_for_gms
-from core.writeddf_msa import writeddf_msa
+from core.utils import expand_set
+from core.writeddf_msa import writeddf_msa_GP
 
 if TYPE_CHECKING:
     from utils.compile_environment import CompileEnvironment
@@ -113,11 +114,7 @@ class RptmainTm(GamsClass):
             RptObjRpt(
                 self.tc,
                 self.env,
-                arg1=cc.arg1,
-                arg2=str_repr_for_gms(cc.arg3),
-                arg3="",
-                arg4="",
-                arg5="0",
+                config=RptObjRptConfig(arg1=cc.arg1, arg2=cc.arg3, arg5="0"),
             )
         )
         # $ BATINCLUDE cost_ann.rpt '%1' "%3"
@@ -177,6 +174,12 @@ class RptmainTm(GamsClass):
                 "TM_GDPLOS",
             ]
         )
+        # PAR_IV is declared only by initmty.msa, so without MSA it comes
+        # from the calibration DD file (msaddf.dd) among the data modules
+        if not g.declared(g.par_iv):
+            par_iv = m["PAR_IV"]
+            assert isinstance(par_iv, Parameter)
+            g.par_iv = par_iv
         self.tc.enqueue(self.exec_report_params)
 
     def exec_calc_shadow_price(self: RptmainTm) -> None:
@@ -360,8 +363,5 @@ class RptmainTm(GamsClass):
         )
 
         ddfupd_msa_GP(g)
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=writeddf_msa(arg1="DDFNEW", arg2="TM_GR"),
-        )
+        # $BATINCLUDE writeddf.msa DDFNEW TM_GR
+        writeddf_msa_GP(g, path=Path("DDFNEW.DD"), gr=g.tm_gr)

@@ -13,7 +13,25 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from gamspy import Number, Ord, Parameter, Set
+from gamspy import (
+    Card,
+    Domain,
+    Else,
+    ElseIf,
+    For,
+    If,
+    Loop,
+    Number,
+    Ord,
+    Parameter,
+    Product,
+    Set,
+    Smax,
+    SpecialValues,
+    Sum,
+    sparse,
+)
+from gamspy.math import Max, Round, abs, aggregate, power, project, same_as
 
 from core.base_class import GamsClass
 from core.fillsow_stc import FillsowStc, FillsowStcConfig
@@ -85,22 +103,10 @@ class StagesStc(GamsClass):
             self.tc.enqueue(self.check_parameters)
             self.tc.enqueue(self.construct_spanning_tree)
             if self.env.is_set_local("DEBUG"):
-                self.tc.add_gams_code(
-                    module=self,
-                    phase="run",
-                    code=r"""
-DISPLAY SW_PROB,SW_SPROB;
-""",
-                )
+                self.tc.enqueue(self.display_probabilities)
             self.tc.enqueue(self.normalize_probability_distribution)
             if self.env.is_set_local("DEBUG"):
-                self.tc.add_gams_code(
-                    module=self,
-                    phase="run",
-                    code=r"""
-DISPLAY SW_START,SW_SUBS,SW_CHILD,SW_TREE,SW_MAP,SW_STAGE,SW_T,SW_TSW,SW_TPROB,SW_TSTG;
-""",
-                )
+                self.tc.enqueue(self.display_sow_mappings)
             self.tc.enqueue(self.construct_sw_uct)
             self.tc.enqueue(self.preprocess_cumulative_bounds)
             fillsow_batincludes1: list[FillsowStcConfig] = [
@@ -305,7 +311,7 @@ DISPLAY SW_START,SW_SUBS,SW_CHILD,SW_TREE,SW_MAP,SW_STAGE,SW_T,SW_TSW,SW_TPROB,S
             self.tc.enqueue(self.process_com_fr)
 
     def clear_superyr(self) -> None:
-        self.tc.add_gams_code(module=self, phase="run", code="OPTION CLEAR=SUPERYR;")
+        self.tc.Superyr.setRecords(None)
 
     def post(self: StagesStc) -> None:
         g = self.tc
@@ -330,305 +336,567 @@ DISPLAY SW_START,SW_SUBS,SW_CHILD,SW_TREE,SW_MAP,SW_STAGE,SW_T,SW_TSW,SW_TPROB,S
         )
 
     def didfunc(self: StagesStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Pre-process uncertain NCAP_COST
-  OPTION RVP < S_NCAP_COST;
-  OBJ_SIC(RVP(R,T,P),SOW)$SW_T(T,SOW) = PROD(SW_MAP(T,SOW,J,WW)$S_NCAP_COST(R,T,P,J,WW),S_NCAP_COST(R,T,P,J,WW))-1;
-  OPTION CLEAR=RVP,CLEAR=TRACKP,CLEAR=S_NCAP_COST;
-""",
+        g = self.tc
+
+        # * Pre-process uncertain NCAP_COST
+        project(source=g.s_ncap_cost, target=g.Rvp)
+        g.obj_sic[g.Rvp[g.r, g.t, g.p], g.Sow].where[g.SwT[g.t, g.Sow]] = (
+            Product(
+                g.SwMap[g.t, g.Sow, g.j, g.ww].where[
+                    g.s_ncap_cost[g.r, g.t, g.p, g.j, g.ww]
+                ],
+                g.s_ncap_cost[g.r, g.t, g.p, g.j, g.ww],
+            )
+            - 1.0
         )
+        g.Rvp.setRecords(None)
+        g.Trackp.setRecords(None)
+        g.s_ncap_cost.setRecords(None)
 
     def preprocess_inputs(self: StagesStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
- OPTION SUC_L<UC_T_SUCC; SUC_L(UC_ON)$SUC_L(UC_ON)=(NOT UC_DYNDIR(UC_ON,'RHS'));
-*$SETLOCAL DEBUG YES
-*-----------------------------------------------------------------------------
-* Pre-preprocessing of inputs to internal mappings
- SW_SUBS('1',WW)$(ORD(WW) > 1) = 0;
- IF(SW_SUBS('1','1') EQ 0,
-   IF(CARD(SW_SUBS)+CARD(SW_SPROB) EQ 0, SW_SUBS('1','1') = MAX(1,SMAX(WW$SW_PROB(WW),ORD(WW)));
-   ELSE SW_SUBS('1','1') = MAX(1,SMAX(WW$(SW_SPROB('2',WW)+SW_SUBS('2',WW)),ORD(WW)))));
+        g = self.tc
 
-* Copy number of childs from first parent to others when missing
- LAST_VAL = SMAX((J,WW)$SW_SUBS(J,WW),ORD(J));
- LOOP(JJ(J-1)$(ORD(J) LE LAST_VAL),
-   F = MAX(1,SW_SUBS(J,'1')); Z = SUM(WW$SW_SUBS(JJ,WW),SW_SUBS(JJ,WW));
-   LOOP(WW$(ORD(WW) LE Z),
-     IF(NOT SW_SUBS(J,WW), SW_COPY(J,WW)$(ORD(WW) > 1) = YES; SW_SUBS(J,WW) = F;)));
-
-* Construch SW_CHILD
- LOOP((J,ALLSOW)$SW_SUBS(J,ALLSOW),
-  IF(ORD(ALLSOW) EQ 1, F = 0);
-  Z = SW_SUBS(J,ALLSOW)+F;
-  SW_CHILD(J,ALLSOW,WW)$((ORD(WW) LE Z)*(ORD(WW) > F)) = YES;
-  F = Z;);
-
-* Construct sow:
- LOOP(SW_CHILD(J,ALLSOW,WW), SOW(WW) = YES);
-""",
-        )
+        aggregate(source=g.UcTSucc, target=g.suc_l)
+        g.suc_l[g.UcOn].where[g.suc_l[g.UcOn]] = ~(g.UcDyndir[g.UcOn, "RHS"])
+        # *$SETLOCAL DEBUG YES
+        # *-----------------------------------------------------------------------------
+        # * Pre-preprocessing of inputs to internal mappings
+        g.sw_subs["1", g.ww].where[(Ord(g.ww) > 1.0)] = 0.0
+        if ((g.sw_subs["1", "1"] == 0.0) * 1).toValue():
+            if g.sw_subs.number_records + g.sw_sprob.number_records == 0:
+                g.sw_subs["1", "1"] = Max(
+                    1.0, Smax(g.ww.where[g.sw_prob[g.ww]], Ord(g.ww))
+                )
+            else:
+                g.sw_subs["1", "1"] = Max(
+                    1.0,
+                    Smax(
+                        g.ww.where[(g.sw_sprob["2", g.ww] + g.sw_subs["2", g.ww])],
+                        Ord(g.ww),
+                    ),
+                )
+        # * Copy number of childs from first parent to others when missing
+        g.last_val[...] = Smax(Domain(g.j, g.ww).where[g.sw_subs[g.j, g.ww]], Ord(g.j))
+        with Loop(g.jj[g.j - 1].where[(Ord(g.j) <= g.last_val)]):
+            g.f[...] = Max(1.0, g.sw_subs[g.j, "1"])
+            g.z[...] = Sum(g.ww.where[g.sw_subs[g.jj, g.ww]], g.sw_subs[g.jj, g.ww])
+            with Loop(g.ww.where[(Ord(g.ww) <= g.z)]):  # noqa: SIM117
+                with If(~(g.sw_subs[g.j, g.ww])):
+                    g.SwCopy[g.j, g.ww].where[(Ord(g.ww) > 1.0)] = True
+                    g.sw_subs[g.j, g.ww] = g.f
+        # * Construch SW_CHILD
+        with Loop(Domain(g.j, g.allsow).where[g.sw_subs[g.j, g.allsow]]):
+            with If(Ord(g.allsow) == 1.0):
+                g.f[...] = 0.0
+            g.z[...] = g.sw_subs[g.j, g.allsow] + g.f
+            g.SwChild[g.j, g.allsow, g.ww].where[
+                ((Ord(g.ww) <= g.z) * (Ord(g.ww) > g.f))
+            ] = True
+            g.f[...] = g.z
+        # * Construct sow:
+        with Loop(g.SwChild[g.j, g.allsow, g.ww]):
+            g.Sow[g.ww] = True
 
     def check_parameters(self: StagesStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-*-----------------------------------------------------------------------------
-  SW_PHASE = 0;
-* Make sure OBJZ will not be generated
-    UC_TS_SUM(R,'OBJZ',S) = NO;
-    UC_TS_EACH(R,'OBJZ',S) = NO;
-  IF(SUM((UC_N,SOW)$S_UCOBJ(UC_N,SOW),1),
-    SW_START('1') = 9999;
-    SW_LAMBDA = 0;
-    SW_PHASE = -9;
-* Make sure OBJ1 will not be generated
-    UC_TS_SUM(R,'OBJ1',S) = NO;
-    UC_TS_EACH(R,'OBJ1',S) = NO;
-    UC_T_SUM(R,'OBJ1',T) = NO;
-* Complete checking for uncertain parameters
-    CNT = SW_PARM;
-    CNT$(NOT CNT) = SUM((UC_N,BD,J,W)$S_UC_RHS(UC_N,BD,J,W),1);
-    CNT$(NOT CNT) = SUM((R,UC_N,BD,J,W)$S_UC_RHSR(R,UC_N,BD,J,W),1);
-    CNT$(NOT CNT) = SUM((UC_N,T,BD,J,W)$S_UC_RHST(UC_N,T,BD,J,W),1);
-    CNT$(NOT CNT) = SUM((R,UC_N,T,BD,J,W)$S_UC_RHSRT(R,UC_N,T,BD,J,W),1);
-    CNT$(NOT CNT) = SUM((UC_N,T,S,BD,J,W)$S_UC_RHSTS(UC_N,T,S,BD,J,W),1);
-    CNT$(NOT CNT) = SUM((R,UC_N,T,S,BD,J,W)$S_UC_RHSRTS(R,UC_N,T,S,BD,J,W),1);
-* Reset UCOBJ(OBJ1) flags to either 1 or 2:
-  FIRST_VAL = S_UCOBJ('OBJ1','1');
-  S_UCOBJ('OBJ1',SOW) = 1+1$(S_UCOBJ('OBJ1',SOW) GE 0);
-* Copy UCOBJ from previous if missing and uncertain parameters defined
-    LOOP((SOW(WW),W(WW-1)),
-      IF(SUM(UC_N$S_UCOBJ(UC_N,SOW),1) EQ 1,
-        S_UCOBJ(UC_N,SOW) $= S_UCOBJ(UC_N,W);
-        S_UCOBJ('OBJ1',SOW) = 4+2$CNT;));
-* Check setups with single terminal SOW:
-    IF(FIRST_VAL,
-  {"IF((FIRST_VAL EQ 0)$(NOT SW_PARM), SW_PARM = 1;" if self.env.stages == "YES" else ""}
-  {"ELSE S_UCOBJ('OBJ1',SOW)=S_UCOBJ('OBJ1',SOW)-ABS(S_UCOBJ('OBJ1',SOW)-4); SW_PARM = -1);" if self.env.stages == "YES" else ""}
-    ELSE SW_PARM = 0); S_UCOBJ('OBJ1',SOW(WW))$(ORD(WW) EQ CARD(SOW)) = MAX(0,S_UCOBJ('OBJ1',WW));
-* Check MinMax Regret option
-  ELSEIF SUM((J,SOW)$S_UC_RHS('OBJ1','FX',J,SOW),1), UC_T_SUM(R,'OBJ1',T) = NO; SW_LAMBDA = -1
-  );
-  {"SW_START('1') = 9999; SW_LAMBDA = 0; SW_PARM = 0;" if self.env.stages != "YES" else ""}
-""",
-        )
+        g = self.tc
+
+        # *-----------------------------------------------------------------------------
+        g.sw_phase[...] = 0.0
+        # * Make sure OBJZ will not be generated
+        g.UcTsSum[g.r, "OBJZ", g.s] = False
+        g.UcTsEach[g.r, "OBJZ", g.s] = False
+        if (
+            (Sum(Domain(g.ucn, g.Sow).where[g.s_ucobj[g.ucn, g.Sow]], 1.0)) * 1
+        ).toValue():
+            g.sw_start["1"] = 9999.0
+            g.sw_lambda[...] = 0.0
+            g.sw_phase[...] = -9.0
+            # * Make sure OBJ1 will not be generated
+            g.UcTsSum[g.r, "OBJ1", g.s] = False
+            g.UcTsEach[g.r, "OBJ1", g.s] = False
+            g.UcTSum[g.r, "OBJ1", g.t] = False
+            # * Complete checking for uncertain parameters
+            g.cnt[...] = g.sw_parm
+            g.cnt[...].where[(~(g.cnt))] = Sum(
+                Domain(g.ucn, g.bd, g.j, g.w).where[g.s_uc_rhs[g.ucn, g.bd, g.j, g.w]],
+                1.0,
+            )
+            g.cnt[...].where[(~(g.cnt))] = Sum(
+                Domain(g.r, g.ucn, g.bd, g.j, g.w).where[
+                    g.s_uc_rhsr[g.r, g.ucn, g.bd, g.j, g.w]
+                ],
+                1.0,
+            )
+            g.cnt[...].where[(~(g.cnt))] = Sum(
+                Domain(g.ucn, g.t, g.bd, g.j, g.w).where[
+                    g.s_uc_rhst[g.ucn, g.t, g.bd, g.j, g.w]
+                ],
+                1.0,
+            )
+            g.cnt[...].where[(~(g.cnt))] = Sum(
+                Domain(g.r, g.ucn, g.t, g.bd, g.j, g.w).where[
+                    g.s_uc_rhsrt[g.r, g.ucn, g.t, g.bd, g.j, g.w]
+                ],
+                1.0,
+            )
+            g.cnt[...].where[(~(g.cnt))] = Sum(
+                Domain(g.ucn, g.t, g.s, g.bd, g.j, g.w).where[
+                    g.s_uc_rhsts[g.ucn, g.t, g.s, g.bd, g.j, g.w]
+                ],
+                1.0,
+            )
+            g.cnt[...].where[(~(g.cnt))] = Sum(
+                Domain(g.r, g.ucn, g.t, g.s, g.bd, g.j, g.w).where[
+                    g.s_uc_rhsrts[g.r, g.ucn, g.t, g.s, g.bd, g.j, g.w]
+                ],
+                1.0,
+            )
+            # * Reset UCOBJ(OBJ1) flags to either 1 or 2:
+            g.first_val[...] = g.s_ucobj["OBJ1", "1"]
+            g.s_ucobj["OBJ1", g.Sow] = (
+                1.0 + Number(1.0).where[(g.s_ucobj["OBJ1", g.Sow] >= 0.0)]
+            )
+            # * Copy UCOBJ from previous if missing and uncertain parameters defined
+            with Loop(Domain(g.Sow[g.ww], g.w[g.ww - 1])):  # noqa: SIM117
+                with If(Sum(g.ucn.where[g.s_ucobj[g.ucn, g.Sow]], 1.0) == 1.0):
+                    g.s_ucobj[g.ucn, g.Sow] = sparse(g.s_ucobj[g.ucn, g.w])
+                    g.s_ucobj["OBJ1", g.Sow] = 4.0 + Number(2.0).where[g.cnt]
+            # * Check setups with single terminal SOW:
+            # IF(FIRST_VAL, ...) also holds for EPS, which toValue() reads as -0.0
+            first_val = g.first_val.toValue()
+            if first_val or SpecialValues.isEps(first_val):
+                if self.env.stages == "YES":
+                    if (((g.first_val == 0.0).where[(~(g.sw_parm))]) * 1).toValue():
+                        g.sw_parm[...] = 1.0
+                    else:
+                        g.s_ucobj["OBJ1", g.Sow] = g.s_ucobj["OBJ1", g.Sow] - abs(
+                            g.s_ucobj["OBJ1", g.Sow] - 4.0
+                        )
+                        g.sw_parm[...] = -1.0
+            else:
+                g.sw_parm[...] = 0.0
+            g.s_ucobj["OBJ1", g.Sow[g.ww]].where[(Ord(g.ww) == Card(g.Sow))] = Max(
+                0.0, g.s_ucobj["OBJ1", g.ww]
+            )
+        elif (
+            (Sum(Domain(g.j, g.Sow).where[g.s_uc_rhs["OBJ1", "FX", g.j, g.Sow]], 1.0))
+            * 1
+        ).toValue():
+            # * Check MinMax Regret option
+            g.UcTSum[g.r, "OBJ1", g.t] = False
+            g.sw_lambda[...] = -1.0
+        if self.env.stages != "YES":
+            g.sw_start["1"] = 9999.0
+            g.sw_lambda[...] = 0.0
+            g.sw_parm[...] = 0.0
 
     def construct_spanning_tree(self: StagesStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Contruct spanning tree
- FOR(Z = LAST_VAL-1 DOWNTO 0,
-  LOOP((SAMEAS(J-Z,'1'),JJ(J+1)),
-   IF(Z=LAST_VAL-1,SW_TREE(J,ALLSOW,SOW)$SW_CHILD(J,ALLSOW,SOW) = YES;
-   ELSE LOOP(SW_CHILD(J,ALLSOW,WW),SW_TREE(J,ALLSOW,SOW)$SW_TREE(JJ,WW,SOW) = YES;));
- ));
+        g = self.tc
 
-* Adjust SW_START to period years
- MY_FYEAR = SW_START('1'); Z = 0; SW_START('1') = 0;
- SW_START(J)$(ORD(J) > LAST_VAL+1) = 0;
- LOOP(MIYR_1(TT), F = -1;
-  LOOP(J$(ORD(J) LE LAST_VAL+1),
-    MY_F = SW_START(J);
-    IF(NOT MY_F, F = F+1; Z = MAX(Z+1,YEARVAL(TT+F)); SW_START(J) = Z;
-    ELSEIF MY_F > Z, Z = MY_F; F = MAX(1,F,SUM(T$(YEARVAL(T) < MY_F),1));
-      SW_START(J) = MAX(YEARVAL(TT+(F-1))+1,Z);
-    ELSE SW_START(J) = SW_START(J-1));
- ));
-
-* Construct mapping of valid data stages for each T
- LOOP(J$SW_START(J), SW_TSTG(T,J)$(SW_START(J) LE YEARVAL(T)) = YES);
-* Reset SW_START if first year is large
- IF(MY_FYEAR GE SW_START('2'), SW_START(J)$((SW_START(J) LE MY_FYEAR)$SW_START(J)) = MIYR_V1);
-
-* Construct SW_STAGE for internal SOWs
- SW_DESC(J,WW) = SUM(SW_TREE(J,WW,SOW),1);
- LOOP(SAMEAS(WW,'1'), F = 0;
-   LOOP((J,SOW)$SW_SUBS(J,SOW),
-     IF(ORD(J) NE F, Z = 0; F = ORD(J));
-     SW_STAGE(J,WW+Z) = YES;
-     Z = Z + SW_DESC(J,SOW);
- ));
-
-* Copy probabilities when missing
- LOOP((JJ(J-1),ALLSOW)$SW_SUBS(JJ,ALLSOW), Z=0; MY_F=0;
-   IF(ORD(ALLSOW) EQ 1, F=0; ELSE F=F+CNT); CNT=SW_SUBS(JJ,ALLSOW);
-   LOOP(SW_CHILD(JJ,ALLSOW,WW)$SW_SPROB(J,WW), Z=Z+SW_SPROB(J,WW); MY_F=MY_F+1);
-   IF(SW_COPY(JJ,ALLSOW)$(NOT MY_F), SW_SPROB(J,WW)$SW_CHILD(JJ,ALLSOW,WW) = SW_SPROB(J,WW-F);
-   ELSE SW_SPROB(J,WW)$((NOT SW_SPROB(J,WW))*SW_CHILD(JJ,ALLSOW,WW)) = MAX(0,1-Z)/(CNT-MY_F));
- );
-* Set map for copying attributes
- LOOP(SW_COPY(JJ(J-1),W), F=0; LOOP(SW_CHILD(JJ,W,WW), IF(F=0,F=ORD(WW)-1); SW_CPMAP(J,WW,WW-F)=YES));
-
-* Normalize probabilities under each parent
- SW_SPROB('1','1') = 1;
- LOOP((J,WW)$SW_SUBS(J,WW),
-   Z = SUM(SOW$SW_CHILD(J,WW,SOW),SW_SPROB(J+1,SOW));
-   IF(Z NE 1,SW_SPROB(J+1,SOW)$SW_CHILD(J,WW,SOW) = SW_SPROB(J+1,SOW)/Z;);
- );
-
-* Add final stage to SW_TREE
-  LOOP(SAMEAS(J-LAST_VAL,'1'), SW_TREE(J,SOW,SOW) = YES);
-  OPTION SW_REV < SW_TREE;
-* Calculate final stage probabilities
-  SW_PROB(SOW)$(NOT SW_PROB(SOW)) = PROD(SW_TREE(JJ,ALLSOW,SOW),SW_SPROB(JJ,ALLSOW));
-""",
+        with For(g.z, g.last_val - 1.0, 0.0, direction="downto"):  # noqa: SIM117
+            with Loop(Domain(g.j, g.jj[g.j + 1]).where[same_as(g.j - g.z, "1")]):
+                with If(g.z == g.last_val - 1.0):
+                    g.SwTree[g.j, g.allsow, g.Sow].where[
+                        g.SwChild[g.j, g.allsow, g.Sow]
+                    ] = True
+                with Else():  # noqa: SIM117
+                    with Loop(g.SwChild[g.j, g.allsow, g.ww]):
+                        g.SwTree[g.j, g.allsow, g.Sow].where[
+                            g.SwTree[g.jj, g.ww, g.Sow]
+                        ] = True
+        # * Adjust SW_START to period years
+        g.my_fyear[...] = g.sw_start["1"]
+        g.z[...] = 0.0
+        g.sw_start["1"] = 0.0
+        g.sw_start[g.j].where[(Ord(g.j) > g.last_val + 1.0)] = 0.0
+        with Loop(g.Miyr1[g.tt]):
+            g.f[...] = -1.0
+            with Loop(g.j.where[(Ord(g.j) <= g.last_val + 1.0)]):
+                g.my_f[...] = g.sw_start[g.j]
+                with If(~(g.my_f)):
+                    g.f[...] = g.f + 1.0
+                    g.z[...] = Max(g.z + 1.0, g.yearval[g.tt + g.f])
+                    g.sw_start[g.j] = g.z
+                with ElseIf(g.my_f > g.z):
+                    g.z[...] = g.my_f
+                    g.f[...] = Max(
+                        1.0, g.f, Sum(g.t.where[(g.yearval[g.t] < g.my_f)], 1.0)
+                    )
+                    g.sw_start[g.j] = Max(g.yearval[g.tt + (g.f - 1.0)] + 1.0, g.z)
+                with Else():
+                    g.sw_start[g.j] = g.sw_start[g.j - 1]
+        # * Construct mapping of valid data stages for each T
+        with Loop(g.j.where[g.sw_start[g.j]]):
+            g.SwTstg[g.t, g.j].where[(g.sw_start[g.j] <= g.yearval[g.t])] = True
+        # * Reset SW_START if first year is large
+        if ((g.my_fyear >= g.sw_start["2"]) * 1).toValue():
+            g.sw_start[g.j].where[
+                ((g.sw_start[g.j] <= g.my_fyear).where[g.sw_start[g.j]])
+            ] = g.miyr_v1
+        # * Construct SW_STAGE for internal SOWs
+        g.sw_desc[g.j, g.ww] = Sum(g.SwTree[g.j, g.ww, g.Sow], 1.0)
+        with Loop(g.ww.where[same_as(g.ww, "1")]):
+            g.f[...] = 0.0
+            with Loop(Domain(g.j, g.Sow).where[g.sw_subs[g.j, g.Sow]]):
+                with If(Ord(g.j) != g.f):
+                    g.z[...] = 0.0
+                    g.f[...] = Ord(g.j)
+                g.SwStage[g.j, g.ww + g.z] = True
+                g.z[...] = g.z + g.sw_desc[g.j, g.Sow]
+        # * Copy probabilities when missing
+        with Loop(Domain(g.jj[g.j - 1], g.allsow).where[g.sw_subs[g.jj, g.allsow]]):
+            g.z[...] = 0.0
+            g.my_f[...] = 0.0
+            with If(Ord(g.allsow) == 1.0):
+                g.f[...] = 0.0
+            with Else():
+                g.f[...] = g.f + g.cnt
+            g.cnt[...] = g.sw_subs[g.jj, g.allsow]
+            with Loop(g.SwChild[g.jj, g.allsow, g.ww].where[g.sw_sprob[g.j, g.ww]]):
+                g.z[...] = g.z + g.sw_sprob[g.j, g.ww]
+                g.my_f[...] = g.my_f + 1.0
+            with If(g.SwCopy[g.jj, g.allsow].where[(~(g.my_f))]):
+                g.sw_sprob[g.j, g.ww].where[g.SwChild[g.jj, g.allsow, g.ww]] = (
+                    g.sw_sprob[g.j, g.ww - g.f]
+                )
+            with Else():
+                g.sw_sprob[g.j, g.ww].where[
+                    ((~(g.sw_sprob[g.j, g.ww])) * g.SwChild[g.jj, g.allsow, g.ww])
+                ] = Max(0.0, 1.0 - g.z) / (g.cnt - g.my_f)
+        # * Set map for copying attributes
+        with Loop(g.SwCopy[g.jj[g.j - 1], g.w]):
+            g.f[...] = 0.0
+            with Loop(g.SwChild[g.jj, g.w, g.ww]):
+                with If(g.f == 0.0):
+                    g.f[...] = Ord(g.ww) - 1.0
+                g.SwCpmap[g.j, g.ww, g.ww - g.f] = True
+        # * Normalize probabilities under each parent
+        g.sw_sprob["1", "1"] = 1.0
+        with Loop(Domain(g.j, g.ww).where[g.sw_subs[g.j, g.ww]]):
+            g.z[...] = Sum(
+                g.Sow.where[g.SwChild[g.j, g.ww, g.Sow]], g.sw_sprob[g.j + 1, g.Sow]
+            )
+            with If(g.z != 1.0):
+                g.sw_sprob[g.j + 1, g.Sow].where[g.SwChild[g.j, g.ww, g.Sow]] = (
+                    g.sw_sprob[g.j + 1, g.Sow] / g.z
+                )
+        # * Add final stage to SW_TREE
+        with Loop(same_as(g.j - g.last_val, "1")):
+            g.SwTree[g.j, g.Sow, g.Sow] = True
+        project(source=g.SwTree, target=g.SwRev)
+        # * Calculate final stage probabilities
+        g.sw_prob[g.Sow].where[(~(g.sw_prob[g.Sow]))] = Product(
+            g.SwTree[g.jj, g.allsow, g.Sow], g.sw_sprob[g.jj, g.allsow]
         )
+
+    def display_probabilities(self: StagesStc) -> None:
+        g = self.tc
+        print(g.sw_prob.records)
+        print(g.sw_sprob.records)
 
     def normalize_probability_distribution(self: StagesStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Normalize probability distribution
-  SW_PROB(ALLSOW)$(SW_PROB(ALLSOW) LE 0) = 0;
-  Z = SUM(ALLSOW,SW_PROB(ALLSOW));
-  IF(Z EQ 0, Z = 1; SW_PROB('1') = Z);
-  SW_PROB(SOW) = SW_PROB(SOW)/Z;
+        g = self.tc
 
-* Set all SOWs into the last stage and Cumulate SOW from each stage to next:
-  LOOP(SAMEAS(J,'1'), SW_STAGE(J+LAST_VAL,SOW) = YES;);
-  LOOP(J$(ORD(J) LE LAST_VAL), SW_STAGE(J+1,SOW)$SW_STAGE(J,SOW) = YES;);
+        g.sw_prob[g.allsow].where[(g.sw_prob[g.allsow] <= 0.0)] = 0.0
+        g.z[...] = Sum(g.allsow, g.sw_prob[g.allsow])
+        if ((g.z == 0.0) * 1).toValue():
+            g.z[...] = 1.0
+            g.sw_prob["1"] = g.z
+        g.sw_prob[g.Sow] = g.sw_prob[g.Sow] / g.z
+        # * Set all SOWs into the last stage and Cumulate SOW from each stage to next:
+        with Loop(g.j.where[same_as(g.j, "1")]):
+            g.SwStage[g.j + g.last_val, g.Sow] = True
+        with Loop(g.j.where[(Ord(g.j) <= g.last_val)]):
+            g.SwStage[g.j + 1, g.Sow].where[g.SwStage[g.j, g.Sow]] = True
+        # * Convert stages to periods
+        with Loop(g.SwStage[g.j, g.Sow]):
+            g.SwT[g.t, g.Sow].where[(g.sw_start[g.j] <= g.yearval[g.t])] = True
+        # * Map SOWs to unique SOW at each period:
+        with Loop(g.t):
+            g.f[...] = 0.0
+            with Loop(g.SwT[g.t, g.ww]):
+                g.z[...] = Ord(g.ww)
+                g.SwTsw[g.Sow[g.allsow], g.t, g.ww + (g.f - g.z)].where[
+                    ((Ord(g.allsow) >= g.f) * (Ord(g.allsow) < g.z))
+                ] = True
+                g.f[...] = g.z
+            g.SwTsw[g.Sow[g.allsow], g.t, g.ww].where[
+                ((Ord(g.ww) == g.f) * (Ord(g.allsow) >= g.f))
+            ] = True
+        # * Calculate aggregate probablilities; remove from maps all SOWs with zero PROB
+        g.sw_tprob[g.t, g.w] = Sum(g.SwTsw[g.Sow, g.t, g.w], g.sw_prob[g.Sow])
+        g.SwT[g.t, g.allsow].where[(g.sw_tprob[g.t, g.allsow] == 0.0)] = False
+        g.SwTsw[g.Sow, g.t, g.ww].where[(~(g.SwT[g.t, g.ww]))] = False
+        # * Construct mapping between internal (T,SOW) and original (J,SOW)
+        g.SwMap[g.SwT[g.t, g.ww], g.j, g.Sow].where[
+            (g.SwTstg[g.t, g.j] * g.SwTree[g.j, g.Sow, g.ww])
+        ] = True
 
-* Convert stages to periods
-  LOOP(SW_STAGE(J,SOW), SW_T(T,SOW)$(SW_START(J) LE YEARVAL(T)) = YES);
-
-* Map SOWs to unique SOW at each period:
-  LOOP(T, F = 0;
-    LOOP(SW_T(T,WW), Z = ORD(WW);
-      SW_TSW(SOW(ALLSOW),T,WW+(F-Z))$((ORD(ALLSOW) GE F)*(ORD(ALLSOW) < Z)) = YES;
-      F = Z;);
-    SW_TSW(SOW(ALLSOW),T,WW)$((ORD(WW) EQ F)*(ORD(ALLSOW) GE F)) = YES;
-  );
-
-* Calculate aggregate probablilities; remove from maps all SOWs with zero PROB
-  SW_TPROB(T,W) = SUM(SW_TSW(SOW,T,W),SW_PROB(SOW));
-  SW_T(T,ALLSOW)$(SW_TPROB(T,ALLSOW) EQ 0) = NO;
-  SW_TSW(SOW,T,WW)$(NOT SW_T(T,WW)) = NO;
-
-* Construct mapping between internal (T,SOW) and original (J,SOW)
-  SW_MAP(SW_T(T,WW),J,SOW)$(SW_TSTG(T,J)*SW_TREE(J,SOW,WW)) = YES;
-""",
-        )
+    def display_sow_mappings(self: StagesStc) -> None:
+        g = self.tc
+        print(g.sw_start.records)
+        print(g.sw_subs.records)
+        print(g.SwChild.records)
+        print(g.SwTree.records)
+        print(g.SwMap.records)
+        print(g.SwStage.records)
+        print(g.SwT.records)
+        print(g.SwTsw.records)
+        print(g.sw_tprob.records)
+        print(g.SwTstg.records)
 
     def construct_sw_uct(self: StagesStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Construct SW_UCT (needed to control dynamic stochastic UC-constraints)
-  LOOP(R, SW_UCT(UC_N,SW_T(T,SOW))$(UC_T_SUCC(R,UC_N,T)$UC_DYNDIR(R,UC_N,'RHS'))  = YES;
-    LOOP(SW_T(T+1,SOW),SW_UCT(UC_N,T,SOW)$(UC_T_SUCC(R,UC_N,T)*(NOT UC_DYNDIR(R,UC_N,'RHS'))) = YES;));
-""",
-        )
+        g = self.tc
+
+        # * Construct SW_UCT (needed to control dynamic stochastic UC-constraints)
+        with Loop(g.r):
+            g.SwUct[g.ucn, g.SwT[g.t, g.Sow]].where[
+                (g.UcTSucc[g.r, g.ucn, g.t].where[g.UcDyndir[g.r, g.ucn, "RHS"]])
+            ] = True
+            with Loop(g.SwT[g.t + 1, g.Sow]):
+                g.SwUct[g.ucn, g.t, g.Sow].where[
+                    (g.UcTSucc[g.r, g.ucn, g.t] * (~(g.UcDyndir[g.r, g.ucn, "RHS"])))
+                ] = True
 
     def preprocess_cumulative_bounds(self: StagesStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Pre-Process cumulative bounds
-  S_FLO_CUM(R,P,C,BOHYEAR+BEOH(BOHYEAR),EOHYEAR+BEOH(EOHYEAR),BD,J,SOW) $= S_FLO_CUM(R,P,C,BOHYEAR,EOHYEAR,BD,J,SOW);
-  S_FLO_CUM(R,P,C,BOHYEAR,EOHYEAR,BD,J,SOW)$(NOT LL(BOHYEAR)*LL(EOHYEAR)) = 0;
-  RPC_CUMFLO(RP(R,P),C,ALLYEAR,LL) $= SUM((BD,J,SOW)$S_FLO_CUM(R,P,C,ALLYEAR,LL,BD,J,SOW),YES);
-*-----------------------------------------------------------------------------
-* Construct SUPERYR (needed in cumulative constraints)
-  SUPERYR(PERIODYR(T,LL)) = YES;
-  LOOP(MIYR_1(T),SUPERYR(T--1,LL)$(YEARVAL(LL) > MIYR_VL) = YES);
-""",
+        g = self.tc
+
+        # * Pre-Process cumulative bounds
+        g.s_flo_cum[
+            g.r,
+            g.p,
+            g.c,
+            g.bohyear + g.beoh[g.bohyear],
+            g.eohyear + g.beoh[g.eohyear],
+            g.bd,
+            g.j,
+            g.Sow,
+        ] = sparse(g.s_flo_cum[g.r, g.p, g.c, g.bohyear, g.eohyear, g.bd, g.j, g.Sow])
+        g.s_flo_cum[g.r, g.p, g.c, g.bohyear, g.eohyear, g.bd, g.j, g.Sow].where[
+            (~(g.ll[g.bohyear] * g.ll[g.eohyear]))
+        ] = 0.0
+        g.RpcCumflo[g.Rp[g.r, g.p], g.c, g.allyear, g.ll] = sparse(
+            Sum(
+                Domain(g.bd, g.j, g.Sow).where[
+                    g.s_flo_cum[g.r, g.p, g.c, g.allyear, g.ll, g.bd, g.j, g.Sow]
+                ],
+                True,
+            )
         )
+        # *-----------------------------------------------------------------------------
+        # * Construct SUPERYR (needed in cumulative constraints)
+        g.Superyr[g.Periodyr[g.t, g.ll]] = True
+        with Loop(g.Miyr1[g.t]):
+            g.Superyr[g.t.lag(1, "circular"), g.ll].where[
+                (g.yearval[g.ll] > g.miyr_vl)
+            ] = True
 
     def s_com_tax(self: StagesStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-S_COM_TAX(RTC(R,T,C),S,COM_VAR,CUR,'1',W)$(NOT SW_T(T,W)) $= SUM(SW_TSW(W,T,WW),S_COM_TAX(RTC,S,COM_VAR,CUR,'1',WW));
-""",
+        g = self.tc
+
+        g.s_com_tax[g.Rtc[g.r, g.t, g.c], g.s, g.comvar, g.cur, "1", g.w].where[
+            (~(g.SwT[g.t, g.w]))
+        ] = sparse(
+            Sum(
+                g.SwTsw[g.w, g.t, g.ww],
+                g.s_com_tax[g.Rtc, g.s, g.comvar, g.cur, "1", g.ww],
+            )
         )
 
     def preprocess_flo_func(self: StagesStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-OPTION CLEAR=RTP_FFCS;
-  RP_FFSGG(R,P,ACTCG(CG),CG) = NO;
-  RP_FFSGGM(RP_PG(RP,CG1),CG,ACTCG,CG)$RP_FFSGG(RP,ACTCG,CG) = YES;
-  RP_FFSGGM(RP_FFSGG(RP,CG,CG2),CG,CG2)$(NOT ACTCG(CG)) = YES;
-  OPTION RP_FFSGG <= RP_FFSGGM, TRACKP < RP_FFSGG;
-""",
-        )
+        g = self.tc
+
+        g.rtp_ffcs.setRecords(None)
+        g.RpFfsgg[g.r, g.p, g.Actcg[g.cg], g.cg] = False
+        g.RpFfsggm[g.RpPg[g.Rp, g.cg1], g.cg, g.Actcg, g.cg].where[
+            g.RpFfsgg[g.Rp, g.Actcg, g.cg]
+        ] = True
+        g.RpFfsggm[g.RpFfsgg[g.Rp, g.cg, g.cg2], g.cg, g.cg2].where[
+            (~(g.Actcg[g.cg]))
+        ] = True
+        project(source=g.RpFfsggm, target=g.RpFfsgg, direction="left")
+        project(source=g.RpFfsgg, target=g.Trackp)
 
     def remap_reduced_func_flows(self: StagesStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-OPTION CLEAR=UNCD7; UNCD7(R,TT,T--ORD(T),P,SOW,'','')$TRACKP(R,P) $= RTP_VINTYR(R,TT,T,P)$SW_T(T,SOW);
-  LOOP(UNCD7(R,T,TT,P,SOW,'',''),RTPW(R,T,P,SOW)=YES);
-  RTP_FFCS(R,T,P,CG,COM_GRP,SOW)$(RTPW(R,T,P,SOW)*RP_FFSGG(R,P,CG,COM_GRP)) =
-    SUM((RP_FFSGGM(R,P,CG,COM_GRP,CG1,CG2),SW_TSW(SOW,T,W)),
-      PROD(SW_MAP(T,W,J,WW)$S_FLO_FUNC(R,T,P,CG1,CG2,J,WW),S_FLO_FUNC(R,T,P,CG1,CG2,J,WW))-1);
-* Remap reduced FUNC flows
-  LOOP(RPCG_PTRAN(RP,C,COM,CG,CG2)$RP_FFSGG(RP,CG,CG2),IF(RPC_FFUNC(RP,C),RP_DCGG(RP,C,CG,CG2,'UP')=YES; ELSE RP_DCGG(RP,COM,CG,CG2,'LO')=YES));
-  RP_DCGG(RPC_FFUNC(RP,COM),CG,C,'UP')$(RPG_1ACE(RP,CG,COM)$RPC_ACT(RP,C)) $= RP_FFSGG(RP,CG,C);
-  RTP_FFCS(RTP(R,T,P),ACTCG,C,W)$RPC_FFUNC(R,P,C) $= SUM(RP_DCGG(R,P,C,CG,CG2,L),(POWER(RTP_FFCS(RTP,CG,CG2,W)+1,BDSIG(L))-1)$(RTP_FFCS(RTP,CG,CG2,W)+1));
-  LOOP(RP_DCGG(R,P,C,CG,CG2,L),RTP_FFCS(R,T,P,CG,CG2,W) = 0);
-  OPTION CLEAR=S_FLO_FUNC,CLEAR=RTPW,CLEAR=RP_DCGG,CLEAR=RP_FFSGG,CLEAR=RP_FFSGGM;
-""",
+        g = self.tc
+
+        g.Uncd7.setRecords(None)
+        g.Uncd7[
+            g.r, g.tt, g.t.lag(Ord(g.t), type="circular"), g.p, g.Sow, "", ""
+        ].where[g.Trackp[g.r, g.p]] = sparse(
+            g.RtpVintyr[g.r, g.tt, g.t, g.p].where[g.SwT[g.t, g.Sow]]
         )
+        with Loop(g.Uncd7[g.r, g.t, g.tt, g.p, g.Sow, "", ""]):
+            g.Rtpw[g.r, g.t, g.p, g.Sow] = True
+
+        g.rtp_ffcs[g.r, g.t, g.p, g.cg, g.comgrp, g.Sow].where[
+            (g.Rtpw[g.r, g.t, g.p, g.Sow] * g.RpFfsgg[g.r, g.p, g.cg, g.comgrp])
+        ] = Sum(
+            [
+                g.RpFfsggm[g.r, g.p, g.cg, g.comgrp, g.cg1, g.cg2],
+                g.SwTsw[g.Sow, g.t, g.w],
+            ],
+            Product(
+                g.SwMap[g.t, g.w, g.j, g.ww].where[
+                    g.s_flo_func[g.r, g.t, g.p, g.cg1, g.cg2, g.j, g.ww]
+                ],
+                g.s_flo_func[g.r, g.t, g.p, g.cg1, g.cg2, g.j, g.ww],
+            )
+            - 1.0,
+        )
+        # * Remap reduced FUNC flows
+        with Loop(
+            g.RpcgPtran[g.Rp, g.c, g.Com, g.cg, g.cg2].where[
+                g.RpFfsgg[g.Rp, g.cg, g.cg2]
+            ]
+        ):
+            with If(g.RpcFfunc[g.Rp, g.c]):
+                g.RpDcgg[g.Rp, g.c, g.cg, g.cg2, "UP"] = True
+            with Else():
+                g.RpDcgg[g.Rp, g.Com, g.cg, g.cg2, "LO"] = True
+        g.RpDcgg[g.RpcFfunc[g.Rp, g.Com], g.cg, g.c, "UP"].where[
+            (g.Rpg1ace[g.Rp, g.cg, g.Com].where[g.RpcAct[g.Rp, g.c]])
+        ] = sparse(g.RpFfsgg[g.Rp, g.cg, g.c])
+        g.rtp_ffcs[g.Rtp[g.r, g.t, g.p], g.Actcg, g.c, g.w].where[
+            g.RpcFfunc[g.r, g.p, g.c]
+        ] = sparse(
+            Sum(
+                g.RpDcgg[g.r, g.p, g.c, g.cg, g.cg2, g.lA],
+                (
+                    power(g.rtp_ffcs[g.Rtp, g.cg, g.cg2, g.w] + 1.0, g.bdsig[g.lA])
+                    - 1.0
+                ).where[(g.rtp_ffcs[g.Rtp, g.cg, g.cg2, g.w] + 1.0)],
+            )
+        )
+        with Loop(g.RpDcgg[g.r, g.p, g.c, g.cg, g.cg2, g.lA]):
+            g.rtp_ffcs[g.r, g.t, g.p, g.cg, g.cg2, g.w] = 0.0
+        g.s_flo_func.setRecords(None)
+        g.Rtpw.setRecords(None)
+        g.RpDcgg.setRecords(None)
+        g.RpFfsgg.setRecords(None)
+        g.RpFfsggm.setRecords(None)
 
     def process_ncap_afs(self: StagesStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-LOOP(J, RTP_SAFS(R,T,P,S,W) $= SUM(SW_MAP(T,W,J,WW),S_NCAP_AFS(R,T,P,S,J,WW)));
-  OPTION CLEAR=S_NCAP_AFS;
-  LOOP(BDUPX(BD),
-  S_NCAP_AFS(R,T,P,S,'1',W)$((NCAP_AF(R,T,P,S,BD) > 0)$RTP_SAFS(R,T,P,S,W)) = RTP_SAFS(R,T,P,S,W)/NCAP_AF(R,T,P,S,BD);
-  S_NCAP_AFS(R,T,P,S,'1',W)$((NCAP_AFS(R,T,P,S,BD) > 0)$RTP_SAFS(R,T,P,S,W)) = RTP_SAFS(R,T,P,S,W)/NCAP_AFS(R,T,P,S,BD);
-  S_NCAP_AFS(R,T,P,ANNUAL(S),'1',W)$((NCAP_AFA(R,T,P,BD) > 0)$RTP_SAFS(R,T,P,S,W)) = RTP_SAFS(R,T,P,S,W)/NCAP_AFA(R,T,P,BD));
-  OPTION CLEAR=RTP_SAFS;
-  RTP_SAFS(R,T,P,S,W)$S_NCAP_AFS(R,T,P,S,'1',W) = ROUND(S_NCAP_AFS(R,T,P,S,'1',W)-1,8);
-  OPTION CLEAR=S_NCAP_AFS;
-""",
-        )
+        g = self.tc
+
+        with Loop(g.j):
+            g.rtp_safs[g.r, g.t, g.p, g.s, g.w] = sparse(
+                Sum(
+                    g.SwMap[g.t, g.w, g.j, g.ww],
+                    g.s_ncap_afs[g.r, g.t, g.p, g.s, g.j, g.ww],
+                )
+            )
+        g.s_ncap_afs.setRecords(None)
+        with Loop(g.Bdupx[g.bd]):
+            g.s_ncap_afs[g.r, g.t, g.p, g.s, "1", g.w].where[
+                (
+                    (g.ncap_af[g.r, g.t, g.p, g.s, g.bd] > 0.0).where[
+                        g.rtp_safs[g.r, g.t, g.p, g.s, g.w]
+                    ]
+                )
+            ] = (
+                g.rtp_safs[g.r, g.t, g.p, g.s, g.w]
+                / g.ncap_af[g.r, g.t, g.p, g.s, g.bd]
+            )
+            g.s_ncap_afs[g.r, g.t, g.p, g.s, "1", g.w].where[
+                (
+                    (g.ncap_afs[g.r, g.t, g.p, g.s, g.bd] > 0.0).where[
+                        g.rtp_safs[g.r, g.t, g.p, g.s, g.w]
+                    ]
+                )
+            ] = (
+                g.rtp_safs[g.r, g.t, g.p, g.s, g.w]
+                / g.ncap_afs[g.r, g.t, g.p, g.s, g.bd]
+            )
+            g.s_ncap_afs[g.r, g.t, g.p, g.Annual[g.s], "1", g.w].where[
+                (
+                    (g.ncap_afa[g.r, g.t, g.p, g.bd] > 0.0).where[
+                        g.rtp_safs[g.r, g.t, g.p, g.s, g.w]
+                    ]
+                )
+            ] = g.rtp_safs[g.r, g.t, g.p, g.s, g.w] / g.ncap_afa[g.r, g.t, g.p, g.bd]
+        g.rtp_safs.setRecords(None)
+        g.rtp_safs[g.r, g.t, g.p, g.s, g.w].where[
+            g.s_ncap_afs[g.r, g.t, g.p, g.s, "1", g.w]
+        ] = Round(g.s_ncap_afs[g.r, g.t, g.p, g.s, "1", g.w] - 1.0, 8)
+        g.s_ncap_afs.setRecords(None)
 
     def process_com_fr(self: StagesStc) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  T0(T)=YES; T0('0')=YES; SW_T2W(SW_TSW(SOW,T,WW),T)=YES; SW_T2W(SW_TSW(SOW,T,WW),'0')$SW_TSTG(T,'2')=YES;
-  LOOP(J, RTCS_SFR(R,T,C,S,W,S) $= SUM(SW_MAP(T,W,J,WW),S_COM_FR(R,T,C,S,J,WW)));
-  RTCS_SFR(R,T,C,S,W,S)$RTCS_SFR(R,T,C,S,W,S) = RTCS_SFR(R,T,C,S,W,S)-1;
-  OPTION CLEAR=S_COM_FR;
-* Fill down the multipliers
-  RTCSW(R,T,C,S+STOA(S),W)$RTCS_SFR(R,T,C,S,W,S) = YES;
-  RTCSW(R,T,C,S,W)$((COM_FR(R,T,C,S) > 0)$RTCSW(R,T,C,'ANNUAL',W)) = YES;
-  RTCS_SFR(RTCSW(R,T,C,S,W),S)$((NOT RTCS_SFR(RTCSW,S))$TS_GROUP(R,'WEEKLY',S)) = SUM(RS_BELOW1(R,TS,S),RTCS_SFR(R,T,C,TS,W,TS));
-  RTCS_SFR(RTCSW(R,T,C,S,W),S)$((NOT RTCS_SFR(RTCSW,S))$TS_GROUP(R,'DAYNITE',S)) = SUM(RS_BELOW1(R,TS,S),RTCS_SFR(R,T,C,TS,W,TS));
-* Sum up COM_FR for all commodities that have it defined
-  FOR(Z=3 DOWNTO 1,LOOP(TSLVL$(ORD(TSLVL)=Z),
-  RTCS_SFR(RTCSW(R,T,C,S,W),S)$TS_GROUP(R,TSLVL,S) =
-    SUM(RS_BELOW1(R,S,TS),(1+RTCS_SFR(R,T,C,TS,W,TS))*COM_FR(R,T,C,TS))/COM_FR(R,T,C,S)-1;
-  ));
-  S_COM_FR(R,T,C,S,'1',W)$RTCSW(R,T,C,S,W) = (1+RTCS_SFR(R,T,C,S,W,S))/(1+RTCS_SFR(R,T,C,'ANNUAL',W,'ANNUAL'))-1;
-  OPTION CLEAR=RTCS_SFR;
-  RTCS_SFR(RTCSW(R,T,C,S,W),TS)$RS_BELOW(R,TS,S) = (1+{macro.rtcs_fr.rtcs_frmx("R", "T", "C", "S", "TS")})*(((1+S_COM_FR(R,T,C,S,'1',W))/MAX(1E-9,1+S_COM_FR(R,T,C,TS,'1',W)))-1);
-  RTCS_SFR(RTCSW(R,T,C,S,W),TS)$(ABS(RTCS_SFR(R,T,C,S,W,TS)) < 1E-9) = 0;
-  RTCS_SFR(R,LL--ORD(LL),C,S,W,TS)$SW_TSTG(LL,'2') $= RTCS_SFR(R,LL,C,S,W,TS);
-  RTCS_SFR(R,T,C,S,W,TS)$(SW_TSTG(T,'2')$RTCS_SFR(R,'0',C,S,W,TS)) = RTCS_SFR(R,T,C,S,W,TS)-RTCS_SFR(R,'0',C,S,W,TS);
-  OPTION RCS_SSFR <= RTCS_SFR; OPTION CLEAR=RTCSW,CLEAR=RTCS_SFR;
-""",
+        g = self.tc
+
+        g.T0[g.t] = True
+        g.T0["0"] = True
+        g.SwT2w[g.SwTsw[g.Sow, g.t, g.ww], g.t] = True
+        g.SwT2w[g.SwTsw[g.Sow, g.t, g.ww], "0"].where[g.SwTstg[g.t, "2"]] = True
+        with Loop(g.j):
+            g.rtcs_sfr[g.r, g.t, g.c, g.s, g.w, g.s] = sparse(
+                Sum(
+                    g.SwMap[g.t, g.w, g.j, g.ww],
+                    g.s_com_fr[g.r, g.t, g.c, g.s, g.j, g.ww],
+                )
+            )
+        g.rtcs_sfr[g.r, g.t, g.c, g.s, g.w, g.s].where[
+            g.rtcs_sfr[g.r, g.t, g.c, g.s, g.w, g.s]
+        ] = g.rtcs_sfr[g.r, g.t, g.c, g.s, g.w, g.s] - 1.0
+        g.s_com_fr.setRecords(None)
+        # * Fill down the multipliers
+        g.Rtcsw[g.r, g.t, g.c, g.s + g.stoa[g.s], g.w].where[
+            g.rtcs_sfr[g.r, g.t, g.c, g.s, g.w, g.s]
+        ] = True
+        g.Rtcsw[g.r, g.t, g.c, g.s, g.w].where[
+            (
+                (g.com_fr[g.r, g.t, g.c, g.s] > 0.0).where[
+                    g.Rtcsw[g.r, g.t, g.c, "ANNUAL", g.w]
+                ]
+            )
+        ] = True
+        g.rtcs_sfr[g.Rtcsw[g.r, g.t, g.c, g.s, g.w], g.s].where[
+            ((~(g.rtcs_sfr[g.Rtcsw, g.s])).where[g.TsGroup[g.r, "WEEKLY", g.s]])
+        ] = Sum(g.RsBelow1[g.r, g.ts, g.s], g.rtcs_sfr[g.r, g.t, g.c, g.ts, g.w, g.ts])
+        g.rtcs_sfr[g.Rtcsw[g.r, g.t, g.c, g.s, g.w], g.s].where[
+            ((~(g.rtcs_sfr[g.Rtcsw, g.s])).where[g.TsGroup[g.r, "DAYNITE", g.s]])
+        ] = Sum(g.RsBelow1[g.r, g.ts, g.s], g.rtcs_sfr[g.r, g.t, g.c, g.ts, g.w, g.ts])
+        # * Sum up COM_FR for all commodities that have it defined
+        with For(g.z, 3.0, 1.0, direction="downto"):  # noqa: SIM117
+            with Loop(g.tslvl.where[(Ord(g.tslvl) == g.z)]):
+                g.rtcs_sfr[g.Rtcsw[g.r, g.t, g.c, g.s, g.w], g.s].where[
+                    g.TsGroup[g.r, g.tslvl, g.s]
+                ] = (
+                    Sum(
+                        g.RsBelow1[g.r, g.s, g.ts],
+                        (1.0 + g.rtcs_sfr[g.r, g.t, g.c, g.ts, g.w, g.ts])
+                        * g.com_fr[g.r, g.t, g.c, g.ts],
+                    )
+                    / g.com_fr[g.r, g.t, g.c, g.s]
+                    - 1.0
+                )
+        g.s_com_fr[g.r, g.t, g.c, g.s, "1", g.w].where[
+            g.Rtcsw[g.r, g.t, g.c, g.s, g.w]
+        ] = (1.0 + g.rtcs_sfr[g.r, g.t, g.c, g.s, g.w, g.s]) / (
+            1.0 + g.rtcs_sfr[g.r, g.t, g.c, "ANNUAL", g.w, "ANNUAL"]
+        ) - 1.0
+        g.rtcs_sfr.setRecords(None)
+        g.rtcs_sfr[g.Rtcsw[g.r, g.t, g.c, g.s, g.w], g.ts].where[
+            g.RsBelow[g.r, g.ts, g.s]
+        ] = (1.0 + macro.rtcs_fr.rtcs_frmx_GP(g.r, g.t, g.c, g.s, g.ts)) * (
+            (
+                (1.0 + g.s_com_fr[g.r, g.t, g.c, g.s, "1", g.w])
+                / Max(1e-09, 1.0 + g.s_com_fr[g.r, g.t, g.c, g.ts, "1", g.w])
+            )
+            - 1.0
         )
+        g.rtcs_sfr[g.Rtcsw[g.r, g.t, g.c, g.s, g.w], g.ts].where[
+            (abs(g.rtcs_sfr[g.r, g.t, g.c, g.s, g.w, g.ts]) < 1e-09)
+        ] = 0.0
+        g.rtcs_sfr[g.r, g.ll.lag(Ord(g.ll), "circular"), g.c, g.s, g.w, g.ts].where[
+            g.SwTstg[g.ll, "2"]
+        ] = sparse(g.rtcs_sfr[g.r, g.ll, g.c, g.s, g.w, g.ts])
+        g.rtcs_sfr[g.r, g.t, g.c, g.s, g.w, g.ts].where[
+            (g.SwTstg[g.t, "2"].where[g.rtcs_sfr[g.r, "0", g.c, g.s, g.w, g.ts]])
+        ] = (
+            g.rtcs_sfr[g.r, g.t, g.c, g.s, g.w, g.ts]
+            - g.rtcs_sfr[g.r, "0", g.c, g.s, g.w, g.ts]
+        )
+        aggregate(source=g.rtcs_sfr, target=g.rcs_ssfr, direction="left")
+        g.Rtcsw.setRecords(None)
+        g.rtcs_sfr.setRecords(None)

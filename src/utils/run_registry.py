@@ -1291,7 +1291,7 @@ REGISTRY: dict[str, RunConfig] = {
     ),
     "DTU_CB_15": RunConfig(
         run_name="DTU_CB_15",
-        data_dir="srrc/data/TIMES-DK-Instance",
+        data_dir="src/data/TIMES-DK-Instance",
         time_slices=Path("ts.dd"),
         milestone_years=[
             2010,
@@ -2904,6 +2904,501 @@ REGISTRY: dict[str, RunConfig] = {
             Path("stoch_0010.dd"),
         ],
     ),
+    "VS_BRA_grids_kan10": RunConfig(
+        run_name="vs_bra_grids_kan10",
+        lp_solver="cplex",
+        data_dir="src/data/VerveStacks-BRA_grids_kan10",
+        milestone_years=[
+            2022,
+            2025,
+            2030,
+            2037,
+            2047,
+        ],
+        time_slices=Path("ts.dd"),
+        env_vars=UserConfig(
+            validate_="NO",
+            reduce="YES",
+            dscauto="YES",
+            vda="YES",
+            debug="NO",
+            dumpsol="NO",
+            solve_now="YES",
+            model_name="TIMES",
+            xtqa="YES",
+            var_uc="YES",
+            obj="AUTO",
+            mid_year="YES",
+            oblong="YES",
+            damage="NO",
+            stages="NO",
+            varcost="LIN",
+            dsc="NO",
+            datagdx="YES",
+            vedavdd="YES",
+            botime=1900,
+        ),
+        data_modules=[
+            Path("vs_bra_grids_kan10.dd"),
+        ],
+    ),
+    "TIMES_GEO": RunConfig(
+        run_name="base-100",
+        lp_solver="cplex",
+        data_dir="src/data/TIMES-GEO",
+        milestone_years=[
+            2018,
+            2025,
+            2030,
+            2035,
+            2040,
+            2045,
+            2050,
+            2060,
+            2070,
+            2080,
+            2090,
+            2100,
+        ],
+        time_slices=Path("ts.dd"),
+        env_vars=UserConfig(
+            validate_="NO",
+            reduce="YES",
+            dscauto="YES",
+            vda="YES",
+            debug="NO",
+            dumpsol="NO",
+            solve_now="YES",
+            model_name="TIMES",
+            xtqa="YES",
+            var_uc="YES",
+            obj="AUTO",
+            mid_year="YES",
+            oblong="YES",
+            damage="NO",
+            stages="NO",
+            solveda="YES",
+            varcost="LIN",
+            dsc="NO",
+            datagdx="YES",
+            vedavdd="YES",
+            botime=1929,
+        ),
+        data_modules=[
+            Path("base.dd"),
+            Path("pwr_batteries.dd"),
+            Path("ups_hydrogen.dd"),
+            Path("ghg_absorption.dd"),
+            Path("syssettings.dd"),
+            Path("tradeparameters.dd"),
+            Path("00_databytimeslice_20.dd"),
+            Path("00_ghg_emifact.dd"),
+            Path("01_demandprojections_ssp2.dd"),
+        ],
+    ),
+    "TIMES_Ireland": RunConfig(
+        run_name="no_mitigation",
+        lp_solver="cplex",
+        data_dir="src/data/TIMES-Ireland",
+        milestone_years=[
+            2018,
+            2019,
+            2020,
+            2021,
+            2022,
+            2025,
+            2030,
+            2035,
+            2040,
+            2045,
+            2050,
+            2055,
+            2060,
+            2065,
+            2070,
+        ],
+        time_slices=Path("ts.dd"),
+        env_vars=UserConfig(
+            validate_="NO",
+            reduce="YES",
+            dscauto="YES",
+            vda="YES",
+            debug="NO",
+            dumpsol="NO",
+            solve_now="YES",
+            model_name="TIMES",
+            xtqa="YES",
+            var_uc="YES",
+            obj="AUTO",
+            mid_year="YES",
+            oblong="YES",
+            damage="NO",
+            stages="NO",
+            solveda="YES",
+            varcost="LIN",
+            dsc="NO",
+            datagdx="YES",
+            vedavdd="YES",
+            botime=1929,
+        ),
+        data_modules=[
+            Path("base.dd"),
+            Path("pwr_dh.dd"),
+            Path("pwr_newtechs.dd"),
+            Path("rsd-retrofit.dd"),
+            Path("rsd_newtechs.dd"),
+            Path("srv_dc_excessheat.dd"),
+            Path("srv_newtechs.dd"),
+            Path("sup_biorefineries.dd"),
+            Path("sup_h2newtechs.dd"),
+            Path("sys_othernewtechs.dd"),
+            Path("tra_newvehicles.dd"),
+            Path("syssettings.dd"),
+            Path("a_sys_sad_40ts.dd"),
+            Path("b_sys_additional_assumptions.dd"),
+            Path("b_sys_demands.dd"),
+            Path("b_sup_dombiopot_baseline.dd"),
+            Path("b_ind_emi_proc.dd"),
+            Path("b_pwr_ccs.dd"),
+            Path("b_srv_dc_eh.dd"),
+            Path("b_pwr_rnw_potentials.dd"),
+            Path("b_ind_emissions.dd"),
+            Path("b_rsd_retrofit-ctrl.dd"),
+            Path("b_rsd_uc.dd"),
+            Path("b_srv_uc.dd"),
+            Path("b_pwr_snsp_limit.dd"),
+            Path("b_sys_bio_delivcost.dd"),
+            Path("b_sys_historic_bounds.dd"),
+            Path("b_sys_maxgrowthrates.dd"),
+            Path("b_rsd_unitboilers.dd"),
+            Path("b_tra_p_modalshares.dd"),
+            Path("b_tra_newcars_retirement.dd"),
+            Path("b_tra_stock_retirement.dd"),
+            Path("b_tra_emissions.dd"),
+            Path("b_tra_ev_parity.dd"),
+            Path("b_tra_f_modalshares.dd"),
+        ],
+    ),
+    "TIMES_NZ": RunConfig(
+        run_name="kea-v2_1_3",
+        lp_solver="cplex",
+        data_dir="src/data/TIMES-NZ",
+        milestone_years=[
+            2018,
+            2020,
+            2025,
+            2030,
+            2035,
+            2040,
+            2045,
+            2050,
+            2055,
+            2060,
+        ],
+        time_slices=Path("ts.dd"),
+        env_vars=UserConfig(
+            validate_="NO",
+            reduce="YES",
+            dscauto="YES",
+            vda="YES",
+            debug="NO",
+            dumpsol="NO",
+            solve_now="YES",
+            model_name="TIMES",
+            xtqa="YES",
+            var_uc="YES",
+            obj="AUTO",
+            mid_year="YES",
+            oblong="YES",
+            damage="NO",
+            stages="NO",
+            solveda="YES",
+            varcost="LIN",
+            dsc="NO",
+            datagdx="YES",
+            vedavdd="YES",
+            botime=1970,
+        ),
+        data_modules=[
+            Path("base.dd"),
+            Path("newtech_elc_kea.dd"),
+            Path("newtechs_industry.dd"),
+            Path("newtransport-kea.dd"),
+            Path("newtech_agr_kea.dd"),
+            Path("newtech_rc.dd"),
+            Path("trade_parms.dd"),
+            Path("syssettings.dd"),
+            Path("base_constraints.dd"),
+            Path("re_potentials.dd"),
+            Path("loadcurve_com-fr.dd"),
+            Path("af_renewable.dd"),
+            Path("wem_wcm.dd"),
+            Path("cohesive.dd"),
+        ],
+    ),
+    "VS_MEX": RunConfig(
+        run_name="vs_mex",
+        lp_solver="cplex",
+        data_dir="src/data/VerveStacks-MEX",
+        milestone_years=[
+            2022,
+            2025,
+            2030,
+            2037,
+            2047,
+        ],
+        time_slices=Path("ts.dd"),
+        env_vars=UserConfig(
+            validate_="NO",
+            reduce="YES",
+            dscauto="YES",
+            vda="YES",
+            debug="NO",
+            dumpsol="NO",
+            solve_now="YES",
+            model_name="TIMES",
+            xtqa="YES",
+            var_uc="YES",
+            obj="AUTO",
+            mid_year="YES",
+            oblong="YES",
+            damage="NO",
+            stages="NO",
+            varcost="LIN",
+            dsc="NO",
+            datagdx="YES",
+            vedavdd="YES",
+            botime=1905,
+        ),
+        data_modules=[
+            Path("vs_mex.dd"),
+        ],
+    ),
+    "TIMES_NZ_VS": RunConfig(
+        run_name="times_nz_vs",
+        lp_solver="cplex",
+        data_dir="src/data/TIMES-NZ-VerveStacks",
+        milestone_years=[
+            2018,
+            2020,
+            2022,
+            2024,
+            2025,
+            2027,
+            2030,
+        ],
+        time_slices=Path("ts.dd"),
+        env_vars=UserConfig(
+            validate_="NO",
+            reduce="YES",
+            dscauto="YES",
+            vda="YES",
+            debug="NO",
+            dumpsol="NO",
+            solve_now="YES",
+            model_name="TIMES",
+            xtqa="YES",
+            var_uc="YES",
+            obj="AUTO",
+            mid_year="YES",
+            oblong="YES",
+            damage="NO",
+            stages="NO",
+            varcost="LIN",
+            dsc="NO",
+            datagdx="YES",
+            vedavdd="YES",
+            botime=1929,
+        ),
+        data_modules=[
+            Path("times_nz_vs.dd"),
+        ],
+    ),
+    "VS_NZL_EECA": RunConfig(
+        run_name="vs_nzl_eeca",
+        lp_solver="cplex",
+        data_dir="src/data/VerveStacks-NZL_EECA",
+        milestone_years=[
+            2018,
+            2020,
+            2025,
+            2030,
+            2035,
+            2040,
+            2045,
+            2050,
+        ],
+        time_slices=Path("ts.dd"),
+        env_vars=UserConfig(
+            validate_="NO",
+            reduce="YES",
+            dscauto="YES",
+            vda="YES",
+            debug="NO",
+            dumpsol="NO",
+            solve_now="YES",
+            model_name="TIMES",
+            xtqa="YES",
+            var_uc="YES",
+            obj="AUTO",
+            mid_year="YES",
+            oblong="YES",
+            damage="NO",
+            stages="NO",
+            varcost="LIN",
+            dsc="NO",
+            datagdx="YES",
+            vedavdd="YES",
+            botime=1929,
+        ),
+        data_modules=[
+            Path("vs_nzl_eeca.dd"),
+        ],
+    ),
+    # OTCGEN (esma-ie/OTCGEN @ 08af95f, dd/gc_ref, CC-BY-SA-4.0): Open TIMES
+    # Generative COMET, redeveloped from the US EPA's Generative COMET v0.0.0.
+    # OBJ AUTO without OBLONG/MID_YEAR, so coef_alt.lin takes its plain exit.
+    "OTCGEN": RunConfig(
+        run_name="gc_ref",
+        lp_solver="cplex",
+        data_dir="src/data/OTCGEN",
+        milestone_years=[
+            2019,
+            2020,
+            2021,
+            2022,
+            2023,
+            2024,
+            2025,
+            2027,
+            2030,
+            2032,
+            2035,
+            2040,
+            2045,
+            2050,
+            2055,
+            2060,
+            2065,
+            2070,
+            2075,
+            2080,
+            2085,
+            2090,
+            2095,
+            2100,
+        ],
+        time_slices=Path("gc_ref_ts.dd"),
+        env_vars=UserConfig(
+            validate_="NO",
+            reduce="YES",
+            vda="YES",
+            debug="NO",
+            dumpsol="NO",
+            solve_now="YES",
+            model_name="TIMES",
+            xtqa="YES",
+            var_uc="YES",
+            obj="AUTO",
+            damage="NO",
+            timesed="NO",
+            stages="NO",
+            solveda="YES",
+            dscauto="YES",
+            datagdx="YES",
+            vedavdd="YES",
+            botime=1980,
+        ),
+        data_modules=[
+            Path("base.dd"),
+            Path("techcom.dd"),
+            Path("techind.dd"),
+            Path("techelc.dd"),
+            Path("demand.dd"),
+            Path("techres.dd"),
+            Path("techret.dd"),
+            Path("techtra.dd"),
+            Path("techwas.dd"),
+            Path("syssettings.dd"),
+            Path("tradeparam.dd"),
+            Path("gdr.dd"),
+            Path("ghg_ipcc.dd"),
+            Path("growth_elc.dd"),
+            Path("pollutants.dd"),
+            Path("uc_ind.dd"),
+            Path("uc_res.dd"),
+            Path("uc_com.dd"),
+            Path("uc_tra.dd"),
+        ],
+    ),
+    # OTNYC (esma-ie/OTNYC @ bc1d276, dd/s1_nyc_ref, CC-BY-SA-4.0): Open TIMES
+    # NYC, redeveloped from the US EPA's COMET-NYC v16.0.1.
+    # reaches: pp_qafs_mod.py's FLO_SHAR auto-relaxation (pp_qafs.mod L72-86,
+    # "Defective sum of FX and UP FLO_SHAREs in Group (Auto-relaxed)" for
+    # TPELCCR11 in R2-R6), OBJ AUTO without OBLONG/MID_YEAR.
+    "OTNYC": RunConfig(
+        run_name="s1_nyc_ref",
+        lp_solver="cplex",
+        data_dir="src/data/OTNYC",
+        milestone_years=[
+            2010,
+            2012,
+            2015,
+            2020,
+            2025,
+            2030,
+            2035,
+            2040,
+            2045,
+            2050,
+            2055,
+        ],
+        time_slices=Path("s1_nyc_ref_ts.dd"),
+        env_vars=UserConfig(
+            validate_="NO",
+            reduce="YES",
+            vda="YES",
+            debug="NO",
+            dumpsol="NO",
+            solve_now="YES",
+            model_name="TIMES",
+            xtqa="YES",
+            var_uc="YES",
+            obj="AUTO",
+            damage="NO",
+            timesed="NO",
+            stages="NO",
+            solveda="YES",
+            dscauto="YES",
+            datagdx="YES",
+            vedavdd="YES",
+            botime=1980,
+        ),
+        data_modules=[
+            Path("base.dd"),
+            Path("techcom.dd"),
+            Path("techelc.dd"),
+            Path("techh2g.dd"),
+            Path("technga.dd"),
+            Path("techref.dd"),
+            Path("techres.dd"),
+            Path("techtrnhdv.dd"),
+            Path("techtrnldv.dd"),
+            Path("syssettings.dd"),
+            Path("tradeparam.dd"),
+            Path("gdr_ref.dd"),
+            Path("ghg.dd"),
+            Path("uc_coa.dd"),
+            Path("uc_com.dd"),
+            Path("uc_elc.dd"),
+            Path("uc_ind.dd"),
+            Path("uc_nga.dd"),
+            Path("uc_oil.dd"),
+            Path("uc_res.dd"),
+            Path("uc_trnhdv.dd"),
+            Path("uc_trnldv.dd"),
+        ],
+    ),
 }
 
 
@@ -2946,13 +3441,27 @@ REGISTRY.update(
         "demos_012e_objlin": derive_from(
             "demos_012e", run_name="demos_012e_objlin", obj="LIN"
         ),
-        # TODO: MICRO is not set yet (neither here nor in its .run file), so
-        # this still runs as demos_007b; see branch fix/micro-instance.
-        "demos_007b_micro": derive_from("demos_007b", run_name="demos_007b_micro"),
+        # reaches: prepret_dsc.py (preppm.mod:58 SET RETIRE) on mock PRC_RCAP/
+        # RCAP_BND/NCAP_OLIFE data (demos_012e_retire.dd): fillparm of NCAP_OLIFE
+        # (prepret.dsc:27/28), SOLMIP=%RETIRE% under DSC=YES (36), then SOLMIP=YES
+        # from RETIRE=MIP (37), so VAR_DRCAP is declared INTEGER (41).
+        "demos_012e_retire": derive_from(
+            "demos_012e", run_name="demos_012e_retire", retire="MIP"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_012e"].data_modules,
+                    Path("demos_012e_retire.dd"),
+                ]
+            }
+        ),
         # reaches: readbprice.mod, bnd_elas.mod (the TIMESED=="YES" branch in
         # bndmain.mod that calls bnd_elas.mod.
         "demos_007b_timesed": derive_from(
             "demos_007b", run_name="demos_007b_timesed", timesed="YES"
+        ),
+        "demos_007b_tsmicro": derive_from(
+            "demos_007b", run_name="demos_007b_tsmicro", timesed="YES", micro="YES"
         ),
         # reaches: bnd_ire_vda.py (init_ext_vda's GDX_IREBND restart-bounds
         # branch loads real records into PREMILE, so equ_ext_vda's
@@ -2970,6 +3479,16 @@ REGISTRY.update(
             run_name="demos_006_ipric",
             gdxpath="src/data/DemoS_006/",
             gdx_ipric="demos_006_irebnd",
+        ),
+        # reaches: init_ext.vda's two-file load (GDX_IREBND != GDX_IPRIC), where
+        # GAMS merges the second RPC_IREIN/PREMILE load into the first. The
+        # GDX_IPRIC file comes from tools/make_ipric_gdx.py.
+        "demos_006_irebnd_ipric": derive_from(
+            "demos_006",
+            run_name="demos_006_irebnd_ipric",
+            gdxpath="src/data/DemoS_006/",
+            gdx_irebnd="demos_006_irebnd",
+            gdx_ipric="demos_006_ipric_merge",
         ),
         # reaches: bnd_flo.mod's VAR_ACT-bound-adjustment skip path and
         # eqflobnd.mod's plain (non IRE/ACT-split) VAR_IRE branch.
@@ -3015,8 +3534,16 @@ REGISTRY.update(
         ),
         # reaches: initmty_etl.py -- the ETL (Endogenous Technological Learning)
         # extension. Flips the solve statement to MIP (see solve_mod.py).
+        # z_etl_mock.dd gives the .ETL report of atlearn.etl non-empty content.
         "demos_012e_etl": derive_from(
             "demos_012e", run_name="demos_012e_etl", etl="YES"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_012e"].data_modules,
+                    Path("z_etl_mock.dd"),
+                ]
+            }
         ),
         # reaches: eqobjvar.mod/eqobjvar_mod.py (OBJ_ALTV multiplier),
         # coef_alt.lin/coef_alt_lin.py, initmty.mod/initmty_mod.py
@@ -3035,9 +3562,62 @@ REGISTRY.update(
         "demos_012e_abs": derive_from(
             "demos_012e", run_name="demos_012e_abs", abs="YES"
         ),
+        # reaches: pp_clean.mod's BENCOST check and rpt_objc.rpt's benefit-cost
+        # block (CNT=1, PAR_NCAPR COST/CGAP/GGAP/RATIO/GRATIO, BC_INVACT,
+        # BC_INVTOT). No cost ranging (no timesrng.inc), so VAR_NCAPRNG stays empty.
+        "demos_012e_bencost": derive_from(
+            "demos_012e", run_name="demos_012e_bencost", bencost="YES"
+        ),
+        # reaches: initmty.mod's OBJ==STD line (ALTOBJ=0 at declaration). On
+        # this data ppmain.mod's AUTO rule also ends at ALTOBJ=0, so the
+        # results equal demos_012e; the instance covers the compile-time branch.
+        "demos_012e_objstd": derive_from(
+            "demos_012e", run_name="demos_012e_objstd", obj="STD"
+        ),
+        # reaches: solve.mod's and maindrv.mod's SOLVE_NOW==NO jumps (no solve,
+        # no reports, no convert GDX).
+        "demos_001_solvenowno": derive_from(
+            "demos_001", run_name="demos_001_solvenowno", solve_now="NO"
+        ),
+        # reaches: maindrv.mod's DATADUMP.gdx unload and pp_qack.mod's
+        # DEBUG==YES -> XTQA=YES line.
+        "demos_001_debug": derive_from(
+            "demos_001", run_name="demos_001_debug", debug="YES"
+        ),
+        # reaches: err_stat.mod's ERR_ABORT==NO branches (skip the abort
+        # statements, Z=0 after the solve status check).
+        "demos_001_errabortno": derive_from(
+            "demos_001", run_name="demos_001_errabortno", err_abort="NO"
+        ),
         # reaches: the MSA extension family
         "demo12BaseMLF_csa": derive_from(
             "demo12BaseMLF", run_name="demo12BaseMLF_csa", macro="CSA"
+        ),
+        "demo12BaseMLF_msa": derive_from(
+            "demo12BaseMLF", run_name="demo12BaseMLF_msa", macro="MSA"
+        ).model_copy(update={"data_dir": Path("src/data/Demo12BaseMLF_msa")}),
+        # reaches: solve_msa.py exec3 (solve.msa's OBJANN==YES branch: TM_CAL=2,
+        # COEF_PVT update, TIMES re-solve, solprep.msa) and the OBJANN lines of
+        # solprep_msa.py (MACST('VAR')=NO, VAR_ANNCST('OBJVAR')). QSF=YES also
+        # reaches solprep_msa.py's OUT branch (_solprep_msa_out_GP, the MSAQSF.DD
+        # writer); it only writes a file, so it doesn't change any compared
+        # symbol -- tests/test_solprep_msa.py checks the file against GAMS.
+        # Its own data dir/zip (Demo12BaseMLF.zip + its .run): ensure_nextcloud_data
+        # skips the download into a dir that already has *.dd files from a
+        # sibling instance.
+        "demo12BaseMLF_csa_objann": derive_from(
+            "demo12BaseMLF",
+            run_name="demo12BaseMLF_csa_objann",
+            macro="CSA",
+            objann="YES",
+            qsf="YES",
+        ).model_copy(update={"data_dir": Path("src/data/Demo12BaseMLF_csa_objann")}),
+        # reaches: MACRO MLF with OBJ=AUTO (no OBLONG): prep_ext_mlf.py skips
+        # prep_ext.mlf:9 (CTST unset, MINYR stays MIYR_V1-1), and ppmain.mod:147
+        # resolves ALTOBJ to 0 -- the case of the 4.9.6 fix in calibase.mlf
+        # (TM_HDF) and rpt_ext.mlf (TM_RESULT('TM_ESCOST')).
+        "demo12BaseMLF_objauto": derive_from(
+            "demo12BaseMLF", run_name="demo12BaseMLF_objauto", obj="AUTO"
         ),
         # reaches: powerflo_vda.py CSTBAL/OBJBAL/RPTB sections (coef_ext_vda.py,
         # equ_ext_vda.py, cost_ann_rpt.py)
@@ -3067,6 +3647,20 @@ REGISTRY.update(
         "demos_003_waver": derive_from(
             "demos_003", run_name="demos_003_waver", waver="YES"
         ),
+        # reaches: ppm_ext_ecb.py, equ_ext_ecb.py and rpt_ext_ecb.py -- the ECB
+        # (Economic Choice Behaviour) extension, incl. rpt_ext.ecb's logit
+        # market-share update and re-solve through solve.mod. demos_003_ecb.dd
+        # sets COM_MSHGV for ELC so the new ELC plants share the market.
+        "demos_003_ecb": derive_from(
+            "demos_003", run_name="demos_003_ecb", ecb="YES"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_003"].data_modules,
+                    Path("demos_003_ecb.dd"),
+                ]
+            }
+        ),
         # reaches: coef_alt.lin / eqobj.mod with OBJ=ALT on an OBLONG=YES
         # dataset (the demos_012e objective variants miss these branches).
         "demos_003_objalt": derive_from(
@@ -3079,6 +3673,72 @@ REGISTRY.update(
             "demos_003",
             run_name="demos_003_lpoint",
             lpoint="src/data/DemoS_003/times_p2_demos_003",
+        ),
+        # reaches: spoint.mod's RPOINT branch (reporting only, maindrv skips the
+        # solve: $GOTO REPORT) and pp_clean.mod. No convert GDX on either side.
+        "demos_003_rpoint": derive_from(
+            "demos_003",
+            run_name="demos_003_rpoint",
+            rpoint="src/data/DemoS_003/times_p2_demos_003",
+        ),
+        # reaches: spoint.mod's FINISH block (REG_BDNCAP defined and the LPOINT
+        # solution loaded), which fixes the new capacities up to 2010 to the
+        # loaded solution.
+        "demos_003_bdncap": derive_from(
+            "demos_003",
+            run_name="demos_003_bdncap",
+            lpoint="src/data/DemoS_003/times_p2_demos_003",
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_003"].data_modules,
+                    Path("demos_003_bdncap.dd"),
+                ]
+            }
+        ),
+        # reaches: spoint_mod.py exec1 (SPOINT=1: OPTION SAVEPOINT=1, IMP reset
+        # into %MODEL_NAME%_p.gdx before the solve and moved to
+        # %GDXPATH%%RUN_NAME%_p.gdx after it).
+        "demos_003_spoint1": derive_from(
+            "demos_003",
+            run_name="demos_003_spoint1",
+            spoint="1",
+            gdxpath="src/data/DemoS_003/",
+        ),
+        # reaches: spoint.mod's RUNNAME branch (SPOINT=2: execute_loadpoint of
+        # %GDXPATH%%RUN_NAME%.gdx, a copy of times_p2_demos_003.gdx).
+        "demos_003_spoint2": derive_from(
+            "demos_003",
+            run_name="demos_003_spoint2",
+            spoint="2",
+            gdxpath="src/data/DemoS_003/",
+        ),
+        # reaches: dynslite.vda (PRELEV, REDUCE, BOUNDS, POSTLEV) via a dynamic
+        # timeslice tree: DYNTS=YES and TS_OFF replace the seasons S/W in REG1
+        # by a new year-round season A from 2015 on, so NORTS is non-empty.
+        "demos_007b_tsoff": derive_from(
+            "demos_007b", run_name="demos_007b_tsoff", dynts="YES"
+        ).model_copy(
+            update={
+                "time_slices": Path("demos_007b_tsoff_ts.dd"),
+                "data_modules": [
+                    *REGISTRY["demos_007b"].data_modules,
+                    Path("demos_007b_tsoff.dd"),
+                ],
+            }
+        ),
+        # reaches: resloadc.vda (prep, COEF and EQUA parts) -- GR_VARGEN is
+        # defined, so the residual load curve equations are generated for REG1,
+        # incl. a thermal minimum (GR_THMIN) on the new coal plants.
+        "demos_007b_rldc": derive_from(
+            "demos_007b", run_name="demos_007b_rldc"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_007b"].data_modules,
+                    Path("demos_007b_rldc.dd"),
+                ]
+            }
         ),
         # reaches: stages.stc's FLO_FUNC preprocessing (S_FLO_FUNC defined), so
         # RTP_FFCS is defined and the %SHFF%S branches of cal_red.red,
@@ -3093,6 +3753,85 @@ REGISTRY.update(
                 ]
             }
         ),
+        # reaches: atlearn.etl's STAGES=YES branch
+        "StochDemosStoc_etl": derive_from(
+            "StochDemosStoc", run_name="demos7-stoc-etl", etl="YES"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["StochDemosStoc"].data_modules,
+                    Path("z_etl_mock.dd"),
+                ]
+            }
+        ),
+        # reaches: solve.stc's tradeoff Phase 1 under SENSIS (SW_PHASE=-9 ->
+        # S_UCOBJ('OBJ1','1')>0 -> "Phase 1 deterministic scenarios."), the
+        # S_UCOBJ('OBJ1',ALLSOW) EQ 4 branch (SOWs 3..9 inherit SOW 2's weights
+        # and skip their solve, copying SPAR_UCSL), the per-SOW rpt_dam.mod
+        # (S_DAM_COST -> DAM_COST defined) and IF(SW_PHASE,SW_PROB(SOW)=EPS).
+        "StochDemosSensi_tradeoff": derive_from(
+            "StochDemosSensi", run_name="demos7-sensi-tradeoff", damage="LP"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["StochDemosSensi"].data_modules,
+                    Path("z_tradeoff_uc.dd"),
+                    Path("z_tradeoff_sensi.dd"),
+                ]
+            }
+        ),
+        # reaches: solve.stc's per-SOW rpt_par.cli reporting in the DOITER loop
+        # (CLI=YES) and sensis.stc's CLI branches (CM_MAXC <- S_CM_MAXC).
+        "StochDemosSensi_cli": derive_from(
+            "StochDemosSensi", run_name="demos7-sensi-cli", cli="YES"
+        ),
+        # reaches: solve.stp (FIXBOH -> STEPPED '-') including solve.stc in
+        # SENSIS mode, sensis.stc with REG_FIXT non-empty (EQ_OBJ.M kept, so
+        # clearsol.stp runs with $EQ_OBJ.M true) and sensis.stc's RTP_FFCS /
+        # RP_DCGG remap block (S_FLO_FUNC under SENSIS). The LPOINT GDX is a copy
+        # of the StochDemosSensi GAMS reference execute GDX.
+        "StochDemosSensi_fixboh": derive_from(
+            "StochDemosSensi",
+            run_name="demos7-sensi-fixboh",
+            fixboh=2016,
+            lpoint="src/data/StochDemos/demos7-sensi_lpoint",
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["StochDemosSensi"].data_modules,
+                    Path("z_stoch_flofunc.dd"),
+                ]
+            }
+        ),
+        # reaches: solve.stc's multiphase tradeoff (STAGES=YES, set-up E):
+        # "Multiphase tradeoff scenarios." (SW_PHASE=-1), the deviation-bounds
+        # block for ORD(ALLSOW)>1 with bnd_ucw.mod '' M, the EQ 4 skip (SOW 3)
+        # and the Phase-2 loop (SW_PARM=2) with bnd_ucw.mod '' I.
+        "StochDemosStoc_tradeoff_multi": derive_from(
+            "StochDemosStoc", run_name="demos7-stoc-tradeoff-multi"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["StochDemosStoc"].data_modules[:-1],
+                    Path("z_tradeoff_uc.dd"),
+                    Path("z_tradeoff_multi.dd"),
+                ]
+            }
+        ),
+        # reaches: solve.stc's two-phase tradeoff set-up D (STAGES=YES,
+        # S_UCOBJ('OBJ1','1')=EPS): Phase 1 over two SOWs, then the Phase-2
+        # ELSE branch (SW_PARM=-2) with deviation bounds and a single solve.
+        "StochDemosStoc_tradeoff_single": derive_from(
+            "StochDemosStoc", run_name="demos7-stoc-tradeoff-single"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["StochDemosStoc"].data_modules[:-1],
+                    Path("z_tradeoff_uc.dd"),
+                    Path("z_tradeoff_single.dd"),
+                ]
+            }
+        ),
     }
 )
 
@@ -3100,10 +3839,176 @@ REGISTRY.update(
 # be registered, so these can't live in the same REGISTRY.update literal).
 REGISTRY.update(
     {
+        # reaches: clearsol.stp's CLI line (%VAR%_CLIBOX.L reset) from solve.stp
+        # and sensis.stc: StochDemosSensi_fixboh with CLI=YES. The LPOINT GDX is
+        # a copy of the StochDemosSensi_cli GAMS reference execute GDX, so the
+        # fixed years carry VAR_CLIBOX levels.
+        "StochDemosSensi_fixboh_cli": derive_from(
+            "StochDemosSensi_fixboh",
+            run_name="demos7-sensi-fixboh-cli",
+            cli="YES",
+            lpoint="src/data/StochDemos/demos7-sensi-cli_lpoint",
+        ),
+        # reaches: prepret_dsc.py with RETIRE=LP on the demos_012e_retire mock
+        # data: continuous retirements, SOLMIP=LP under DSC=YES (prepret.dsc:36),
+        # so VAR_DRCAP stays continuous (41).
+        "demos_012e_retire_lp": derive_from(
+            "demos_012e_retire", run_name="demos_012e_retire_lp", retire="LP"
+        ),
+        # reaches: prepret_dsc.py with RETIRE=YES: $SHIFT of the PREP arguments
+        # (prepret.dsc:18), so PRC_RCAP is projected from RCAP_BND (24), which
+        # adds REG1 ELCTEGAS00 (RCAP_BND only, demos_012e_retire_yes.dd);
+        # SOLMIP=YES under DSC=YES (36), so this is a MIP solve as well.
+        "demos_012e_retire_yes": derive_from(
+            "demos_012e_retire", run_name="demos_012e_retire_yes", retire="YES"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_012e_retire"].data_modules,
+                    Path("demos_012e_retire_yes.dd"),
+                ]
+            }
+        ),
         # reaches: par_uc.rpt via rptmain.tm (VAR_UC unset -> shadow prices of
         # the EQE/EQG/EQL user constraints are reported from the equations).
         "demos_003_tm_nouc": derive_from(
             "demos_003_tm", run_name="demos_003_tm_nouc", var_uc="%var_uc%"
+        ),
+        # reaches: coef_alt.lin's STP path in solve.stp (CTST=**EPS -> LINFLO=1:
+        # trapezoidal-period capacity-value adjustment, OBLONG=NO extra block)
+        # and solve.stp's ALTOBJ>1 STP_DIV save (OBJ=LIN -> ALTOBJ=3).
+        "TimeStep_objlin": derive_from(
+            "TimeStep", run_name="fod_ts_05_50_objlin", obj="LIN", oblong="NO"
+        ),
+        # reaches: eqdamage.mod's DAMAGE=NLP formulation (NLPDAM cost equation,
+        # BDNLP bounds); solve.mod solves it as an NLP.
+        "demo12_damage_nlp": derive_from(
+            "demo12_damage", run_name="demo12_damage_nlp", damage="NLP"
+        ),
+        # reaches: eqdamage.mod and rpt_dam.mod with STAGES=YES (S_DAM_COST
+        # weighted over the SOWs) in a stochastic run.
+        "StochDemosStoc_damage": derive_from(
+            "StochDemosStoc", run_name="demos7-stoc-damage", damage="LP"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["StochDemosStoc"].data_modules,
+                    Path("z_stoch_damage.dd"),
+                ]
+            }
+        ),
+        # reaches: equcrtp.vda's dynamic UC bounds (UC_DYNBND): INIT_EXT move to
+        # PRC_DYNUC/UC_COM, PREP_EXT defaults and interpolation, EQ_UCRTP and
+        # EQ_UCRTC growth constraints.
+        "demos_007_dynuc": derive_from(
+            "demos_007", run_name="demos_007_dynuc"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_007"].data_modules,
+                    Path("demos_007_dynuc.dd"),
+                ]
+            }
+        ),
+        # reaches: eqlducs.vda's discrete unit commitment (DUC=YES -> SOLMIP=YES:
+        # semi-continuous unit sizes, VAR_ONIND indicators, EQ_SDIND_0/1).
+        # NOTE: PowFlow has no dispatching processes (RP_DP needs ACT_CSTSD; adding
+        # some makes the MIP integer infeasible), so DP_UNS stays empty and the
+        # EQ_SDIND equations have no rows: the code runs, but without data.
+        "PowFlow_duc": derive_from("PowFlow", run_name="power_demo_duc", duc="YES"),
+        # reaches: powerflo.vda's PTDF formulation (DFUNC>0: complete PTDF
+        # processing, candidate lines and GR_CAPUP bounds, EQ_GR_PTDFLO).
+        # ptdf.dd holds the DC PTDFs computed from elc_grid.dd's PRC_REACT.
+        "PowFlow_ptdf": derive_from("PowFlow", run_name="power_demo_ptdf").model_copy(
+            update={
+                "data_modules": [*REGISTRY["PowFlow"].data_modules, Path("ptdf.dd")]
+            }
+        ),
+        # reaches: uc_cli.mod (UC_CLI defined: climate variables in user
+        # constraints) and coef_ext.cli's CM_KIND('FORCING') for UC_CLI.
+        "AdvDemo_uccli": derive_from("AdvDemo", run_name="ref_1w_uccli").model_copy(
+            update={
+                "data_modules": [*REGISTRY["AdvDemo"].data_modules, Path("ucs_cli.dd")]
+            }
+        ),
+        # reaches: eqdamage.mod / rpt_dam.mod with CLI=YES (damage costs on the
+        # climate module's atmospheric CO2 mass).
+        "AdvDemo_damcli": derive_from(
+            "AdvDemo", run_name="ref_1w_damcli", damage="LP"
+        ).model_copy(
+            update={
+                "data_modules": [*REGISTRY["AdvDemo"].data_modules, Path("dam_cli.dd")]
+            }
+        ),
+        # reaches: rpt_dam.mod with SCUM=1 (SPINES + SOLVEDA=1: recurrin.stc
+        # sets SCUM=1) and eqdamage.mod under SPINES.
+        "StochDemosSpine_damage": derive_from(
+            "StochDemosSpine", run_name="demos7-spine-damage", damage="LP"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["StochDemosSpine"].data_modules,
+                    Path("z_spine_damage.dd"),
+                ]
+            }
+        ),
+        # reaches: deterministic solve.stp FIXBOH mode with REG_FIXT data
+        # (maindrv.mod's DEFINED REG_FIXT -> RTPX=X): the per-region LOOP(R,...)
+        # level fixing and the MY_FYEAR IRE relaxation for the two trading
+        # regions (REG2 fixed to 2015, REG1 to FIXBOH=2010). The LPOINT GDX is
+        # demos_007's savepoint.
+        "demos_007_fixboh": derive_from(
+            "demos_007",
+            run_name="demos_007_fixboh",
+            fixboh=2010,
+            lpoint="src/data/DemoS_007/times_p2_demos_007",
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_007"].data_modules,
+                    Path("demos_007_fixboh.dd"),
+                ]
+            }
+        ),
+        # reaches: the INTEXT_ONLY run that setglobs.gms starts for DATAGDXI
+        # (preppm.mod RESET 15 and prepxtra.mod XTIE, the $EXIT in ppmain.mod and
+        # the jump to SKIPTOEND in maindrv.mod), run on its own
+        "demos_001_intext": derive_from(
+            "demos_001", run_name="demos_001_intext", intext_only="YES"
+        ),
+        # reaches: preppm.mod:176 filparam UC_TIME on real data with
+        # interpolation option 2 (demos_008_uctime.dd). MILESTONYR 2040/2045 are
+        # not in DATAYEAR, so a repeated filparam would re-interpolate them.
+        "demos_008_uctime": derive_from(
+            "demos_008", run_name="demos_008_uctime"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_008"].data_modules,
+                    Path("demos_008_uctime.dd"),
+                ]
+            }
+        ),
+    }
+)
+
+# Variants of the variants above (derive_from needs the base registered first)
+REGISTRY.update(
+    {
+        # reaches: solve.stp's COM_CUM relaxation under FIXBOH (186/187, inside
+        # IF(CARD(BACKWARD) OR MY_FYEAR)) on real RC_CUMCOM data: mock
+        # COM_CUMNET/COM_CUMPRD (demos_007_fixboh_cumcom.dd) and REG2 fixed up
+        # to the last milestone (REG_FIXT=2020), the case the 4.9.7 FIXBOH
+        # cleanup drops from RC_CUMCOM/RPC_CUMFLO.
+        "demos_007_fixboh_cumcom": derive_from(
+            "demos_007_fixboh", run_name="demos_007_fixboh_cumcom"
+        ).model_copy(
+            update={
+                "data_modules": [
+                    *REGISTRY["demos_007_fixboh"].data_modules,
+                    Path("demos_007_fixboh_cumcom.dd"),
+                ]
+            }
         ),
     }
 )

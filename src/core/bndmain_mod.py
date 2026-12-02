@@ -32,7 +32,8 @@ from core.bnd_ucw_mod import bnd_ucw_mod_GP
 from core.dynslite_vda import dynslite_vda_bounds_GP
 
 if TYPE_CHECKING:
-    from gamspy import Alias, Set
+    from gamspy import Alias, Expression, Set, Sum
+    from gamspy._algebra.condition import Condition
     from gamspy._symbols.implicits import ImplicitSet
 
     from core.utils import SowGPType
@@ -67,11 +68,11 @@ class BndmainMod(GamsClass):
         var = self.env.var
 
         if self.arg2 == "0":
-            self.tc.add_gams_code(
-                module=self,
-                phase="init",
-                code=f"$CLEAR {var}_IRE {var}_UPS {var}_UDP {var}_UPT {var}_SCAP",
-            )
+            self.tc.get_variable(f"{var}_IRE").setRecords(None)
+            self.tc.get_variable(f"{var}_UPS").setRecords(None)
+            self.tc.get_variable(f"{var}_UDP").setRecords(None)
+            self.tc.get_variable(f"{var}_UPT").setRecords(None)
+            self.tc.get_variable(f"{var}_SCAP").setRecords(None)
 
         self.tc.enqueue(
             self.exec_bndmain_mod,
@@ -86,7 +87,7 @@ class BndmainMod(GamsClass):
             stages=self.env.stages,
             timesed=self.env.timesed,
             reduce=self.env.reduce,
-            mx=self.env.mx,
+            mx_GP=self.env.mx_GP,
             pgprim=self.env.pgprim,
             eotime=self.env.eotime,
             cufscal=self.env.cufscal,
@@ -94,7 +95,6 @@ class BndmainMod(GamsClass):
             macro=self.env.macro,
             var_uc=self.env.var_uc,
             rts=self.env.rts(),
-            model_name=self.env.model_name,
             bnd_ucw_defined={
                 f"{var}_UC": self.tc.defined(f"{var}_UC"),
                 f"{var}_UCR": self.tc.defined(f"{var}_UCR"),
@@ -123,7 +123,7 @@ class BndmainMod(GamsClass):
         stages: str,
         timesed: str,
         reduce: str,
-        mx: str,
+        mx_GP: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
         pgprim: str,
         eotime: int,
         cufscal: int,
@@ -132,14 +132,12 @@ class BndmainMod(GamsClass):
         var_uc: str,
         dflbl: str,
         rts: str,
-        model_name: str,
         bnd_ucw_defined: dict[str, bool],
         stochastic_symbols_declared: dict[str, bool],
     ) -> None:
         """Native translation of bndmain.mod, enqueued from :meth:`compile`."""
         bndmain_mod_GP(
             g=self.tc,
-            module=self,
             arg1=arg1,
             arg2=arg2,
             var=var,
@@ -151,7 +149,7 @@ class BndmainMod(GamsClass):
             stages=stages,
             timesed=timesed,
             reduce=reduce,
-            mx=mx,
+            mx_GP=mx_GP,
             pgprim=pgprim,
             eotime=eotime,
             cufscal=cufscal,
@@ -159,7 +157,6 @@ class BndmainMod(GamsClass):
             macro=macro,
             var_uc=var_uc,
             rts=rts,
-            model_name=model_name,
             bnd_ucw_defined=bnd_ucw_defined,
             stochastic_symbols_declared=stochastic_symbols_declared,
         )
@@ -168,7 +165,6 @@ class BndmainMod(GamsClass):
 def bndmain_mod_GP(
     *,
     g: TimesModelClass,
-    module: GamsClass,
     arg1: str = "",
     arg2: str = "",
     var: str,
@@ -179,7 +175,7 @@ def bndmain_mod_GP(
     stages: str,
     timesed: str,
     reduce: str,
-    mx: str,
+    mx_GP: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
     pgprim: str,
     eotime: int,
     cufscal: int,
@@ -188,7 +184,6 @@ def bndmain_mod_GP(
     var_uc: str,
     dflbl: str,
     rts: str,
-    model_name: str,
     bnd_ucw_defined: dict[str, bool],
     stochastic_symbols_declared: dict[str, bool],
 ) -> None:
@@ -201,7 +196,7 @@ def bndmain_mod_GP(
     VAR_ELAST = g.get_variable(f"{var}_ELAST")
     VAR_ELAST.up[r, t, c, s, j, bd, *swd_GP] = SpecialValues.POSINF
     if timesed == "YES":
-        bnd_elas_mod_GP(g=g, stages=stages, var=var, mx=mx, sow_GP=sow_GP)
+        bnd_elas_mod_GP(g=g, stages=stages, var=var, mx_GP=mx_GP, sow_GP=sow_GP)
 
     # -----------------------------------------------------------------------
     # limit on total activity capacity when not vintaged
@@ -257,7 +252,7 @@ def bndmain_mod_GP(
     # prevent new investment if turned off explicitly by the user
     g.ncap_bnd[g.RtpOff, "UP"] = SpecialValues.EPS
     g.ncap_bnd[g.Rtp[r, t, p], "LO"].where[
-        g.ncap_bnd[g.Rtp, "UP"] * g.ncap_bnd[g.Rtp, "LO"]
+        g.ncap_bnd[g.Rtp, "UP"].where[g.ncap_bnd[g.Rtp, "LO"]]
     ] = Smin(g.Bdneq, g.ncap_bnd[g.Rtp, g.Bdneq])
 
     bnd_set_mod_GP(
@@ -393,10 +388,8 @@ def bndmain_mod_GP(
     if rts != "S":
         dynslite_vda_bounds_GP(
             g=g,
-            module=module,
             swd_GP=swd_GP,
             stages=stages,
-            model_name=model_name,
             var=var,
             var_uc_yes=(var_uc == "YES"),
         )

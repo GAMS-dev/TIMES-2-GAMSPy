@@ -58,10 +58,10 @@ $offEcho
 
 %MODEL_NAME%.optfile = 1;
 *%MODEL_NAME%.dictfile = 1;
-option lp=convert, mip=convert;
+option lp=convert, mip=convert, nlp=convert;
 SOLVE %MODEL_NAME% MINIMIZING objZ USING %METHOD%;
 
-option lp=%LPSOLVER%, mip=%LPSOLVER%;
+option lp=%LPSOLVER%, mip=%LPSOLVER%, nlp=%NLPSOLVER%;
 $ifThenI.solvemode %SOLVEMODE%==SOLVE
 $  ifThenI.dumpsp %DUMP_SAVEPOINT%==YES
 * use GAMS's native savepoint mechanism (see GAMSAOsavepoint) to dump this

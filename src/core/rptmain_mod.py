@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from gamspy import Alias, Equation
+from gamspy import Alias
 
 from core.atlearn_etl import AtlearnEtl
 from core.base_class import GamsClass
@@ -32,9 +32,9 @@ from core.rpt_ext_mlf import RptExtMlf
 from core.rpt_ext_msa import RptExtMsa
 from core.rptlite_rpt import RptliteRpt, RptliteRptConfig
 from core.rptmain_rpt import RptmainRpt
-from core.rptmain_stc import RptmainStc
+from core.rptmain_stc import RptmainStc, RptmainStcConfig
 from core.rptmain_tm import RptmainTm, RptmainTmConfig
-from core.solputta_ans import SolputtaAns
+from core.solputta_ans import SolputtaAns, SolputtaAnsConfig
 from core.solsetv_v3 import SolsetvV3
 
 if TYPE_CHECKING:
@@ -58,7 +58,6 @@ class RptmainMod(GamsClass):
         arg1: str,
         arg2: str,
         model_name: str,
-        equations: list[Equation],
     ):
         self.env = env.fork()
         self._sub_modules = {}
@@ -66,7 +65,6 @@ class RptmainMod(GamsClass):
         self.arg1 = arg1
         self.arg2 = arg2
         self.model_name = model_name
-        self.equations = equations
         self.compile()
 
     def compile(self) -> None:
@@ -108,7 +106,7 @@ class RptmainMod(GamsClass):
                                 self.tc,
                                 self.env,
                                 config=RptliteRptConfig(
-                                    arg1="S", arg2=(self.tc.ww,), arg3=("'1',",)
+                                    arg1="S", arg2=(self.tc.ww,), arg3=("1",)
                                 ),
                             )
                         )
@@ -123,13 +121,12 @@ class RptmainMod(GamsClass):
                         RptmainStc(
                             self.tc,
                             self.env,
-                            arg1="SOW",
-                            arg2=self.env.sws,
-                            model_name=self.model_name,
-                            arg1_GP=(self.tc.Sow,),
-                            arg3="'1'",
-                            arg4=",'1')",
-                            arg3_GP=("1",),
+                            config=RptmainStcConfig(
+                                arg1=(self.tc.Sow,),
+                                arg2=self.env.sws_GP,
+                                arg3=("1",),
+                                arg4=("1",),
+                            ),
                         )
                     )
 
@@ -144,11 +141,14 @@ class RptmainMod(GamsClass):
 
         # LABEL FINISH
         if self.env.extend != "":
+            # Order matches the canonical %EXTEND% assembly in initmty.mod;
+            # ECB/MSA/MLF re-solve, so CLI/IER must come after them.
             rpt_extensions = {
-                "CLI": RptExtCli,
                 "ECB": RptExtEcb,
-                "IER": RptExtIer,
+                "MSA": RptExtMsa,
                 "MLF": RptExtMlf,
+                "CLI": RptExtCli,
+                "IER": RptExtIer,
             }
             requested_exts = set(self.env.extend.split())
             include_extension(
@@ -156,25 +156,20 @@ class RptmainMod(GamsClass):
                 extensions=rpt_extensions,
                 requested_exts=requested_exts,
                 source="rptmain",
+                # RptExtMsa re-solves via SolveStp under FIXBOH, which needs the
+                # model name (RptExtEcb takes it from env.model_name).
+                ext_kwargs={"MSA": {"model_name": self.model_name}},
             )
-            # RptExtMsa (unlike its siblings) needs the model's equation list
-            # to re-solve via SolveStp under FIXBOH, so it can't go through
-            # include_extension's generic (tc, env, arg1, arg2) call shape.
-            if "MSA" in requested_exts:
-                self.include(
-                    RptExtMsa(
-                        tc=self.tc,
-                        env=self.env,
-                        model_name=self.model_name,
-                        equations=self.equations,
-                        arg1="MSA",
-                        arg2="rptmain",
-                    )
-                )
 
         if self.env.solans.upper() == "YES":
             self.include(
-                SolputtaAns(self.tc, self.env, arg1="S", arg2="WW,", arg3="SOW,")
+                SolputtaAns(
+                    self.tc,
+                    self.env,
+                    config=SolputtaAnsConfig(
+                        arg1="S", arg2=(self.tc.ww,), arg3=(self.tc.Sow,)
+                    ),
+                )
             )
 
         if self.env.vda.upper() == "YES":

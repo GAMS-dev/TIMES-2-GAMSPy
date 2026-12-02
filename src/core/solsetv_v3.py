@@ -390,8 +390,9 @@ class SolsetvV3(GamsClass):
                         abs(g.g_unca[g.units, g.UnitsAct] - g.prc_capact[g.Rp])
                         < g.prc_capact[g.Rp] / 1280.0
                     ).where[
-                        g.g_unca[g.units, g.UnitsAct]
-                        & g.PrcUnits[g.Rp, "ACT", g.UnitsAct]
+                        g.g_unca[g.units, g.UnitsAct].where[
+                            g.PrcUnits[g.Rp, "ACT", g.UnitsAct]
+                        ]
                     ]
                 )
             ] = True

@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from dataclasses import replace
+from typing import TYPE_CHECKING, Literal
 
-from gamspy import Number, Sum
+from gamspy import Domain, Else, If, Loop, Number, Ord, Set, Sum, sparse
+from gamspy.math import project
 
 from core.base_class import GamsClass
 from core.fillparm_gms import FillparmGmsConfig, fillparm
-from core.pp_qaput_mod import pp_qaput
 
 if TYPE_CHECKING:
-    from gamspy import Alias, Expression, Set
+    from gamspy import Alias, Expression
     from gamspy._algebra.condition import Condition
     from gamspy._symbols.implicits import ImplicitParameter
 
@@ -20,6 +21,23 @@ if TYPE_CHECKING:
     from utils.times_model_class import TimesModelClass
 
 logger = logging.getLogger(__name__)
+
+
+def shared_branches_violations(g: TimesModelClass) -> Set:
+    """Unsupported dynamic timeslice trees with overlap -- Fatal."""
+    violations = Set(
+        g.container, name="violations_r_t_shared_branches", domain=[g.r, g.t]
+    )
+    violations[g.RtPp[g.r, g.t]].where[
+        Sum(
+            Domain(
+                g.RsBelow1[g.r, g.Annual, g.ts],
+                g.s[g.ts.lag(g.rs_stg[g.r, g.ts], "circular")],
+            ).where[((~(g.norts[g.r, g.t, g.ts])).where[g.norts[g.r, g.t, g.s]])],
+            1.0,
+        )
+    ] = True
+    return violations
 
 
 class DynsliteVda(GamsClass):
@@ -33,7 +51,7 @@ class DynsliteVda(GamsClass):
         self: DynsliteVda,
         tc: TimesModelClass,
         env: CompileEnvironment,
-        arg1: str = "",
+        arg1: Literal["PRELEV", "CLEAR", "REDUCE", "POSTLEV"],
     ):
         self.env = env.fork()
         self._sub_modules = {}
@@ -42,230 +60,236 @@ class DynsliteVda(GamsClass):
         self.compile()
 
     def compile(self: DynsliteVda) -> None:
+        g = self.tc
         if self.env.rts() == "S":
             return
-        self.env.set_scoped("tmp", "$NORTS(R,T,S)")
+        tmp = g.norts[g.r, g.t, g.s]
+        rts = g.norts[g.r, g.v, g.s] + g.norts[g.r, g.t, g.s].where[g.Pastmile[g.v]]
         if self.arg1.upper() == "PRELEV":
             self.tc.enqueue(
-                self.prelev_exec, ducyes=self.env.duc.upper() == "YES", tmp=self.env.tmp
+                self.prelev_exec, ducyes=self.env.duc.upper() == "YES", tmp=tmp
             )
         if self.arg1.upper() in ["PRELEV", "CLEAR"]:
-            rts = "$(NORTS(R,V,S)+NORTS(R,T,S)$PASTMILE(V))"
-            self.tc.enqueue(self.clear_exec, tmp=self.env.tmp, rts=rts)
+            self.tc.enqueue(self.clear_exec, tmp=tmp, rts=rts)
         elif self.arg1.upper() == "REDUCE":
-            self.tc.enqueue(self.reduce_exec, tmp=self.env.tmp)
+            self.tc.enqueue(self.reduce_exec, tmp=tmp)
         elif self.arg1.upper() == "POSTLEV":
             self.env.set_scoped("reset", 0)
             self.tc.enqueue(
-                self.postlev_exec,
-                dflbl=self.env.dflbl,
-                item=self.env.item,
-                data=self.env.data,
-                add=self.env.add,
-                reset=self.env.reset,
+                self.postlev_exec, dflbl=self.env.dflbl, reset=self.env.reset
             )
-            rts = "$(NORTS(R,V,S)+NORTS(R,T,S)$PASTMILE(V))"
-            self.tc.enqueue(self.clear_exec, tmp=self.env.tmp, rts=rts)
+            self.tc.enqueue(self.clear_exec, tmp=tmp, rts=rts)
 
-    def prelev_exec(self: DynsliteVda, ducyes: bool, tmp: str) -> None:
-        if self.tc.norts.number_records > 0:
+    def prelev_exec(self: DynsliteVda, ducyes: bool, tmp: ImplicitParameter) -> None:
+        g = self.tc
+
+        if g.norts.number_records > 0:
             if ducyes:
                 raise ValueError("TS_OFF cannot be used with DUC")
 
-            self.tc.add_gams_code(
-                module=self,
-                phase="run",
-                code=rf"""
-* Re-calculate the leads for the SEASON timeslice cycle
-  LOOP((R,ANNUAL(S),T), F=0;
-   LOOP(RS_BELOW1(R,S,TS)$(NOT NORTS(R,T,TS)), IF(F, RS_STG(R,TS)=ORD(TS)-Z; Z=ORD(TS); ELSE Z=ORD(TS); F=Z));
-   RS_STG(R,S+(F-ORD(S)))$F = F-Z);
-* Re-calculate average residence time for storage activity for SEASON
-  LOOP((TS_GROUP(R,'SEASON',S),TS(S--RS_STG(R,S)))$RS_STGPRD(R,S),RS_STGAV(R,S) = (G_YRFR(R,S)+G_YRFR(R,TS))/2/RS_STGPRD(R,S));
-* QA Check
-  PUTGRP=0;
-  LOOP(RT_PP(R,T), Z=SUM((RS_BELOW1(R,ANNUAL,TS),S(TS--RS_STG(R,TS)))$((NOT NORTS(R,T,TS))$NORTS(R,T,S)),1);
-    IF(Z,
-{pp_qaput("PUTOUT", "PUTGRP", "99", "Unsupported dynamic timeslice trees with overlap -- Fatal")}
-     PUT QLOG ' FATAL ERROR   - Timeslice trees have shared branches (R.T)=',RT_PP.TE(RT_PP)));
-*------------------------------
-* Remove timeslices turned off
-* Bounds+varcosts pre-cleared only
-    ACT_BND(R,T,P,S,BD){tmp}=0;
-    COM_BNDNET(R,T,C,S,BD){tmp}=0;
-    COM_BNDPRD(R,T,C,S,BD){tmp}=0;
-    FLO_BND(R,T,P,CG,S,BD){tmp}=0;
-    FLO_FR(R,T,P,C,S,L){tmp} = 0;
-    IRE_BND(R,T,C,S,ALL_R,IE,BD){tmp}=0;
-    IRE_XBND(R,T,C,S,IE,BD){tmp}=0;
-    STGIN_BND(R,T,P,C,S,BD){tmp}=0;
-    STGOUT_BND(R,T,P,C,S,BD){tmp}=0;
-    COM_BPRICE(R,T,C,S,CUR){tmp}=0;
-""",
+            # * Re-calculate the leads for the SEASON timeslice cycle
+            with Loop(Domain(g.r, g.Annual[g.s], g.t)):
+                g.f[...] = 0.0
+                with Loop(
+                    g.RsBelow1[g.r, g.s, g.ts].where[(~(g.norts[g.r, g.t, g.ts]))]
+                ):
+                    with If(g.f):
+                        g.rs_stg[g.r, g.ts] = Ord(g.ts) - g.z
+                        g.z[...] = Ord(g.ts)
+                    with Else():
+                        g.z[...] = Ord(g.ts)
+                        g.f[...] = g.z
+                g.rs_stg[g.r, g.s + (g.f - Ord(g.s))].where[g.f] = g.f - g.z
+            # * Re-calculate average residence time for storage activity for SEASON
+            with Loop(
+                Domain(
+                    g.TsGroup[g.r, "SEASON", g.s],
+                    g.ts[g.s.lag(g.rs_stg[g.r, g.s], "circular")],
+                ).where[g.rs_stgprd[g.r, g.s]]
+            ):
+                g.rs_stgav[g.r, g.s] = (
+                    (g.g_yrfr[g.r, g.s] + g.g_yrfr[g.r, g.ts])
+                    / 2.0
+                    / g.rs_stgprd[g.r, g.s]
+                )
+            # * QA Check
+            g.putgrp[...] = 0.0
+            violations = shared_branches_violations(g)
+            g.pp_qaput_logger.log_violations(
+                violations_df=violations.records,
+                err_level=99,
+                group_desc="Unsupported dynamic timeslice trees with overlap -- Fatal",
+                message_template=(
+                    "FATAL ERROR   - Timeslice trees have shared branches (R.T)={R}.{T}"
+                ),
             )
+            # *------------------------------
+            # * Remove timeslices turned off
+            # * Bounds+varcosts pre-cleared only
+            g.act_bnd[g.r, g.t, g.p, g.s, g.bd].where[tmp] = 0.0
+            g.com_bndnet[g.r, g.t, g.c, g.s, g.bd].where[tmp] = 0.0
+            g.com_bndprd[g.r, g.t, g.c, g.s, g.bd].where[tmp] = 0.0
+            g.flo_bnd[g.r, g.t, g.p, g.cg, g.s, g.bd].where[tmp] = 0.0
+            g.flo_fr[g.r, g.t, g.p, g.c, g.s, g.lA].where[tmp] = 0.0
+            g.ire_bnd[g.r, g.t, g.c, g.s, g.allr, g.ie, g.bd].where[tmp] = 0.0
+            g.ire_xbnd[g.r, g.t, g.c, g.s, g.ie, g.bd].where[tmp] = 0.0
+            g.stgin_bnd[g.r, g.t, g.p, g.c, g.s, g.bd].where[tmp] = 0.0
+            g.stgout_bnd[g.r, g.t, g.p, g.c, g.s, g.bd].where[tmp] = 0.0
+            g.com_bprice[g.r, g.t, g.c, g.s, g.cur].where[tmp] = 0.0
 
-    def clear_exec(self: DynsliteVda, tmp: str, rts: str) -> None:
-        if self.tc.norts.number_records > 0:
-            self.tc.add_gams_code(
-                module=self,
-                phase="run",
-                code=rf"""
-* Vintage-based cleared selectively
-    RVP(RTP(R,T,P))$(NOT PRC_VINT(R,P))=YES;
-    ACT_FLO(RVP(R,T,P),CG,S){tmp}=0;
-    FLO_FUNC(RVP(R,T,P),CG,CG2,S){tmp}=0;
-    FLO_SUM(RVP(R,T,P),CG,C,CG2,S){tmp}=0;
-    NCAP_AF(RVP(R,T,P),S,BD){tmp}=0;
-    FLO_SHAR(RVP(R,T,P),C,CG,S,BD){tmp}=0;
-    FLO_ASHAR(RVP(R,T,P),C,CG,S,BD){tmp}=0;
-    STG_LOSS(RVP(R,T,P),S){tmp}=0;
-    IRE_FLO(RVP(R,T,P),C,ALL_R,COM,S){tmp}=0;
-    ACT_EFF(RVP(R,T,P),CG,S){tmp}=0;
-    OPTION CLEAR=RVP;
-* Vintaged ANNUAL
-    RVP(RTP(R,V,P))$PRC_VINT(R,P)$=PRC_TSL(R,P,'ANNUAL');
-    LOOP(MIYR_1(T),
-    ACT_FLO(RVP(R,V,P),CG,S)$(RPS_S1(R,P,'ANNUAL'){rts})=0;
-    FLO_FUNC(RVP(R,V,P),CG,CG2,S){rts}=0;
-    FLO_SUM(RVP(R,V,P),CG,C,CG2,S)$(RPCS_VAR(R,P,C,'ANNUAL'){rts})=0;
-    NCAP_AF(RVP(R,V,P),S,BD){rts}=0;
-    FLO_SHAR(RVP(R,V,P),C,CG,S,BD)$(RPCS_VAR(R,P,C,'ANNUAL'){rts})=0;
-    FLO_ASHAR(RVP(R,V,P),C,CG,S,BD)$(RPS_S2(R,P,'ANNUAL'){rts})=0;
-    STG_LOSS(RVP(R,V,P),S){rts}=0;
-    IRE_FLO(RVP(R,V,P),C,ALL_R,COM,S){rts}=0);
-    OPTION CLEAR=RVP;
-* Milestonyr-based all cleared
-    COM_IE(R,T,C,S){tmp}=0;
-    COM_PKFLX(R,T,C,S){tmp}=0;
-    COM_ELAST(R,T,C,S,L){tmp}=0;
-    FLO_PKCOI(R,T,P,C,S){tmp}=0;
-    STG_SIFT(R,T,P,C,S){tmp}=0;
-    IRE_FLOSUM(R,T,P,C,S,IE,COM,IO){tmp}=0;
-    UC_ACT(UCN,SIDE,R,T,P,S){tmp}=0;
-    UC_FLO(UCN,SIDE,R,T,P,C,S){tmp}=0;
-    UC_IRE(UCN,SIDE,R,T,P,C,S,IE){tmp}=0;
-    UC_COM(UCN,COM_VAR,SIDE,R,T,C,S,UC_GRPTYPE){tmp}=0;
-    UC_RHSRTS(R,UCN,T,S,L){tmp} = 0;
-""",
-            )
-
-    def reduce_exec(self: DynsliteVda, tmp: str) -> None:
-        if self.tc.norts.number_records > 0:
-            self.tc.add_gams_code(
-                module=self,
-                phase="run",
-                code=rf"""
-* Remove from sets timeslices turned off
-    RTPS_OFF(RTP(R,T,P),S)$PRC_TS(R,P,S) $= NORTS(R,T,S);
-    RTPCS_OUT(RTP(R,T,P),C,S)$RPCS_VAR(R,P,C,S) $= NORTS(R,T,S);
-    RTCS_VARC(R,T,C,S){tmp} = NO;
-    RCS_COMBAL(R,T,C,S,BD){tmp} = NO;
-    RCS_COMPRD(R,T,C,S,BD){tmp} = NO;
-    RHS_COMBAL(R,T,C,S){tmp} = NO;
-    RHS_COMPRD(R,T,C,S){tmp} = NO;
-    RTX_MARK(R,T,ITEM,C,BD,S){tmp} = NO;
-""",
-            )
-
-    def run_fillparm(
-        self: DynsliteVda,
-        config: FillparmGmsConfig,
-        dflbl: str,
-        item: ImplicitParameter,
-        data: ImplicitParameter,
-        reset: str,
-        add: ImplicitParameter | None,
-    ) -> None:
-        fillparm(
-            module=self,
-            config=config,
-            dflbl=dflbl,
-            item=item,
-            data=data,
-            add=add,
-            reset=reset,
-        )
-
-    def postlev_exec(
-        self: DynsliteVda,
-        dflbl: str,
-        item: ImplicitParameter,
-        data: ImplicitParameter,
-        add: ImplicitParameter | None,
-        reset: str,
-    ) -> None:
+    def clear_exec(self: DynsliteVda, tmp: ImplicitParameter, rts: Expression) -> None:
         g = self.tc
 
-        if self.tc.norts.number_records > 0:
-            self.tc.add_gams_code(
-                module=self,
-                phase="run",
-                code=r"""
-    RVP(RTP(R,V,P))$PRC_VINT(R,P)$=PRC_TSL(R,P,'ANNUAL');
-    OPTION FIL<DATAYEAR; DATAYEAR(LL)=LASTLL(LL);
-    FLO_FUNC(R,LL--ORD(LL),P,CG,CG2,ANNUAL)$(FLO_FUNC(R,LL,P,CG,CG2,ANNUAL)$RVP(R,LL,P))=3;
-""",
+        if g.norts.number_records > 0:
+            # * Vintage-based cleared selectively
+            g.Rvp[g.Rtp[g.r, g.t, g.p]].where[(~(g.PrcVint[g.r, g.p]))] = True
+            g.act_flo[g.Rvp[g.r, g.t, g.p], g.cg, g.s].where[tmp] = 0.0
+            g.flo_func[g.Rvp[g.r, g.t, g.p], g.cg, g.cg2, g.s].where[tmp] = 0.0
+            g.flo_sum[g.Rvp[g.r, g.t, g.p], g.cg, g.c, g.cg2, g.s].where[tmp] = 0.0
+            g.ncap_af[g.Rvp[g.r, g.t, g.p], g.s, g.bd].where[tmp] = 0.0
+            g.flo_shar[g.Rvp[g.r, g.t, g.p], g.c, g.cg, g.s, g.bd].where[tmp] = 0.0
+            g.flo_ashar[g.Rvp[g.r, g.t, g.p], g.c, g.cg, g.s, g.bd].where[tmp] = 0.0
+            g.stg_loss[g.Rvp[g.r, g.t, g.p], g.s].where[tmp] = 0.0
+            g.ire_flo[g.Rvp[g.r, g.t, g.p], g.c, g.allr, g.Com, g.s].where[tmp] = 0.0
+            g.act_eff[g.Rvp[g.r, g.t, g.p], g.cg, g.s].where[tmp] = 0.0
+            g.Rvp.setRecords(None)
+            # * Vintaged ANNUAL
+            g.Rvp[g.Rtp[g.r, g.v, g.p]].where[g.PrcVint[g.r, g.p]] = sparse(
+                g.PrcTsl[g.r, g.p, "ANNUAL"]
             )
+            with Loop(g.Miyr1[g.t]):
+                g.act_flo[g.Rvp[g.r, g.v, g.p], g.cg, g.s].where[
+                    g.RpsS1[g.r, g.p, "ANNUAL"].where[rts]
+                ] = 0.0
+                g.flo_func[g.Rvp[g.r, g.v, g.p], g.cg, g.cg2, g.s].where[rts] = 0.0
+                g.flo_sum[g.Rvp[g.r, g.v, g.p], g.cg, g.c, g.cg2, g.s].where[
+                    g.RpcsVar[g.r, g.p, g.c, "ANNUAL"].where[rts]
+                ] = 0.0
+                g.ncap_af[g.Rvp[g.r, g.v, g.p], g.s, g.bd].where[rts] = 0.0
+                g.flo_shar[g.Rvp[g.r, g.v, g.p], g.c, g.cg, g.s, g.bd].where[
+                    g.RpcsVar[g.r, g.p, g.c, "ANNUAL"].where[rts]
+                ] = 0.0
+                g.flo_ashar[g.Rvp[g.r, g.v, g.p], g.c, g.cg, g.s, g.bd].where[
+                    g.RpsS2[g.r, g.p, "ANNUAL"].where[rts]
+                ] = 0.0
+                g.stg_loss[g.Rvp[g.r, g.v, g.p], g.s].where[rts] = 0.0
+                g.ire_flo[g.Rvp[g.r, g.v, g.p], g.c, g.allr, g.Com, g.s].where[rts] = (
+                    0.0
+                )
+            g.Rvp.setRecords(None)
+            # * Milestonyr-based all cleared
+            g.com_ie[g.r, g.t, g.c, g.s].where[tmp] = 0.0
+            g.com_pkflx[g.r, g.t, g.c, g.s].where[tmp] = 0.0
+            g.com_elast[g.r, g.t, g.c, g.s, g.lA].where[tmp] = 0.0
+            g.flo_pkcoi[g.r, g.t, g.p, g.c, g.s].where[tmp] = 0.0
+            g.stg_sift[g.r, g.t, g.p, g.c, g.s].where[tmp] = 0.0
+            g.ire_flosum[g.r, g.t, g.p, g.c, g.s, g.ie, g.Com, g.io].where[tmp] = 0.0
+            g.uc_act[g.ucn, g.side, g.r, g.t, g.p, g.s].where[tmp] = 0.0
+            g.uc_flo[g.ucn, g.side, g.r, g.t, g.p, g.c, g.s].where[tmp] = 0.0
+            g.uc_ire[g.ucn, g.side, g.r, g.t, g.p, g.c, g.s, g.ie].where[tmp] = 0.0
+            g.uc_com[g.ucn, g.comvar, g.side, g.r, g.t, g.c, g.s, g.ucgrptype].where[
+                tmp
+            ] = 0.0
+            g.uc_rhsrts[g.r, g.ucn, g.t, g.s, g.lA].where[tmp] = 0.0
+
+    def reduce_exec(self: DynsliteVda, tmp: ImplicitParameter) -> None:
+        g = self.tc
+
+        if g.norts.number_records > 0:
+            # * Remove from sets timeslices turned off
+            g.RtpsOff[g.Rtp[g.r, g.t, g.p], g.s].where[g.PrcTs[g.r, g.p, g.s]] = sparse(
+                g.norts[g.r, g.t, g.s]
+            )
+            g.RtpcsOut[g.Rtp[g.r, g.t, g.p], g.c, g.s].where[
+                g.RpcsVar[g.r, g.p, g.c, g.s]
+            ] = sparse(g.norts[g.r, g.t, g.s])
+            g.RtcsVarc[g.r, g.t, g.c, g.s].where[tmp] = False
+            g.RcsCombal[g.r, g.t, g.c, g.s, g.bd].where[tmp] = False
+            g.RcsComprd[g.r, g.t, g.c, g.s, g.bd].where[tmp] = False
+            g.RhsCombal[g.r, g.t, g.c, g.s].where[tmp] = False
+            g.RhsComprd[g.r, g.t, g.c, g.s].where[tmp] = False
+            g.RtxMark[g.r, g.t, g.item, g.c, g.bd, g.s].where[tmp] = False
+
+    def run_fillparm(
+        self: DynsliteVda, config: FillparmGmsConfig, dflbl: str, reset: int
+    ) -> None:
+        """$BATINCLUDE fillparm with the work parameter %8 (== %9), set up as in
+        FillparmGms.compile; called directly since it runs inside IF(CARD(NORTS))."""
+        g = self.tc
+        cc = config
+        assert isinstance(cc.arg8, str)
+        work = g.get_parameter(cc.arg8)
+        fillparm(
+            module=self,
+            dflbl=dflbl,
+            item=g.my_fil2[cc.arg5],
+            data=work[*cc.arg2, *cc.arg3, cc.arg5],
+            add=g.my_fil2[cc.arg5],
+            reset=reset,
+            config=replace(cc, arg8=work, arg9=cc.arg8),
+        )
+
+    def postlev_exec(self: DynsliteVda, dflbl: str, reset: int) -> None:
+        g = self.tc
+
+        if g.norts.number_records > 0:
+            g.Rvp[g.Rtp[g.r, g.v, g.p]].where[g.PrcVint[g.r, g.p]] = sparse(
+                g.PrcTsl[g.r, g.p, "ANNUAL"]
+            )
+            project(source=g.Datayear, target=g.Fil)
+            g.Datayear[g.ll] = g.Lastll[g.ll]
+            g.flo_func[
+                g.r, g.ll.lag(Ord(g.ll), "circular"), g.p, g.cg, g.cg2, g.Annual
+            ].where[
+                (
+                    g.flo_func[g.r, g.ll, g.p, g.cg, g.cg2, g.Annual].where[
+                        g.Rvp[g.r, g.ll, g.p]
+                    ]
+                )
+            ] = 3.0
             # fmt: off
             batincludes: list[FillparmGmsConfig] = [
-                FillparmGmsConfig(arg1=g.flo_func, arg2=(g.r,), arg3=(g.p, g.cg, g.cg2, g.Annual),       arg4=("",) * 2,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg8="X_RPGGS",   arg9="X_RPGGS"  ),
-                FillparmGmsConfig(arg1=g.act_eff,  arg2=(g.r,), arg3=(g.p, g.cg, g.Annual),              arg4=("",) * 3,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg8="X_RPGS",    arg9="X_RPGS"   ),
-                FillparmGmsConfig(arg1=g.act_flo,  arg2=(g.r,), arg3=(g.p, g.cg, g.Annual),              arg4=("",) * 3,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg8="X_RPGS",    arg9="X_RPGS"   ),
-                FillparmGmsConfig(arg1=g.flo_sum,  arg2=(g.r,), arg3=(g.p, g.cg1, g.c, g.cg2, g.Annual), arg4=("",) * 1,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg8="X_RPGCGS",  arg9="X_RPGCGS" )
+                FillparmGmsConfig(arg1=g.flo_func, arg2=(g.r,), arg3=(g.p, g.cg, g.cg2, g.Annual),       arg4=("",) * 2,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg7_op=">", arg8="X_RPGGS",   arg9="X_RPGGS"  ),
+                FillparmGmsConfig(arg1=g.act_eff,  arg2=(g.r,), arg3=(g.p, g.cg, g.Annual),              arg4=("",) * 3,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg7_op=">", arg8="X_RPGS",    arg9="X_RPGS"   ),
+                FillparmGmsConfig(arg1=g.act_flo,  arg2=(g.r,), arg3=(g.p, g.cg, g.Annual),              arg4=("",) * 3,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg7_op=">", arg8="X_RPGS",    arg9="X_RPGS"   ),
+                FillparmGmsConfig(arg1=g.flo_sum,  arg2=(g.r,), arg3=(g.p, g.cg1, g.c, g.cg2, g.Annual), arg4=("",) * 1,    arg5=g.v, arg6=g.Rvp[g.r, g.v, g.p], arg7=Number(0), arg7_op=">", arg8="X_RPGCGS",  arg9="X_RPGCGS" )
             ]
             # fmt: on
-            config = batincludes.pop()
-            self.run_fillparm(
-                config=config,
-                dflbl=dflbl,
-                item=item,
-                data=data,
-                add=add,
-                reset=reset,
-            )
-            self.tc.add_gams_code(
-                module=self,
-                phase="run",
-                code=r"""
-    RVP(R,V,P)$(NOT RPS_S1(R,P,'ANNUAL')) = NO;
-    ACT_EFF(R,LL--ORD(LL),P,CG,ANNUAL)$(ACT_EFF(R,LL,P,CG,ANNUAL)$RVP(R,LL,P))=3;
-    ACT_FLO(R,LL--ORD(LL),P,CG,ANNUAL)$(ACT_FLO(R,LL,P,CG,ANNUAL)$RVP(R,LL,P))=3;
-    FLO_SUM(R,LL--ORD(LL),P,CG,C,CG2,ANNUAL)$(FLO_SUM(R,LL,P,CG,C,CG2,ANNUAL)$RVP(R,LL,P))=3;
-""",
-            )
-            for config in batincludes:
-                self.run_fillparm(
-                    config=config,
-                    dflbl=dflbl,
-                    item=item,
-                    data=data,
-                    add=add,
-                    reset=reset,
+            # FLO_FUNC first, the others after RVP is reduced to ANNUAL processes
+            self.run_fillparm(batincludes.pop(0), dflbl=dflbl, reset=reset)
+            g.Rvp[g.r, g.v, g.p].where[(~(g.RpsS1[g.r, g.p, "ANNUAL"]))] = False
+            g.act_eff[g.r, g.ll.lag(Ord(g.ll), "circular"), g.p, g.cg, g.Annual].where[
+                (g.act_eff[g.r, g.ll, g.p, g.cg, g.Annual].where[g.Rvp[g.r, g.ll, g.p]])
+            ] = 3.0
+            g.act_flo[g.r, g.ll.lag(Ord(g.ll), "circular"), g.p, g.cg, g.Annual].where[
+                (g.act_flo[g.r, g.ll, g.p, g.cg, g.Annual].where[g.Rvp[g.r, g.ll, g.p]])
+            ] = 3.0
+            g.flo_sum[
+                g.r, g.ll.lag(Ord(g.ll), "circular"), g.p, g.cg, g.c, g.cg2, g.Annual
+            ].where[
+                (
+                    g.flo_sum[g.r, g.ll, g.p, g.cg, g.c, g.cg2, g.Annual].where[
+                        g.Rvp[g.r, g.ll, g.p]
+                    ]
                 )
-            self.tc.add_gams_code(
-                module=self,
-                phase="run",
-                code=r"OPTION DATAYEAR<FIL;",
-            )
+            ] = 3.0
+            for config in batincludes:
+                self.run_fillparm(config, dflbl=dflbl, reset=reset)
+            project(source=g.Fil, target=g.Datayear)
 
 
 def dynslite_vda_bounds_GP(
     *,
     g: TimesModelClass,
-    module: GamsClass,
     swd_GP: tuple[Set | Alias] | tuple[()],
     stages: str,
-    model_name: str,
     var: str,
     var_uc_yes: bool,
 ) -> None:
     """Native translation of `$BATINCLUDE dynslite.vda BOUNDS`.
 
-    `{model_name}.HOLDFIXED=1;`/`{model_name}.SOLVEOPT=1;` are GAMS solve
-    options -- like the SOLVEOPT/BRATIO case in solve_stp.py's
-    exec_solve_stp, GAMSPy runs every statement as its own job so an
-    OPTION/model-attribute statement here cannot reach the next solve
-    natively; kept as the one raw fragment, emitted only for traceability.
+    The model attributes HOLDFIXED/SOLVEOPT go to the solve options
+    (`tc.solve_options`) used by the following solves of the model.
     """
     if g.norts.number_records == 0:
         return
@@ -290,14 +314,14 @@ def dynslite_vda_bounds_GP(
     if stages == "YES":
         swt = g.SwT[t, *swd_GP] * swt
 
-    g.RtcNet[r, t, c] = Sum(s, g.RhsCombal[r, t, c, s]) > 0
-    g.RtcPrd[r, t, c] = Sum(s, g.RhsComprd[r, t, c, s]) > 0
+    # OPTION RTC_NET<RHS_COMBAL,RTC_PRD<RHS_COMPRD;
+    project(source=g.RhsCombal, target=g.RtcNet)
+    project(source=g.RhsComprd, target=g.RtcPrd)
 
-    g.add_gams_code(
-        module=module,
-        phase="run",
-        code=f"{model_name}.HOLDFIXED=1;\n{model_name}.SOLVEOPT=1;",
-    )
+    # %MODEL_NAME%.HOLDFIXED=1; %MODEL_NAME%.SOLVEOPT=1;
+    g.solve_options.hold_fixed_variables = True
+    g.solve_options.merge_strategy = "merge"
+    g.model_solveopt_GP = 1
 
     VAR_ACT = g.get_variable(f"{var}_ACT")
     VAR_FLO = g.get_variable(f"{var}_FLO")

@@ -150,7 +150,7 @@ class PresolveMlf(GamsClass):
         g.tm_agc[g.Mr[g.r], g.t, g.cg["AKL"], g.cg1, g.j, g.bd].where[
             (
                 (g.tm_voc[*rtcg1, g.bd] > 0.0).where[
-                    g.TmRcj[g.r, g.cg1, g.j, g.bd] & g.TmDmas[g.cg, g.cg1]
+                    g.TmRcj[g.r, g.cg1, g.j, g.bd].where[g.TmDmas[g.cg, g.cg1]]
                 ]
             )
         ] = (
@@ -168,7 +168,7 @@ class PresolveMlf(GamsClass):
         g.tm_agc[g.Mr[g.r], g.t, g.cg["YN"], g.cg1, g.j, g.bd].where[
             (
                 (g.tm_voc[*rtcg1, g.bd] > 0.0).where[
-                    g.TmRcj[g.r, g.cg1, g.j, g.bd] & g.TmDmas[g.cg, g.cg1]
+                    g.TmRcj[g.r, g.cg1, g.j, g.bd].where[g.TmDmas[g.cg, g.cg1]]
                 ]
             )
         ] = (
@@ -229,7 +229,7 @@ class PresolveMlf(GamsClass):
         g.tm_agc[g.Mr[g.r], g.t, g.cg["ACT"], g.c, g.j, g.bd].where[
             (
                 (g.tm_voc[g.r, g.t, g.c, g.bd] > 0.0).where[
-                    g.TmRcj[g.r, g.c, g.j, g.bd] & g.TmDm[g.r, g.c]
+                    g.TmRcj[g.r, g.c, g.j, g.bd].where[g.TmDm[g.r, g.c]]
                 ]
             )
         ] = (
@@ -269,9 +269,5 @@ class PresolveMlf(GamsClass):
         g.VAR_D.lo[g.Mr, g.t, g.Mag] = 0.0
         g.VAR_D.fx[g.Mr, g.t, "LAB"] = g.tm_l[g.Mr, g.t]
         g.VAR_C.up[g.Mr[g.r], g.t].where[(~(g.TmPp[g.r, g.t]))] = g.VAR_C.l[g.r, g.t]
-        # NOTE: OPTION BRATIO=1 is a GAMS model-solve-option statement meant to
-        # affect the next SOLVE elsewhere in the run. GAMSPy runs every
-        # statement as its own job, so it cannot be captured natively here
-        # (see dynslite_vda.py's exec_solve_stp docstring); kept as the one
-        # raw fragment, emitted only for traceability, matching initmty_tm.py.
-        self.tc.add_gams_code(module=self, phase="run", code="OPTION BRATIO=1;")
+        # OPTION BRATIO=1;
+        g.solve_options.basis_detection_threshold = 1

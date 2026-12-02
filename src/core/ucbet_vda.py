@@ -73,10 +73,16 @@ class UcbetVda(GamsClass):
             pgprim=self.env.pgprim,
         )
 
+        swtd2 = self.env.swtd_GP
+        sow2 = self.env.sow_GP
+        if self.env.stages == "YES":
+            swtd2 = (g.SwTsw[g.Sow, t, g.w],)
+            sow2 = (g.w,)
+
         # * [UR] model reduction REDUCE is set in *.run
         cal_red_config = CalRedRedConfig(
             var=self.env.var,
-            sow=self.env.sow_GP,
+            sow=sow2,
             pgprim=self.env.pgprim,
             def_rtp_ffcs=self.tc.defined("RTP_FFCS"),
             arg1=com,
@@ -90,12 +96,6 @@ class UcbetVda(GamsClass):
             cal_red_term = cal_nored_red_GP(g=g, config=cal_red_config)
         else:
             cal_red_term = cal_red_red_GP(g=g, config=cal_red_config)
-
-        swtd2 = self.env.swtd_GP
-        sow2 = self.env.sow_GP
-        if self.env.stages == "YES":
-            swtd2 = (g.SwTsw[g.Sow, t, g.w],)
-            sow2 = (g.w,)
 
         VAR_UC = g.get_variable(f"{self.env.var}_UC")
         VAR_UCR = g.get_variable(f"{self.env.var}_UCR")
@@ -112,7 +112,7 @@ class UcbetVda(GamsClass):
 
         flow_term = Sum(
             g.RtpcsVarf[r, t, p, com, s].where[
-                g.ComGmap[r, c, com] & g.uc_flobet[ucn, r, t, p, c]
+                g.ComGmap[r, c, com].where[g.uc_flobet[ucn, r, t, p, c]]
             ],
             g.uc_flobet[ucn, r, t, p, c]
             * Sum(
@@ -174,7 +174,7 @@ class UcbetVda(GamsClass):
         flows_globally = Sum(
             Domain(g.UcTSum[r, ucn, t], *swtd2).where[~g.UcGmaxR[r, ucn]],
             time_mult * flow_term,
-        ).where[(~g.Reg[allr]) & g.lim[g.name]]
+        ).where[(~g.Reg[allr]).where[g.lim[g.name]]]
 
         # * Sum of activities by region
         activities_by_region = Sum(
@@ -186,7 +186,7 @@ class UcbetVda(GamsClass):
         activities_globally = Sum(
             Domain(g.UcTSum[r, ucn, t], *swtd2).where[~g.Reg[allr]],
             time_mult * activity_term,
-        ).where[(~g.Reg[allr]) & g.ucnumber[g.name]]
+        ).where[(~g.Reg[allr]).where[g.ucnumber[g.name]]]
 
         eq_ucmax = g.get_equation(f"{self.env.eq}G_UCMAX")
         eq_ucmax[g.UcGmax[ucn, allr, item, c, g.name], *self.env.sow_GP] = (

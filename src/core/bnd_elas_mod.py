@@ -19,7 +19,12 @@ from typing import TYPE_CHECKING
 from gamspy import Domain, Loop, Number, Ord, Product, SpecialValues, Sum
 from gamspy.math import Max, Min, Round, abs, log
 
+from utils.macros import macro_config as macro
+
 if TYPE_CHECKING:
+    from gamspy import Alias, Expression, Set
+    from gamspy._algebra.condition import Condition
+
     from core.utils import SowGPType
     from utils.times_model_class import TimesModelClass
 
@@ -31,7 +36,7 @@ def bnd_elas_mod_GP(
     g: TimesModelClass,
     stages: str,
     var: str,
-    mx: str,
+    mx_GP: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
     sow_GP: SowGPType,
 ) -> None:
     """GAMSPy twin of :func:`bnd_elas_mod`."""
@@ -62,13 +67,15 @@ def bnd_elas_mod_GP(
         ).where[Sum(bdneq.where[g.com_elast[r, t, c, s, bdneq]], 1)]
 
     def elast_bound() -> None:
-        com_fr = g.get_parameter(f"COM_FR{mx}")
         VAR_ELAST = g.get_variable(f"{var}_ELAST")
         VAR_ELAST.up[g.RtcsVarc[r, t, c, s], j, bdneq[bd], *sow_GP].where[
             g.Rcj[r, c, j, bd]
         ] = (
             Number(SpecialValues.POSINF).where[g.mi_dope[r, t, c]]
-            + Max(g.ddf_qref[r, t, c] * com_fr[r, t, c, s], g.com_bqty[r, c, s])
+            + Max(
+                g.ddf_qref[r, t, c] * macro.com_fr.com_fr_GP(mx_GP, r, t, c, s),
+                g.com_bqty[r, c, s],
+            )
             * g.com_voc[r, t, c, bd]
             / g.com_step[r, c, bd]
         )

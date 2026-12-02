@@ -59,9 +59,16 @@ class TimesModelClass:
     # POST-INIT VARIABLES
     logger: logging.Logger = field(init=False)
     container: Container = field(init=False)
-    # Live %MODEL_NAME%.MODELSTAT of the most recently built Model, see
-    # core.utils.model_status_symbol
+    # Live %MODEL_NAME%.MODELSTAT of model_GP, see core.utils.model_status_symbol
     model_status_GP: Parameter = field(init=False)
+    # The TIMES Model, declared once at mod_equa.mod (core.solve_mod.build_model)
+    model_GP: Model = field(init=False)
+    # maindrv.mod's savepointModelstat: model status of a LOADSOLUTION-mode solve
+    savepoint_modelstat: Parameter = field(init=False)
+    # %MODEL_NAME%.SOLVEOPT: NA (None) unless dynslite.vda sets it to 1. The value
+    # itself lives in solve_options, which also holds OPTION SOLVEOPT, so this
+    # keeps the model attribute's precedence over that option visible.
+    model_solveopt_GP: int | None = None
 
     # region TIMES symbols
     allts: Set = None  # type: ignore[assignment] # [*] ALL_TS: The universe for time-slices
@@ -122,7 +129,7 @@ class TimesModelClass:
     ucname: Set = None  # type: ignore[assignment] # [*] UC_NAME: Allowed parameters in user-constraints
     UcCost: Set = None  # type: ignore[assignment] # [ucname] UC_COST: UC cost attributes
     UcMapcost: Set = None  # type: ignore[assignment] # [UcCost,ucname] UC_MAPCOST: Compatibility map for cost attributes
-    UcAnnul: Set = None  # type: ignore[assignment] # type: ignore[assignment] # [ucname] UC_ANNUL:
+    UcAnnul: Set = None  # type: ignore[assignment] # [ucname] UC_ANNUL:
     UcDynt: Set = None  # type: ignore[assignment] # [ucname] UC_DYNT:
     ucnumber: Set = None  # type: ignore[assignment] # [*] UC_NUMBER: Determines way of handling REG,T and TS
     UcPerds: Set = None  # type: ignore[assignment] # [ucname] UC_PERDS:
@@ -630,6 +637,9 @@ class TimesModelClass:
     RpsS2: Set = None  # type: ignore[assignment] # [r,p,allts] RPS_S2: All timeslices at/above PRC_TSL/COM_TSLspg
     RpsPrcts: Set = None  # type: ignore[assignment] # [r,p,allts] RPS_PRCTS: All timeslices at/above the PRC_TSL
     Rtc: Set = None  # type: ignore[assignment] # [r,allyear,c] RTC: Commodity/time
+    RtcMs: Set = None  # type: ignore[assignment] # [r,year,c] RTC_MS: Commodities with market sharing
+    coef_lms: Parameter = None  # type: ignore[assignment] # [r,allyear,c,p] COEF_LMS: Logit Market Share coefficients
+    ecb_ncapr: Parameter = None  # type: ignore[assignment] # [r,allyear,p] ECB_NCAPR: First pass LEC results
     RtcShed: Set = None  # type: ignore[assignment] # [r,year,c,bd,j] RTC_SHED: Elastic shape indexes
     RtcsVarc: Set = None  # type: ignore[assignment] # [r,allyear,c,allts] RTCS_VARC: The VAR_COMNET/PRDs control set
     Rtp: Set = None  # type: ignore[assignment] # [r,allyear,p] RTP: Process/time
@@ -837,6 +847,7 @@ class TimesModelClass:
     RpUpc: Set = None  # type: ignore[assignment] # [r,p,tsl,l] RP_UPC:
     Afups: Set = None  # type: ignore[assignment] # [r,t,p,s] AFUPS:
     RpDp: Set = None  # type: ignore[assignment] # [r,p] RP_DP:
+    Indic: Set = None  # type: ignore[assignment] # [j] INDIC: CPLEX/XPRESS indicator constraints of the DUC
     DpLosd: Set = None  # type: ignore[assignment] # [r,ll,p] DP_LOSD:
     FsEmcb: Set = None  # type: ignore[assignment] # [r,p,c,c] FS_EMCB:
     RpDcgg: Set = None  # type: ignore[assignment] # [r,p,c,cg,cg,l] RP_DCGG:
@@ -1062,8 +1073,10 @@ class TimesModelClass:
     Z_RLD: Variable = None  # type: ignore[assignment]  # SPINES-only alias of VAS_RLD ($macro Z_RLD)
     VAR_COMLV: Variable = None  # type: ignore[assignment]  # [clvt,r,year,c,s] VAR_COMLV: Commodity levels
     VAS_COMLV: Variable = None  # type: ignore[assignment]  # [clvt,r,year,c,s] VAS_COMLV: Commodity levels
+    Z_COMLV: Variable = None  # type: ignore[assignment]  # SPINES-only alias of VAS_COMLV ($macro Z_COMLV)
     VAR_BSPRS: Variable = None  # type: ignore[assignment]  # [r,year,t,p,c,s,l] VAR_BSPRS: Balancing services
     VAS_BSPRS: Variable = None  # type: ignore[assignment]  # [r,year,t,p,c,s,l] VAS_BSPRS: Balancing services
+    Z_BSPRS: Variable = None  # type: ignore[assignment]  # SPINES-only alias of VAS_BSPRS ($macro Z_BSPRS)
     VAR_ANNCST: Variable = None  # type: ignore[assignment]# [obv,r,allyear,cur] VAR_ANNCST: Annualized objective costs
     VAR_EC: Variable = None  # type: ignore[assignment]  # [r,allyear] VAR_EC: Annual energy costs in MACRO
     VAR_C: Variable = None  # type: ignore[assignment]  # [r,t] VAR_C: Annual consumption in MACRO
@@ -1778,6 +1791,7 @@ class TimesModelClass:
     Dm: Set = None  # type: ignore[assignment] # [COM] DM:
     Mrtc: Set = None  # type: ignore[assignment] # [REG,YEAR,COM] MRTC:
     trd: Set = None  # type: ignore[assignment] # [*] TRD:
+    macst: Set = None  # type: ignore[assignment] # [*] MACST: MACRO cost items (VAR, IRE, DAM)
     TmDam: Set = None  # type: ignore[assignment] # [R,ITEM] TM_DAM:
     TmDm: Set = None  # type: ignore[assignment] # [REG,COM] TM_DM:
     tm_gr: Parameter = None  # type: ignore[assignment] # [REG,YEAR] TM_GR: 'Growth rate'
@@ -1843,6 +1857,12 @@ class TimesModelClass:
     mliterm: Parameter = None  # type: ignore[assignment] # MLITERM
     ccdifcrit: Parameter = None  # type: ignore[assignment] # CCDIFCRIT
 
+    # From src/core/atlearn_etl.py: the .ETL report (replaces the GAMS PUT report)
+    etlreportlabels: Set = None  # type: ignore[assignment] # [*] ETL_REPORT_LABELS
+    EtlReportRows: Set = None  # type: ignore[assignment] # [R,PRC,PRC] ETL_REPORT_ROWS(R,TEG,PRC)
+    etl_report_by_period: Parameter = None  # type: ignore[assignment] # [ETL_REPORT_LABELS,R,PRC,PRC,ALLYEAR] ETL_REPORT_BY_PERIOD
+    etl_report_by_column: Parameter = None  # type: ignore[assignment] # [ETL_REPORT_LABELS,R,PRC,PRC,ETL_REPORT_LABELS] ETL_REPORT_BY_COLUMN
+
     # From src/core/mod_vars_etl.py
     VAR_LAMBD: Variable = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,KP,swd] VAR_LAMBD
     VAR_CCAP: Variable = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,swd] VAR_CCAP
@@ -1860,6 +1880,24 @@ class TimesModelClass:
     eq_ic2: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,swtd] EQ_IC2: Investments tech. change other periods
     eq_clu: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,swtd] EQ_CLU: Cluster
     eq_mrclu: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,swtd] EQ_MRCLU: Multi-regional Cluster
+    # STAGES variants (%VAR%=VAS, %EQ%=ES) of the above
+    VAS_LAMBD: Variable = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,KP,WW] VAS_LAMBD
+    VAS_CCAP: Variable = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,WW] VAS_CCAP
+    VAS_CCOST: Variable = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,WW] VAS_CCOST
+    VAS_IC: Variable = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,WW] VAS_IC
+    VAS_DELTA: Variable = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,KP,WW] VAS_DELTA (BINARY)
+    es_cuinv: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_CUINV
+    es_cc: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_CC
+    es_del: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_DEL
+    es_cos: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_COS
+    es_la1: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,KP,T,WW] ES_LA1
+    es_la2: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,KP,T,WW] ES_LA2
+    es_expe1: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,KP,T,WW] ES_EXPE1
+    es_expe2: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,KP,T,WW] ES_EXPE2
+    es_ic1: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_IC1
+    es_ic2: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_IC2
+    es_clu: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_CLU
+    es_mrclu: Equation = None  # type: ignore[assignment] # [R,ALLYEAR,PRC,T,WW] ES_MRCLU
 
     # From src/core/initmty_tm.py
     tm_qfac: Parameter = None  # type: ignore[assignment] # [R] TM_QFAC(R) Switch for market penetration penalty function
@@ -1995,6 +2033,7 @@ class TimesModelClass:
     cru: Alias = None  # type: ignore[assignment] #
     sw_tprob: Parameter = None  # type: ignore[assignment] # [T,ALLSOW] SW_TPROB
     sw_unpb: Parameter = None  # type: ignore[assignment] # [LL,WW] SW_UNPB
+    sw_unpc: Parameter = None  # type: ignore[assignment] # [LL,WW] SW_UNPC
     rypm: Parameter = None  # type: ignore[assignment] #
     rycsm: Parameter = None  # type: ignore[assignment] #
     rypcsm: Parameter = None  # type: ignore[assignment] #
@@ -2086,6 +2125,8 @@ class TimesModelClass:
     sw_parm: Parameter = None  # type: ignore[assignment]
     sw_norm: Parameter = None  # type: ignore[assignment]
     doiter: Parameter = None  # type: ignore[assignment]
+    gdl: Parameter = None  # type: ignore[assignment] # GDL
+    whandle: Parameter = None  # type: ignore[assignment] # [allsow] WHANDLE
     Auxsow: Set = None  # type: ignore[assignment] # AUXSOW
     SwStage: Set = None  # type: ignore[assignment] # SW_TSW
     SwUct: Set = None  # type: ignore[assignment] # SW_STAGE
@@ -2123,6 +2164,32 @@ class TimesModelClass:
     Vtv: Set = None  # type: ignore[assignment] # [ll, ll, t] VTV:
     # endregion
 
+    # region ANSWER report (solputta.ans / solsubta.ans, the .ANT file)
+    # (ww): the leading %2 index, WW with the SOW prefix S, else none
+    Putit: Set = None  # type: ignore[assignment] # [(ww),r,t,p] PUTIT
+    Puti1: Set = None  # type: ignore[assignment] # [(ww),r,allyear,t,p] PUTI1
+    Puti2: Set = None  # type: ignore[assignment] # [(ww),r,allyear,t,p,ts] PUTI2
+    Puti3: Set = None  # type: ignore[assignment] # [(ww),r,allyear,t,p,c,s] PUTI3
+    Puti4: Set = None  # type: ignore[assignment] # [(ww),r,t,c,ts] PUTI4
+    Puti5: Set = None  # type: ignore[assignment] # [(ww),r,t,p,ts] PUTI5
+    Puti6: Set = None  # type: ignore[assignment] # [(ww),r,t,p,c,s] PUTI6
+    Puti7: Set = None  # type: ignore[assignment] # [(ww),r,t,p,c] PUTI7
+    Ucitem3: Set = None  # type: ignore[assignment] # [(ww),ucn,item,item,item] UCITEM3
+    Cumitem4: Set = None  # type: ignore[assignment] # [(ww),r,item,item,item,item] CUMITEM4
+    Xrt: Set = None  # type: ignore[assignment] # [(ww),item,u2,t] XRT
+    par_ret: Parameter = None  # type: ignore[assignment] # [r,allyear,t,p] PAR_RET: Retirement results
+    spar_ret: Parameter = None  # type: ignore[assignment] # [ww,r,allyear,t,p] SPAR_RET
+    par_cumcoml: Parameter = None  # type: ignore[assignment] # [r,c,com_var,allyear,allyear] PAR_CUMCOML: CumCom results
+    spar_cumcoml: Parameter = None  # type: ignore[assignment] # [ww,r,c,com_var,allyear,allyear] SPAR_CUMCOML
+    par_cumcomm: Parameter = None  # type: ignore[assignment] # [r,c,com_var,allyear,allyear] PAR_CUMCOMM: CumCom results
+    spar_cumcomm: Parameter = None  # type: ignore[assignment] # [ww,r,c,com_var,allyear,allyear] SPAR_CUMCOMM
+    aparrtp: Parameter = None  # type: ignore[assignment] # [(ww),r,t,p] APARRTP
+    nv_actl: Parameter = None  # type: ignore[assignment] # [(ww),r,t,p,s] NV_ACTL: non/vintage process split
+    nv_actm: Parameter = None  # type: ignore[assignment] # [(ww),r,t,p,s] NV_ACTM: non/vintage process split
+    nv_flol: Parameter = None  # type: ignore[assignment] # [(ww),r,t,p,c,s] NV_FLOL: split in/out
+    reg_obj2: Parameter = None  # type: ignore[assignment] # [(ww),Reg,item] REG_OBJ2: Objective by component
+    # endregion
+
     # region DUMPSOL extension (dumpsol.mod solution dump)
     varact: Parameter = None  # type: ignore[assignment] # [r,t,p] VARACT
     # endregion
@@ -2143,6 +2210,20 @@ class TimesModelClass:
     mi_rho: Parameter = None  # type: ignore[assignment] # [r,t,c] MI_RHO: measure of substitutability
     mi_elasp: Parameter = None  # type: ignore[assignment] # [r,t,c] MI_ELASP: consumer surplus elasticity
     mi_ccons: Parameter = None  # type: ignore[assignment] # [r,t,c] MI_CCONS: constant of the demand function
+    # endregion
+
+    # region VDA extension (resloadc.vda residual load curve)
+    rldc: Set = None  # type: ignore[assignment] # [*]
+    GrRldc: Set = None  # type: ignore[assignment] # [r, ll]
+    Rldbd: Set = None  # type: ignore[assignment] # [lim]
+    GrRlgt: Set = None  # type: ignore[assignment] # [r, p, item]
+    gr_thbnd: Parameter = None  # type: ignore[assignment] # [r, ll, p, lim]
+    gr_tp: Parameter = None  # type: ignore[assignment] # [r, bd]
+    # endregion
+
+    # region (spoint.mod)
+    RtNo: Set = None  # type: ignore[assignment] # [r, t]
+    Rtcs: Set = None  # type: ignore[assignment] # [r, allyear, c, s]
     # endregion
 
     def __post_init__(self) -> None:
@@ -2260,6 +2341,18 @@ class TimesModelClass:
 
     def register_assignment(self, symbol: Set | Parameter | Variable) -> None:
         self.assigned_symbols.add(symbol)
+
+    def unregister_assignment(self, symbol: Set | Parameter | Variable) -> None:
+        self.assigned_symbols.discard(symbol)
+
+    def kill(self, symbol: Set | Parameter | Variable) -> None:
+        """$KILL: clear the symbol's data immediately (compile time) and mark it not defined.
+
+        setRecords(None) would only queue an execution-time `option clear`, which GAMS
+        runs after any compile-time $LOAD in the next add_gams_code block, wiping it.
+        """
+        symbol.setRecords([])
+        self.unregister_assignment(symbol)
 
     def set_equation(self, name: str, eq: Equation) -> None:
         setattr(self, name.lower(), eq)

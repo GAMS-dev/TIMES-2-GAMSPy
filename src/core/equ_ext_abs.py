@@ -22,13 +22,13 @@ from gamspy.math import Max, Min, Round, abs, diag, exp, mod, project, sign, sqr
 from core.base_class import GamsClass
 from core.cal_nored_red import cal_nored_red_GP
 from core.cal_red_red import CalRedRedConfig, cal_red_red_GP
-from core.utils import apply_sw_stvars
+from core.utils import RTS_TYPE, apply_sw_stvars
 from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from gamspy import Alias, Expression, Parameter, Set
+    from gamspy import Alias, Expression, Set
     from gamspy._algebra.condition import Condition
     from gamspy._symbols.implicits import ImplicitSet
 
@@ -93,7 +93,7 @@ class EquExtAbs(GamsClass):
         diag_ok = (~g.PrcVint[r, p]) | diag(v, k)
         varm = self.env.varm_GP
         tmp_GP = Sum(
-            g.Modlyear[k].where[g.coef_vnt[r, t, p, k] & diag_ok],
+            g.Modlyear[k].where[g.coef_vnt[r, t, p, k].where[diag_ok]],
             g.coef_vnt[r, t, p, k]
             * (
                 macro.VAR_NCAP_GP(varm, r, k, p, sws).where[t[k]]
@@ -206,13 +206,13 @@ class EquExtAbs(GamsClass):
         g.Trackp[g.BsStgp] = True
         g.RpPrc[g.RpStd[g.Rp]].where[g.RpUpl[g.Rp, "FX"]] = False
         g.Afs[r, t, p, s, g.lA["UP"]].where[
-            (~(g.RpsCaflac[r, p, s, "UP"] + g.RpPrc[r, p]))
-            & g.Trackp[r, p]
-            & g.BsPrs[r, p, s]
+            (~(g.RpsCaflac[r, p, s, "UP"] + g.RpPrc[r, p])).where[
+                g.Trackp[r, p].where[g.BsPrs[r, p, s]]
+            ]
         ] = False
         g.Afups[r, t, p, s].where[g.BsSupp[r, p]] = False
         g.ncap_afc[r, v, p, self.env.pgprim, g.stl[s]].where[
-            g.BsPrs[r, p, s] & g.BsStgp[r, p]
+            g.BsPrs[r, p, s].where[g.BsStgp[r, p]]
         ] = 0.0
         g.Uncd7.setRecords(None)
         g.Trackp.setRecords(None)
@@ -220,44 +220,27 @@ class EquExtAbs(GamsClass):
 
         with Loop(
             Domain(rtp[r, v, p], g.RpsPrcts[r, p, s]).where[
-                (~g.PrcTs[r, p, s]) & g.bs_maint[rtp, s]
+                (~g.PrcTs[r, p, s]).where[g.bs_maint[rtp, s]]
             ]
         ):
             g.z[...] = g.bs_maint[rtp, s]
             g.f[...] = abs(g.z)
             with If(
-                (g.f >= g.ts_cycle[r, s] * 24.0).where[g.f > 1.0]
+                (g.f >= g.ts_cycle[r, s] * Number(24.0).where[g.f > 1.0])
                 & (g.RpsUps[r, p, s] | (g.stoal[r, s] * sign(g.z) < 2.0))
             ):
                 g.Uncd7[rtp, s, rtp] = True
 
         with Loop(g.Uncd7[rtp, s, r, t, p]):
             g.RpsUps[r, p, g.ts].where[g.stoal[r, g.ts] == 1.0] = True
+            # GAMS: EPS$(BS_MAINT>=0)$BS_MAINT; the inner pair is swapped because GAMSPy
+            # renders a .where-ed >=/<= comparison nested in another .where as =g=/=l=
             g.bs_maint[rtp, g.ts].where[g.RsTree[r, s, g.ts]] = Number(
                 SpecialValues.EPS
-            ).where[(g.bs_maint[rtp, g.ts] >= 0.0) & g.bs_maint[rtp, g.ts]]
+            ).where[g.bs_maint[rtp, g.ts].where[g.bs_maint[rtp, g.ts] >= 0.0]]
 
         g.BsRvt[r, g.Vnt[v, t]] = sparse(
             Sum(g.Rc[r, c].where[g.bs_lambda[r, t, c]], 1.0)
-        )
-
-    def _coef_af(
-        self,
-        mx: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
-    ) -> Parameter:
-        """COEF_AF%MX% -- MX selects a variant COEF_AF symbol (see eqactups_vda.py)."""
-        g = self.tc
-        if mx == ():
-            return g.coef_af
-        if isinstance(mx, tuple):
-            if mx[0] not in ("UPS", ""):
-                raise NotImplementedError(
-                    f"Expected mx to be one of ['UPS',''] got {mx}"
-                )
-            # GAMS macro expands COEF_AF%MX% by literal string concatenation.
-            return g.get_parameter(f"COEF_AF{''.join(str(x) for x in mx)}")
-        raise TypeError(
-            f"mx must be a tuple of strings for COEF_AF lookup, got {type(mx)}"
         )
 
     # -----------------------------------------------------------------------
@@ -270,7 +253,7 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         var: str,
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Demands for reserves"""
         g = self.tc
@@ -314,7 +297,7 @@ class EquExtAbs(GamsClass):
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
         swx: tuple[Literal["1"] | Set | Alias, ...] | tuple[()],
         swtx: Number | ImplicitSet,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Max and ABS(diff) and Share equations"""
         g = self.tc
@@ -325,9 +308,9 @@ class EquExtAbs(GamsClass):
         g.eq_bs01[g.RhsCombal[g.Rtc[*r_t, c], rts], g.BsK, g.lA, *swx].where[
             swtx
             * (
-                ((g.bs_omega[rtc, s] != 2.0) & g.ips[g.lA])
-                & g.bs_share[rtc, g.BsK, g.lA]
-                & g.bs_omega[rtc, s]
+                (g.bs_omega[rtc, s] != Number(2.0).where[g.ips[g.lA]]).where[
+                    g.bs_share[rtc, g.BsK, g.lA].where[g.bs_omega[rtc, s]]
+                ]
             )
         ] = (
             Sum(
@@ -354,8 +337,7 @@ class EquExtAbs(GamsClass):
                         (
                             g.BsBsc[r, g.p, c]
                             + Number(1).where[g.bs_stime[r, g.p, c, "UP"]]
-                        )
-                        & g.gr_genmap[r, g.p, g.BsK]
+                        ).where[g.gr_genmap[r, g.p, g.BsK]]
                     ],
                     g.prc_capact[r, g.p]
                     * Sum(
@@ -385,7 +367,7 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         var: str,
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
         pgprim: str,
         def_rtp_ffcs: bool,
     ) -> None:
@@ -414,7 +396,9 @@ class EquExtAbs(GamsClass):
         VAR_RLD = g.get_variable(f"{var}_RLD")
 
         g.eq_bs02[*r_t, rts, g.BsK, *swx].where[
-            swtx * (Sum(g.BsSbd[g.Finest[r, s], g.bd], 1.0) & g.BsRtk[r, t, g.BsK])
+            swtx.where[
+                Sum(g.BsSbd[g.Finest[r, s], g.bd], 1.0).where[g.BsRtk[r, t, g.BsK]]
+            ]
         ] = (
             Sum(
                 g.BsTop[g.RpStd[r, p], g.c, g.io].where[g.gr_genmap[r, p, g.BsK]],
@@ -449,7 +433,7 @@ class EquExtAbs(GamsClass):
             )
             + Sum(
                 g.RpcIre[r, p, g.c, g.ie].where[
-                    g.NrgTmap[r, "ELC", g.c] & g.gr_genmap[r, p, g.BsK]
+                    g.NrgTmap[r, "ELC", g.c].where[g.gr_genmap[r, p, g.BsK]]
                 ],
                 sign(g.gr_genmap[r, p, g.BsK])
                 * Sum(
@@ -479,7 +463,7 @@ class EquExtAbs(GamsClass):
         swx: tuple[Literal["1"] | Set | Alias, ...] | tuple[()],
         var: str,
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Stochastic or combined demand with variances"""
         g = self.tc
@@ -523,13 +507,12 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         tmp: Expression | Sum | int,
         mx: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Deterministic demand"""
         g = self.tc
         r, t, c, s, p = g.r, g.t, g.c, g.s, g.p
         rtc = g.Rtc
-        coef_af = self._coef_af(mx)
 
         g.eq_bs04[g.RhsCombal[g.Rtc[*r_t, c], rts], p, *swx].where[
             swtx * (g.Rtp[r, t, p] & g.gr_genmap[r, p, "SI"] & g.bs_omega[rtc, s])
@@ -540,7 +523,10 @@ class EquExtAbs(GamsClass):
             tmp
             * Sum(
                 g.PrcTs[r, p, g.ts].where[g.rs_fr[r, g.ts, s]],
-                Sum(g.Bdupx[g.bd], coef_af[r, g.v, t, p, g.ts, g.bd])
+                Sum(
+                    g.Bdupx[g.bd],
+                    macro.coef_af_mx.coef_af_GP(mx, r, g.v, t, p, g.ts, g.bd),
+                )
                 * g.rs_fr[r, g.ts, s],
             ),
         )
@@ -550,7 +536,7 @@ class EquExtAbs(GamsClass):
         r_v_t: tuple[SET_OR_ALIAS, ...],
         swx: tuple[Literal["1"] | Set | Alias, ...] | tuple[()],
         swtx: Number | ImplicitSet,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Minimum online and offline times (adjusted)"""
         g = self.tc
@@ -589,7 +575,7 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         var: str,
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Ramping rates (adjusted)"""
         g = self.tc
@@ -600,7 +586,7 @@ class EquExtAbs(GamsClass):
             swtx
             * (
                 Sum(g.TsAnn[s, g.ts].where[g.act_ups[r, v, p, g.ts, g.bd]], 1.0).where[
-                    g.PrcTs[r, p, s] & g.BsUpl[r, p, g.bd]
+                    g.PrcTs[r, p, s].where[g.BsUpl[r, p, g.bd]]
                 ]
                 # * max fraction of capacity
             )
@@ -623,7 +609,7 @@ class EquExtAbs(GamsClass):
                             g.bd,
                             extra=Sum(g.BsComts[g.BsAneg[r, g.c], s], 1.0),
                         )
-                    ).where[g.Bdlox[g.bd] & g.RpsUps[r, p, s]]
+                    ).where[g.Bdlox[g.bd].where[g.RpsUps[r, p, s]]]
                 )
                 # * dynamic ramp limits
                 + g.rs_stgprd[r, s]
@@ -662,16 +648,15 @@ class EquExtAbs(GamsClass):
         mx: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
         var: str,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Capacity margin constraints - positive"""
         g = self.tc
         r, v, t, p, s = g.r, g.v, g.t, g.p, g.s
         VAR_ACT = g.get_variable(f"{var}_ACT")
-        coef_af = self._coef_af(mx)
 
         g.eq_bs09[g.RtpVintyr[*r_v_t, p], rts, g.lA["UP"], *swx].where[
-            swtx * (g.BsPrs[r, p, s] & (~g.RpDp[r, p]) & g.BsSupp[r, p])
+            swtx.where[g.BsPrs[r, p, s].where[(~g.RpDp[r, p]).where[g.BsSupp[r, p]]]]
         ] = (
             Sum(
                 g.BsComts[g.BsApos[r, g.c], s].where[g.BsBsc[r, p, g.c]],
@@ -680,7 +665,10 @@ class EquExtAbs(GamsClass):
             * g.prc_capact[r, p]
             + (
                 g.prc_capact[r, p]
-                * (coef_af[r, v, t, p, s, g.lA] - g.act_minld[r, v, p])
+                * (
+                    macro.coef_af_mx.coef_af_GP(mx, r, v, t, p, s, g.lA)
+                    - g.act_minld[r, v, p]
+                )
                 * macro.eqlducs.v_u_GP("UPS", r, v, t, p, s, g.lA)
                 * Min(
                     1.0,
@@ -691,7 +679,7 @@ class EquExtAbs(GamsClass):
             ).where[g.RpsUps[r, p, s]]
         ) <= (
             g.prc_capact[r, p]
-            * coef_af[r, v, t, p, s, g.lA]
+            * macro.coef_af_mx.coef_af_GP(mx, r, v, t, p, s, g.lA)
             * macro.var_bs.var_bson_GP(r, v, t, p, s)
             - (
                 VAR_ACT[r, v, t, p, s, *sow].where[g.RpStd[r, p]]
@@ -711,7 +699,7 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
         var: str,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Capacity margin constraints - negative"""
         g = self.tc
@@ -748,7 +736,7 @@ class EquExtAbs(GamsClass):
         r_w_t: tuple[SET_OR_ALIAS, ...],
         swx: tuple[Literal["1"] | Set | Alias, ...] | tuple[()],
         swtx: Number | ImplicitSet,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Limit reserve by type and sign according to BS_RMAX"""
         g = self.tc
@@ -788,7 +776,7 @@ class EquExtAbs(GamsClass):
         r_w_t: tuple[SET_OR_ALIAS, ...],
         swx: tuple[Literal["1"] | Set | Alias, ...] | tuple[()],
         swtx: Number | ImplicitSet,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Limit the provision of TRT & RRR reserves according to quick start-up / shut-down capacity"""
         g = self.tc
@@ -816,7 +804,7 @@ class EquExtAbs(GamsClass):
         r_w_t: tuple[SET_OR_ALIAS, ...],
         swx: tuple[Literal["1"] | Set | Alias, ...] | tuple[()],
         swtx: Number | ImplicitSet,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Limit the provision of TRT & RRR reserves according to quick start-up / shut-down capacity"""
         g = self.tc
@@ -825,11 +813,13 @@ class EquExtAbs(GamsClass):
         g.eq_bs19[g.RtpVintyr[*r_w_t, p], c, rts, g.bd, *swx].where[
             swtx
             * (
-                (abs(g.bs_rtype[r, c]) > 2.0)
-                & g.BsPrs[r, p, s]
-                & g.BsSupp[r, p]
-                & g.BsBsc[r, p, c]
-                & g.BsAbd[r, c, g.bd]
+                (abs(g.bs_rtype[r, c]) > 2.0).where[
+                    g.BsPrs[r, p, s].where[
+                        g.BsSupp[r, p].where[
+                            g.BsBsc[r, p, c].where[g.BsAbd[r, c, g.bd]]
+                        ]
+                    ]
+                ]
             )
         ] = Sum(
             g.BsAbd[r, g.Com, g.bd].where[
@@ -858,7 +848,7 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         var: str,
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Ensure sufficient storage level when contracted to reserve"""
         g = self.tc
@@ -903,7 +893,7 @@ class EquExtAbs(GamsClass):
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
         var: str,
         tmp: Expression | Sum | int,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Limit storage level by capacity and contracted reserve"""
         g = self.tc
@@ -951,13 +941,12 @@ class EquExtAbs(GamsClass):
         var: str,
         mx: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """End-use - negative"""
         g = self.tc
         r, v, t, p, s = g.r, g.v, g.t, g.p, g.s
         VAR_ACT = g.get_variable(f"{var}_ACT")
-        coef_af = self._coef_af(mx)
 
         g.eq_bs24[g.RtpVintyr[*r_w_t, p], rts, *swx].where[
             swtx
@@ -976,7 +965,8 @@ class EquExtAbs(GamsClass):
             <=
             # * available process capacity - activity level
             (
-                macro.var_bs.var_bson_GP(r, v, t, p, s) * coef_af[r, v, t, p, s, "UP"]
+                macro.var_bs.var_bson_GP(r, v, t, p, s)
+                * macro.coef_af_mx.coef_af_GP(mx, r, v, t, p, s, "UP")
                 - VAR_ACT[r, v, t, p, s, *sow] / g.prc_capact[r, p] / g.g_yrfr[r, s]
             )
             * Sum(
@@ -1002,9 +992,10 @@ class EquExtAbs(GamsClass):
                                         g.RpccFfunc[g.RpPg[r, p, g.cg], g.c],
                                         g.TsMap[r, g.sl, g.ts],
                                     ).where[g.RpsS1[r, p, g.sl]],
-                                    (g.act_flo[r, v, p, g.c, g.sl] ** 1).where[
-                                        g.RpcAflo[r, p, g.c]
-                                    ]
+                                    (
+                                        g.act_flo[r, v, p, g.c, g.sl]
+                                        ** Number(1).where[g.RpcAflo[r, p, g.c]]
+                                    )
                                     * g.coef_ptran[r, v, p, g.cg, g.Com, g.c, s],
                                 )
                             ),
@@ -1021,7 +1012,7 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         var: str,
         sow: tuple[Literal["0", "1"] | Set | Alias, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
         pgprim: str,
         def_rtp_ffcs: bool,
     ) -> None:
@@ -1072,7 +1063,7 @@ class EquExtAbs(GamsClass):
         r_t: tuple[SET_OR_ALIAS, SET_OR_ALIAS],
         swx: tuple[Literal["1"] | Set | Alias, ...] | tuple[()],
         swtx: Number | ImplicitSet,
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Bound on process reserve provision"""
         g = self.tc
@@ -1081,9 +1072,11 @@ class EquExtAbs(GamsClass):
         g.eq_bs26[g.Rtp[*r_t, p], c, rts, *swx].where[
             swtx
             * (
-                g.BsComts[r, c, s]
-                & (g.BsBsc[r, p, c] + Number(1).where[g.bs_stime[r, p, c, "UP"]])
-                & g.bs_bndprs[g.Rtp, c, s, "N"]
+                g.BsComts[r, c, s].where[
+                    (
+                        g.BsBsc[r, p, c] + Number(1).where[g.bs_stime[r, p, c, "UP"]]
+                    ).where[g.bs_bndprs[g.Rtp, c, s, "N"]]
+                ]
             )
         ] = Sum(
             Domain(g.RtpVintyr[r, g.v, t, p], g.BsPrs[r, p, g.ts]).where[
@@ -1113,17 +1106,17 @@ class EquExtAbs(GamsClass):
         sws: tuple[Set | Alias | ImplicitSet, ...] | tuple[()],
         rcapsbm: Expression | Condition | Number,
         mx: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Maintenence 1 - entrance to maintenance"""
         g = self.tc
         r, v, t, p, s = g.r, g.v, g.t, g.p, g.s
-        coef_af = self._coef_af(mx)
 
         diag_ok = (~g.PrcVint[r, p]) | diag(v, g.k)
 
+        # GAMS: $(%SWTX%(BS_MAINT>=0)$BS_MAINT); inner pair swapped, see the BS_MAINT note above
         g.eq_bs27[g.RtpVintyr[*r_v_t, p], rts, *swx].where[
-            swtx * ((g.bs_maint[r, v, p, s] >= 0.0) & g.bs_maint[r, v, p, s])
+            swtx.where[g.bs_maint[r, v, p, s].where[g.bs_maint[r, v, p, s] >= 0.0]]
         ] = Sum(
             g.TsMap[r, s, g.ts].where[g.RpsUps[r, p, g.ts]],
             (
@@ -1142,7 +1135,7 @@ class EquExtAbs(GamsClass):
             ).where[g.ts_cycle[r, g.ts]],
         ) >= Sum(
             # * unavailable process capacity - vintaged or not
-            g.Modlyear[g.k].where[g.coef_vnt[r, t, p, g.k] & diag_ok],
+            g.Modlyear[g.k].where[g.coef_vnt[r, t, p, g.k].where[diag_ok]],
             g.coef_vnt[r, t, p, g.k]
             * (
                 macro.VAR_NCAP_GP(varm, r, g.k, p, sws).where[t[g.k]]
@@ -1150,7 +1143,7 @@ class EquExtAbs(GamsClass):
                 + rcapsbm
             )
             * (
-                (1.0 - coef_af[r, g.k, t, p, s, "UP"]).where[
+                (1.0 - macro.coef_af_mx.coef_af_GP(mx, r, g.k, t, p, s, "UP")).where[
                     g.act_ups[r, t, p, s, "N"] == 0.0
                 ]
                 + g.act_ups[r, t, p, s, "N"]
@@ -1164,12 +1157,11 @@ class EquExtAbs(GamsClass):
         swtx: Number | ImplicitSet,
         tmp: Expression | Sum | int,
         mx: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
-        rts: SET_OR_ALIAS,
+        rts: RTS_TYPE,
     ) -> None:
         """Maintenence 2 - continuous duration"""
         g = self.tc
         r, v, t, p, s = g.r, g.v, g.t, g.p, g.s
-        coef_af = self._coef_af(mx)
 
         g.eq_bs28[g.RtpVintyr[*r_v_t, p], rts, *swx].where[
             swtx * (g.PrcTs[r, p, s] & g.bs_maint[r, v, p, s])
@@ -1178,6 +1170,7 @@ class EquExtAbs(GamsClass):
             macro.var_bs.var_bsmup_GP(r, v, t, p, g.sl).where[
                 g.rs_modus[r, s, g.Js, g.sl] < abs(g.bs_maint[r, v, p, s]) / 8760.0
             ],
-        ) <= tmp * (1.0 - coef_af[r, v, t, p, s, "UP"]) - (
-            macro.upscaps.render_GP() * coef_af[r, v, t, p, s, "UP"]
+        ) <= tmp * (1.0 - macro.coef_af_mx.coef_af_GP(mx, r, v, t, p, s, "UP")) - (
+            macro.upscaps.render_GP()
+            * macro.coef_af_mx.coef_af_GP(mx, r, v, t, p, s, "UP")
         )

@@ -536,7 +536,7 @@ class EqobjfixMod(GamsClass):
             # * Case 2.a-b
             * (
                 macro.VAR_NCAP_GP(varv, r, v, p, sws).where[g.Milestonyr[v]]
-                + g.ncap_pasti[r, v, p].where[g.Pastyear[v] & g.Obj2a[r, v, p]]
+                + g.ncap_pasti[r, v, p].where[g.Pastyear[v].where[g.Obj2a[r, v, p]]]
             ),
         )
 

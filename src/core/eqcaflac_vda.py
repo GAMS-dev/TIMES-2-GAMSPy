@@ -177,19 +177,11 @@ class EqcaflacVda(GamsClass):
                                 * Product(
                                     g.RpgAfcx[g.r, g.p, g.c, g.ie].where[
                                         (
-                                            (
-                                                (
-                                                    g.ncap_afcs[
-                                                        g.r, g.v, g.p, g.c, g.s
-                                                    ].where[
-                                                        g.ncap_afcs[
-                                                            g.r, g.v, g.p, g.cg, g.s
-                                                        ]
-                                                    ]
-                                                )
-                                                ** 1.0
-                                            ).where[g.RpAire[g.r, g.p, g.ie]]
+                                            g.ncap_afcs[g.r, g.v, g.p, g.c, g.s].where[
+                                                g.ncap_afcs[g.r, g.v, g.p, g.cg, g.s]
+                                            ]
                                         )
+                                        ** Number(1.0).where[g.RpAire[g.r, g.p, g.ie]]
                                     ],
                                     (
                                         g.ncap_afcs[g.r, g.v, g.p, g.c, g.s]
@@ -306,7 +298,7 @@ class EqcaflacVda(GamsClass):
                     * (1.0 + macro.rtcs_fr.rtcs_fr_GP(g.r, g.t, g.c, g.s, g.ts, sow))
                     * (
                         VAR_SIN[g.r, g.v, g.t, g.p, g.c, g.ts, *sow].where[
-                            (~(g.Top[g.r, g.p, g.c, "OUT"])) & g.ips[g.io]
+                            (~(g.Top[g.r, g.p, g.c, "OUT"])).where[g.ips[g.io]]
                         ]
                         + VAR_SOUT[g.r, g.v, g.t, g.p, g.c, g.ts, *sow]
                         * g.stg_eff[g.r, g.v, g.p]

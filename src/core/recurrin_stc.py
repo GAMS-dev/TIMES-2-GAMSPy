@@ -89,7 +89,7 @@ class RecurrinStc(GamsClass):
 
                 self.env.set_global("mx", "MX")
                 self.env.set_global("mx_GP", ("MX",))
-                g.add_gams_code(module=self, phase="init", code=r"$macro MX")
+                # $macro MX: empty macro, only expanded in GAMS source text
 
                 # Mirrors recurrin.stc's two mutually exclusive $IF/$IF NOT
                 # DEFINED pairs (COEF_AFMX: lines 41/46, COM_FRMX: lines
@@ -138,7 +138,7 @@ class RecurrinStc(GamsClass):
                 g.UcrtpSw1 = Set(m, name="UCRTPSW1", domain=[g.ucgrptype, g.ww])
                 g.enqueue(self.spines_exec)
 
-                g.add_gams_code(module=self, phase="init", code="$macro QED")
+                # $macro QED: empty macro, only expanded in GAMS source text
                 macro.prc_dynuc_mx.activate(g=g)
 
                 # Equations (only if needed)
@@ -231,53 +231,10 @@ class RecurrinStc(GamsClass):
                 g.Z_UCTS = g.VAS_UCTS
                 g.Z_UCRTS = g.VAS_UCRTS
 
-                g.add_gams_code(
-                    module=self,
-                    phase="init",
-                    code=r"""
-* Variables (must have for all standard)
-$macro Z_OBJ VAS_OBJ
-$macro Z_OBJELS VAS_OBJELS
-
-$macro Z_ACT VAS_ACT
-$macro Z_FLO VAS_FLO
-$macro Z_IRE VAS_IRE
-$macro Z_SIN VAS_SIN
-$macro Z_SOUT VAS_SOUT
-$macro Z_BLND VAS_BLND
-$macro Z_COMNET VAS_COMNET
-$macro Z_COMPRD VAS_COMPRD
-$macro Z_ELAST VAS_ELAST
-$macro Z_DEM VAS_DEM
-$macro Z_UPS VAS_UPS
-$macro Z_UPT VAS_UPT
-$macro Z_UDP VAS_UDP
-$macro Z_RLD VAS_RLD
-$macro Z_GRIDIO VAS_GRIDIO
-$macro Z_COMAUX VAS_COMAUX
-
-$macro Z_UC VAS_UC
-$macro Z_UCR VAS_UCR
-$macro Z_UCT VAS_UCT
-$macro Z_UCRT VAS_UCRT
-$macro Z_UCTS VAS_UCTS
-$macro Z_UCRTS VAS_UCRTS
-""",
-                )
                 if self.env.solveda != "1":
                     g.Z_CUMCOM = g.VAS_CUMCOM
                     g.Z_CUMFLO = g.VAS_CUMFLO
                     g.Z_CUMCST = g.VAS_CUMCST
-
-                    g.add_gams_code(
-                        module=self,
-                        phase="init",
-                        code=r"""
-$macro Z_CUMCOM VAS_CUMCOM
-$macro Z_CUMFLO VAS_CUMFLO
-$macro Z_CUMCST VAS_CUMCST
-""",
-                    )
                 else:  # LABEL DYZAGG
                     macro.z_cumcom_active = True
                     macro.z_cumflo_active = True
@@ -285,14 +242,6 @@ $macro Z_CUMCST VAS_CUMCST
 
                 g.Z_CLITOT = g.VAS_CLITOT
                 g.Z_CLIBOX = g.VAS_CLIBOX
-                g.add_gams_code(
-                    module=self,
-                    phase="init",
-                    code=r"""
-$macro Z_CLITOT VAS_CLITOT
-$macro Z_CLIBOX VAS_CLIBOX
-""",
-                )
 
                 obv, r, cur, allsow = g.obv, g.r, g.cur, g.allsow
                 Objsw1, Rdcur, Sow = g.Objsw1, g.Rdcur, g.Sow

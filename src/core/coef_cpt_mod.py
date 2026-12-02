@@ -185,8 +185,9 @@ class CoefCptMod(GamsClass):
             g.ncap_afsx[Rtp, bd] + SpecialValues.EPS
         )
         g.RtpsBd[Rtp[r, v, p], s, bd].where[
-            (g.PrcVint[r, p] | Annual[s] | (g.ncap_afsx[Rtp, bd] != 0))
-            & g.ncap_afs[Rtp, s, bd]
+            (g.PrcVint[r, p] | Annual[s] | Number(1).where[g.ncap_afsx[Rtp, bd]]).where[
+                g.ncap_afs[Rtp, s, bd]
+            ]
         ] = True
 
         project(source=g.ncap_afsx, target=g.RpPrc)

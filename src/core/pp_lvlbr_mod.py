@@ -3,16 +3,123 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from gamspy import Domain, Else, ElseIf, If, Loop, Set, SpecialValues, Sum, sparse
+
 from core.base_class import GamsClass
-from core.pp_qaput_mod import pp_qaput
 
 if TYPE_CHECKING:
+    from gamspy import Alias, Number, Parameter
+
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class PpLvlbrModConfig:
+    """Arguments of ``$BATINCLUDE pp_lvlbr.mod``."""
+
+    # %1 - timeslice-dependent bound attribute (NCAP_AF, FLO_SHAR)
+    arg1: Parameter
+    # %2 - attribute indexes between P and the timeslice
+    arg2: tuple[Alias | Set, ...] | tuple[()]
+    # %3 - set of the target timeslice level (PRC_TS, RPCS_VAR)
+    arg3: Set
+    # %4 - labels filling UNCD7 up to seven dimensions
+    arg4: tuple[str, ...] | tuple[()]
+    # %5 - also mark target timeslices for leveling when a value is missing there
+    arg5: Number
+    # %6 - check for FX together with LO/UP at the same timeslice
+    arg6: bool
+    # %7 - level set indexes between P and the timeslice
+    arg7: tuple[Alias | Set, ...] | tuple[()] = ()
+
+
+def below_target_violations(g: TimesModelClass, config: PpLvlbrModConfig) -> Set:
+    """Bounds conflict: Bound at target level and below, lower ignored.
+
+    Also marks in UNCD7 the bounds to be aggregated/inherited to the target level.
+    """
+    r, v, p, s, ts, bd = g.r, g.v, g.p, g.s, g.ts, g.bd
+    RsBelow, Uncd7, f, z = g.RsBelow, g.Uncd7, g.f, g.z
+    arg1, arg2 = config.arg1, config.arg2
+    arg3, arg7, arg4 = config.arg3, config.arg7, config.arg4
+
+    violations = Set(
+        g.container,
+        name=f"violations_{arg1.name.lower()}_below_target",
+        domain=[r, p, *arg2, ts, bd],
+    )
+    with Loop(
+        Domain(g.Rtp[r, v, p], *arg2, s, bd).where[
+            (~arg3[r, p, *arg7, s]).where[arg1[r, v, p, *arg2, s, bd]]
+        ]
+    ):
+        f[...] = 0.0
+        z[...] = 1.0
+        with Loop(RsBelow[r, ts, s].where[z]):
+            # * If value is below target level, aggregate only if value not found at target level
+            with If(arg1[r, v, p, *arg2, ts, bd]):
+                f[...] = 1.0
+                with If(arg3[r, p, *arg7, ts]):
+                    z[...] = 0.0
+                    with If(~Uncd7[r, ts, p, *arg2, ts, bd, *arg4]):
+                        violations[r, p, *arg2, ts, bd] = True
+                        Uncd7[r, ts, p, *arg2, ts, bd, *arg4] = True
+            with ElseIf(arg3[r, p, *arg7, ts]):
+                z[...] = 0.0
+                Uncd7[r, v, p, *arg2, ts, bd, *arg4] = True
+        with If(z):
+            z[...] = Sum(
+                RsBelow[r, s, ts].where[arg1[r, v, p, *arg2, ts, bd]],
+                SpecialValues.EPS
+                + (arg1[r, v, p, *arg2, ts, bd] > SpecialValues.EPS).where[
+                    arg3[r, p, *arg7, ts]
+                ],
+            )
+            # * If value above target level and no values found below or above, mark to be inherited down:
+            with If(~(f + z)):
+                Uncd7[r, v, p, *arg2, s, bd, *arg4] = True
+            # * If value is above targets and all other values in the subtree are at non-target slices, mark to be leveled:
+            with Else():
+                z[...] = z < 1.0
+                Uncd7[r, v, p, *arg2, ts, bd, *arg4].where[
+                    RsBelow[r, s, ts]
+                    * arg3[r, p, *arg7, ts]
+                    * (z + (~arg1[r, v, p, *arg2, ts, bd]).where[config.arg5])
+                ] = True
+    return violations
+
+
+def fx_conflict_violations(g: TimesModelClass, config: PpLvlbrModConfig) -> Set:
+    """Bounds conflict: FX + LO/UP at same TS-level, latter ignored.
+
+    Also marks the conflicting timeslices in UNCD7.
+    """
+    r, v, p, s = g.r, g.v, g.p, g.s
+    arg1, arg2 = config.arg1, config.arg2
+    arg3, arg7, arg4 = config.arg3, config.arg7, config.arg4
+
+    violations = Set(
+        g.container,
+        name=f"violations_{arg1.name.lower()}_fx_conflict",
+        domain=[r, g.allyear, p, *arg2, s],
+    )
+    with Loop(  # noqa: SIM117
+        Domain(r, v, p, *arg2, s).where[arg1[r, v, p, *arg2, s, "FX"]]
+    ):
+        # * check to see if both LO/FX and UP/FX at same S
+        with If(
+            arg3[r, p, *arg7, s]
+            & (arg1[r, v, p, *arg2, s, "UP"] + arg1[r, v, p, *arg2, s, "LO"])
+        ):
+            violations[r, v, p, *arg2, s] = True
+            g.Uncd7[r, v, p, *arg2, s, "0", *arg4] = True
+    return violations
 
 
 class PpLvlbrMod(GamsClass):
@@ -26,96 +133,94 @@ class PpLvlbrMod(GamsClass):
         self,
         tc: TimesModelClass,
         env: CompileEnvironment,
-        arg1: str = "",
-        arg2: str = "",
-        arg3: str = "",
-        arg4: str = "",
-        arg5: str = "",
-        arg6: str = "",
-        arg7: str = "",
+        config: PpLvlbrModConfig,
     ):
         self.env = env.fork()
         self._sub_modules = {}
         self.tc = tc
-        self.arg1 = arg1
-        self.arg2 = arg2
-        self.arg3 = arg3
-        self.arg4 = arg4
-        self.arg5 = arg5
-        self.arg6 = arg6
-        self.arg7 = arg7
+        self.config = config
         self.compile()
 
     def compile(self) -> None:
-        self.tc.enqueue(
-            self.pp_lvlbr_exec,
-            arg1=self.arg1,
-            arg2=self.arg2,
-            arg3=self.arg3,
-            arg4=self.arg4,
-            arg5=self.arg5,
-            arg6=self.arg6,
-            arg7=self.arg7,
-            rl=self.env.rl,
-            pl=self.env.pl,
-        )
+        self.tc.enqueue(self.pp_lvlbr_exec, config=self.config)
 
-    def pp_lvlbr_exec(
-        self: PpLvlbrMod,
-        arg1: str = "",
-        arg2: str = "",
-        arg3: str = "",
-        arg4: str = "",
-        arg5: str = "",
-        arg6: str = "",
-        arg7: str = "",
-        rl: str = "",
-        pl: str = "",
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-OPTION CLEAR=UNCD7;
-*-----------------------------------------------------------------------------
-LOOP((RTP(R,V,P){arg2},S,BD)$((NOT {arg3}(R,P,{arg7}S))${arg1}(R,V,P{arg2},S,BD)),
-  F = 0; Z = 1;
-  LOOP(RS_BELOW(R,TS,S)$Z,
-* If value is below target level, aggregate only if value not found at target level
-    IF({arg1}(R,V,P{arg2},TS,BD), F = 1;
-      IF({arg3}(R,P,{arg7}TS), Z = 0; IF(NOT UNCD7(R,TS,P{arg2},TS,BD{arg4}),
-{pp_qaput("PUTOUT", "PUTGRP", "01", f"{arg1} Bounds conflict: Bound at {arg3} level and below, lower ignored")}
-         PUT QLOG ' WARNING       -     R=',{rl},' P=',{pl},' TS=',TS.TL ;
-         UNCD7(R,TS,P{arg2},TS,BD{arg4}) = YES));
-    ELSEIF {arg3}(R,P,{arg7}TS), Z = 0; UNCD7(R,V,P{arg2},TS,BD{arg4}) = YES));
-  IF(Z, Z = SUM(RS_BELOW(R,S,TS)${arg1}(R,V,P{arg2},TS,BD),EPS+({arg1}(R,V,P{arg2},TS,BD) > EPS)${arg3}(R,P,{arg7}TS));
-* If value above target level and no values found below or above, mark to be inherited down:
-    IF(NOT (F+Z), UNCD7(R,V,P{arg2},S,BD{arg4}) = YES;
-* If value is above targets and all other values in the subtree are at non-target slices, mark to be leveled:
-    ELSE Z=Z<1; UNCD7(R,V,P{arg2},TS,BD{arg4})$(RS_BELOW(R,S,TS)*{arg3}(R,P,{arg7}TS)*(Z+(NOT {arg1}(R,V,P{arg2},TS,BD))${arg5})) = YES)));
-*-----------------------------------------------------------------------------
-* Aggregation/inheritance to target timeslices
-*-----------------------------------------------------------------------------
-LOOP(UNCD7(R,V,P{arg2},TS,BD{arg4}),
- IF({arg3}(R,P,{arg7}TS),
-* Leveling by simultaneous aggregation/inheritance
-   TS_ARRAY(ALL_TS) = {arg1}(R,V,P{arg2},ALL_TS,BD);
-    {arg1}(R,V,P{arg2},TS,BD) $=
-      SUM(RS_TREE(FINEST(R,S),TS), G_YRFR(R,S) * (TS_ARRAY(S) +
-           SUM(RS_BELOW(R,ALL_TS,S)$((NOT SUM(TS_MAP(R,SL,S)$RS_BELOW(R,ALL_TS,SL),TS_ARRAY(SL)))$TS_ARRAY(ALL_TS)),
-               TS_ARRAY(ALL_TS))))/G_YRFR(R,TS);
-* Otherwise just simple direct inheritance down
-  ELSE Z = {arg1}(R,V,P{arg2},TS,BD); {arg1}(R,V,P{arg2},S,BD)$(RS_BELOW(R,TS,S)${arg3}(R,P,{arg7}S)) = Z));
-*-----------------------------------------------------------------------------
-OPTION CLEAR=UNCD7;
-IF({arg6}, PUTGRP = 0;
-  LOOP((R,V,P{arg2},S)${arg1}(R,V,P{arg2},S,'FX'),
-* check to see if both LO/FX and UP/FX at same S
-    IF({arg3}(R,P,{arg7}S) AND ({arg1}(R,V,P{arg2},S,'UP') + {arg1}(R,V,P{arg2},S,'LO')),
-{pp_qaput("PUTOUT", "PUTGRP", "01", f"{arg1} Bounds conflict: FX + LO/UP at same TS-level, latter ignored")}
-      PUT QLOG ' WARNING       -     R=',{rl},' Y=',V.TL,' P=',{pl},' S=',S.TL ;
-      UNCD7(R,V,P{arg2},S,'0'{arg4}) = YES;));
-  IF(PUTGRP, {arg1}(R,V,P{arg2},S,BDNEQ)$UNCD7(R,V,P{arg2},S,'0'{arg4}) = 0;
-    OPTION CLEAR=UNCD7));
-""",
+    def pp_lvlbr_exec(self: PpLvlbrMod, config: PpLvlbrModConfig) -> None:
+        g = self.tc
+        r, v, p, s, ts, sl, bd = g.r, g.v, g.p, g.s, g.ts, g.sl, g.bd
+        allts, RsBelow, Uncd7, ts_array, g_yrfr = (
+            g.allts,
+            g.RsBelow,
+            g.Uncd7,
+            g.ts_array,
+            g.g_yrfr,
         )
+        arg1, arg2 = config.arg1, config.arg2
+        arg3, arg7, arg4 = config.arg3, config.arg7, config.arg4
+
+        Uncd7.setRecords(None)
+        # *-----------------------------------------------------------------------------
+        violations = below_target_violations(g, config)
+        g.pp_qaput_logger.log_violations(
+            violations_df=violations.records,
+            err_level=1,
+            group_desc=(
+                f"{arg1.name} Bounds conflict: Bound at {arg3.name} level and below,"
+                " lower ignored"
+            ),
+            message_template="WARNING       -     R={R} P={P} TS={TS}",
+        )
+        # *-----------------------------------------------------------------------------
+        # * Aggregation/inheritance to target timeslices
+        # *-----------------------------------------------------------------------------
+        with Loop(Uncd7[r, v, p, *arg2, ts, bd, *arg4]):
+            with If(arg3[r, p, *arg7, ts]):
+                # * Leveling by simultaneous aggregation/inheritance
+                ts_array[allts] = arg1[r, v, p, *arg2, allts, bd]
+                arg1[r, v, p, *arg2, ts, bd] = sparse(
+                    Sum(
+                        g.RsTree[g.Finest[r, s], ts],
+                        g_yrfr[r, s]
+                        * (
+                            ts_array[s]
+                            + Sum(
+                                RsBelow[r, allts, s].where[
+                                    (
+                                        ~Sum(
+                                            g.TsMap[r, sl, s].where[
+                                                RsBelow[r, allts, sl]
+                                            ],
+                                            ts_array[sl],
+                                        )
+                                    ).where[ts_array[allts]]
+                                ],
+                                ts_array[allts],
+                            )
+                        ),
+                    )
+                    / g_yrfr[r, ts]
+                )
+            # * Otherwise just simple direct inheritance down
+            with Else():
+                g.z[...] = arg1[r, v, p, *arg2, ts, bd]
+                arg1[r, v, p, *arg2, s, bd].where[
+                    RsBelow[r, ts, s].where[arg3[r, p, *arg7, s]]
+                ] = g.z
+        # *-----------------------------------------------------------------------------
+        Uncd7.setRecords(None)
+        if config.arg6:
+            g.putgrp[...] = 0.0
+            violations = fx_conflict_violations(g, config)
+            g.pp_qaput_logger.log_violations(
+                violations_df=violations.records,
+                err_level=1,
+                group_desc=(
+                    f"{arg1.name} Bounds conflict: FX + LO/UP at same TS-level,"
+                    " latter ignored"
+                ),
+                message_template="WARNING       -     R={R} Y={ALLYEAR} P={P} S={S}",
+            )
+            if violations.number_records:
+                arg1[r, v, p, *arg2, s, g.Bdneq].where[
+                    Uncd7[r, v, p, *arg2, s, "0", *arg4]
+                ] = 0.0
+                Uncd7.setRecords(None)

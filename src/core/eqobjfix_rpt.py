@@ -18,7 +18,10 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
+
+from gamspy import Domain, Else, If, Loop, Ord, Sum
+from gamspy.math import project
 
 from core.base_class import GamsClass
 from utils.macros import macro_config as macro
@@ -37,7 +40,12 @@ class EqobjfixRpt(GamsClass):
     module_name: str = "eqobjfix_rpt"
     gams_source: str = "eqobjfix.rpt"
 
-    def __init__(self, tc: TimesModelClass, env: CompileEnvironment, arg1: str = ""):
+    def __init__(
+        self,
+        tc: TimesModelClass,
+        env: CompileEnvironment,
+        arg1: Literal["rpt", "mod", ""] = "",
+    ):
         self.env = env.fork()
         self._sub_modules = {}
         self.tc = tc
@@ -48,50 +56,135 @@ class EqobjfixRpt(GamsClass):
         self.tc.enqueue(self.exec1, condition=(self.env.validate == "YES"))
 
     def exec1(self: EqobjfixRpt, condition: bool) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
- LOOP(OBJ_FCUR(NCAP_YES(R,V,P),CUR),
-
-{"F = (VAR_NCAP.L(R,V,P)$T(V)+NCAP_PASTI(R,V,P)$PYR(V)) / OBJ_DIVIV(R,V,P);" if not condition else ""}
-
-* [UR] 07.10.2003: for validating MARKAL using VAR_CAP instead of VAR_NCAP+NCAP_PASTI, since it is possible
-*                  in MARKAL to decommission capacity of demand devices (DMD)
-{"F = VAR_CAP.L(R,V,P)$(T(V)$(OBJ_1A(R,V,P)+OBJ_1B(R,V,P)))+F$(OBJ_2A(R,V,P)+OBJ_2B(R,V,P));" if condition else ""}
-
-*-------------------------------------------------------------------------------
-    OPTION CLEAR=YKAGE;
-    LOOP((OBJ_SUMIV(K_EOH,R,V,P,JOT,LIFE),INVSTEP(K_EOH,JOT,LL,JOT)),YKAGE(Y_EOH(LL+(ORD(AGE)-1)),LL,AGE)$OPYEAR(LIFE,AGE) = YES;);
-*-------------------------------------------------------------------------------
-
-   IF(RTP_ISHPR(R,V,P),
-    PAR_OBJFIX(R,V,Y_EOH,P,CUR) =
-      OBJ_DISC(R,Y_EOH,CUR) * F * (1+SUM(PERIODYR(T,Y_EOH),RTP_CPX(R,V,P,T))$NCAP_CPX(R,V,P)) *
-      SUM(YKAGE(Y_EOH,K,AGE),
-             (
-                 {macro.obj_fom("R", "K", "P", "CUR")} * (1+SUM(RTP_SHAPE(R,V,P,'1',J,JJ),SHAPE(J,AGE)*MULTI(JJ,Y_EOH)-1)) +
-                 {macro.obj_ftx("R", "K", "P", "CUR")} * (1+SUM(RTP_SHAPE(R,V,P,'2',J,JJ),SHAPE(J,AGE)*MULTI(JJ,Y_EOH)-1)) -
-                 {macro.obj_fsb("R", "K", "P", "CUR")} * (1+SUM(RTP_SHAPE(R,V,P,'3',J,JJ),SHAPE(J,AGE)*MULTI(JJ,Y_EOH)-1))
-             )
-{"              $(PERIODYR(V,Y_EOH)*T(V)+OBJ_2A(R,V,P)+OBJ_2B(R,V,P))" if condition else ""}
-      );
-   ELSE
-    PAR_OBJFIX(R,V,Y_EOH,P,CUR) =
-       OBJ_DISC(R,Y_EOH,CUR) * F *
-       SUM(YKAGE(Y_EOH,K,AGE), ({macro.obj_fom("R", "K", "P", "CUR")}+{macro.obj_ftx("R", "K", "P", "CUR")}-{macro.obj_fsb("R", "K", "P", "CUR")}));
-  ));
-
-* Decommissioning Surveillance
- LOOP(OBJ_FCUR(NCAP_YES(R,V,P),CUR)${macro.obj_dlagc("R", "V", "P", "CUR")},
-   OPTION YK1 < OBJ_SUMIVS;
-   PAR_OBJFIX(R,V,Y,P,CUR) = PAR_OBJFIX(R,V,Y,P,CUR) +
-      SUM(YK1(Y,K), OBJ_DISC(R,Y,CUR) * {macro.obj_dlagc("R", "K", "P", "CUR")} *
-          (VAR_NCAP.L(R,V,P)$MILESTONYR(V) + NCAP_PASTI(R,V,P)$PASTYEAR(V)));
-  );
-
- OBJ_C = SUM((R,V,Y,P,CUR)$PAR_OBJFIX(R,V,Y,P,CUR),PAR_OBJFIX(R,V,Y,P,CUR));
- OBJ_D = SUM(RDCUR(R,CUR),SUM(OBV,SUM_OBJ('OBJFIX',OBV)*VAR_OBJ.L(R,OBV,CUR)));
- DISPLAY OBJ_C,OBJ_D;
- """,
+        g = self.tc
+        r, v, t, p, cur, Y, k, ll, age, jot, life, j, jj, KEoh, YEoh, obv = (
+            g.r,
+            g.v,
+            g.t,
+            g.p,
+            g.cur,
+            g.Y,
+            g.k,
+            g.ll,
+            g.age,
+            g.jot,
+            g.life,
+            g.j,
+            g.jj,
+            g.KEoh,
+            g.YEoh,
+            g.obv,
         )
+
+        with Loop(g.ObjFcur[g.NcapYes[r, v, p], cur]):
+            if not condition:
+                g.f[...] = (
+                    g.VAR_NCAP.l[r, v, p].where[t[v]]
+                    + g.ncap_pasti[r, v, p].where[g.pyr[v]]
+                ) / g.obj_diviv[r, v, p]
+            else:
+                # * [UR] 07.10.2003: for validating MARKAL using VAR_CAP instead of
+                # * VAR_NCAP+NCAP_PASTI, since it is possible in MARKAL to
+                # * decommission capacity of demand devices (DMD)
+                g.f[...] = (
+                    g.VAR_CAP.l[r, v, p].where[
+                        t[v].where[g.Obj1a[r, v, p] + g.Obj1b[r, v, p]]
+                    ]
+                    + g.f.where[g.Obj2a[r, v, p] + g.Obj2b[r, v, p]]
+                )
+
+            g.Ykage.setRecords(None)
+            with Loop(
+                Domain(
+                    g.ObjSumiv[KEoh, r, v, p, jot, life],
+                    g.Invstep[KEoh, jot, ll, jot],
+                )
+            ):
+                g.Ykage[YEoh[ll + (Ord(age) - 1.0)], ll, age].where[
+                    g.Opyear[life, age]
+                ] = True
+
+            with If(g.RtpIshpr[r, v, p]):
+                shaped_costs = (
+                    macro.obj_fom_GP(r, k, p, cur)
+                    * (
+                        1
+                        + Sum(
+                            g.RtpShape[r, v, p, "1", j, jj],
+                            g.shape[j, age] * g.multi[jj, YEoh] - 1,
+                        )
+                    )
+                    + macro.obj_ftx_GP(r, k, p, cur)
+                    * (
+                        1
+                        + Sum(
+                            g.RtpShape[r, v, p, "2", j, jj],
+                            g.shape[j, age] * g.multi[jj, YEoh] - 1,
+                        )
+                    )
+                    - macro.obj_fsb_GP(r, k, p, cur)
+                    * (
+                        1
+                        + Sum(
+                            g.RtpShape[r, v, p, "3", j, jj],
+                            g.shape[j, age] * g.multi[jj, YEoh] - 1,
+                        )
+                    )
+                )
+                g.par_objfix[r, v, YEoh, p, cur] = (
+                    g.obj_disc[r, YEoh, cur]
+                    * g.f
+                    * (
+                        1
+                        + Sum(g.Periodyr[t, YEoh], g.rtp_cpx[r, v, p, t]).where[
+                            g.ncap_cpx[r, v, p]
+                        ]
+                    )
+                    * Sum(
+                        g.Ykage[YEoh, k, age],
+                        shaped_costs.where[
+                            g.Periodyr[v, YEoh] * t[v]
+                            + g.Obj2a[r, v, p]
+                            + g.Obj2b[r, v, p]
+                        ]
+                        if condition
+                        else shaped_costs,
+                    )
+                )
+            with Else():
+                g.par_objfix[r, v, YEoh, p, cur] = (
+                    g.obj_disc[r, YEoh, cur]
+                    * g.f
+                    * Sum(
+                        g.Ykage[YEoh, k, age],
+                        macro.obj_fom_GP(r, k, p, cur)
+                        + macro.obj_ftx_GP(r, k, p, cur)
+                        - macro.obj_fsb_GP(r, k, p, cur),
+                    )
+                )
+
+        # * Decommissioning Surveillance
+        with Loop(
+            g.ObjFcur[g.NcapYes[r, v, p], cur].where[macro.obj_dlagc_GP(r, v, p, cur)]
+        ):
+            project(source=g.ObjSumivs, target=g.Yk1)
+            g.par_objfix[r, v, Y, p, cur] = g.par_objfix[r, v, Y, p, cur] + Sum(
+                g.Yk1[Y, k],
+                g.obj_disc[r, Y, cur]
+                * macro.obj_dlagc_GP(r, k, p, cur)
+                * (
+                    g.VAR_NCAP.l[r, v, p].where[g.Milestonyr[v]]
+                    + g.ncap_pasti[r, v, p].where[g.Pastyear[v]]
+                ),
+            )
+
+        g.obj_c[...] = Sum(
+            Domain(r, v, Y, p, cur).where[g.par_objfix[r, v, Y, p, cur]],
+            g.par_objfix[r, v, Y, p, cur],
+        )
+        g.obj_d[...] = Sum(
+            g.Rdcur[r, cur],
+            Sum(obv, g.sum_obj["OBJFIX", obv] * g.VAR_OBJ.l[r, obv, cur]),
+        )
+        print(g.obj_c.records)
+        print(g.obj_d.records)

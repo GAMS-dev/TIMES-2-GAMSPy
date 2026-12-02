@@ -149,7 +149,7 @@ class CoefExtAbs(GamsClass):
                         (~(g.bs_rtcs[g.Rsp, g.r, g.t, g.c, g.s]))
                     ] = sparse(
                         g.bs_rtcs[g.Rsp, g.r, g.t, g.c, g.ts].where[
-                            (g.stoal[g.r, g.s] == g.f) & g.RsBelow[g.r, g.ts, g.s]
+                            (g.stoal[g.r, g.s] == g.f).where[g.RsBelow[g.r, g.ts, g.s]]
                         ]
                     )
         # * Put-back
@@ -175,7 +175,7 @@ class CoefExtAbs(GamsClass):
             g.bs_maint[g.Rtp[g.r, g.v, g.p], g.ts].where[
                 (
                     (~(g.bs_maint[g.Rtp, g.ts])).where[
-                        g.PrcTsl[g.r, g.p, g.tslvl] & g.RpPrc[g.r, g.p]
+                        g.PrcTsl[g.r, g.p, g.tslvl].where[g.RpPrc[g.r, g.p]]
                     ]
                 )
             ] = -Max(0.0, Smax(g.RsBelow1[g.r, g.ts, g.s], g.bs_maint[g.Rtp, g.s]))
@@ -187,7 +187,7 @@ class CoefExtAbs(GamsClass):
                 g.bs_rmax[g.Rtp[g.r, g.v, g.p], g.c, g.s].where[
                     (
                         (~(g.bs_rmax[g.Rtp, g.c, g.s])).where[
-                            g.BsPrs[g.r, g.p, g.s] & g.prc_ymax[g.r, g.p]
+                            g.BsPrs[g.r, g.p, g.s].where[g.prc_ymax[g.r, g.p]]
                         ]
                     )
                 ] = sparse(g.bs_rmax[g.Rtp, g.c, g.ts].where[g.RsBelow[g.r, g.ts, g.s]])
@@ -297,7 +297,7 @@ class CoefExtAbs(GamsClass):
         g.bs_rmax[g.r, g.v, g.p, g.c, g.s].where[
             (
                 g.BsSupp[g.r, g.p].where[
-                    g.RpStd[g.r, g.p] & g.RpsCaflac[g.r, g.p, g.s, "UP"]
+                    g.RpStd[g.r, g.p].where[g.RpsCaflac[g.r, g.p, g.s, "UP"]]
                 ]
             )
         ] = 0.0

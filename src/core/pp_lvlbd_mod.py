@@ -23,18 +23,113 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from gamspy import Parameter, Set
+from gamspy import Card, Domain, Else, If, Loop, Ord, Parameter, Set, Sum, sparse
 
 from core.base_class import GamsClass
-from core.pp_qaput_mod import pp_qaput
 
 if TYPE_CHECKING:
+    from gamspy import Alias
+
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(kw_only=True)
+class PpLvlbdModConfig:
+    """Arguments of ``$BATINCLUDE pp_lvlbd.mod``."""
+
+    # %1 - bound attribute name (ACT_BND,FLO_FR,COM_BND,IRE_BND)
+    arg1: Parameter
+    # %2 - 'C'ommodity/'P'rocess index
+    arg2: Alias
+    # %3 - 'C,' or none
+    arg3: tuple[Alias | Set, ...] | tuple[()] = ()
+    # %4 - other indexes between S and BD
+    arg4: tuple[Alias | Set, ...] | tuple[()] = ()
+    # %5 - temp residual indexes
+    arg5: tuple[str, ...] | tuple[()] = ()
+    # %6 - COM/PRC_TS-level shooting for
+    arg6: Set
+    # %7 - valid bound levels
+    arg7: Set
+    # %8 - temp set name
+    arg8: Set
+    # %9 - treat negative bouds as 0/EPS?
+    arg9: float | None = None
+
+
+def level_conflict_violations(g: TimesModelClass, config: PpLvlbdModConfig) -> Set:
+    """Bounds conflict: Value at target level and below, latter ignored.
+
+    Also aggregates the finer bounds to the target level where no value is present.
+    """
+    r, t, s, ts, sl, bd, allts = g.r, g.t, g.s, g.ts, g.sl, g.bd, g.allts
+    RsBelow, Bdneq, Bdval, ts_bd, g_yrfr, f, z = (
+        g.RsBelow,
+        g.Bdneq,
+        g.Bdval,
+        g.ts_bd,
+        g.g_yrfr,
+        g.f,
+        g.z,
+    )
+    arg1, arg2, arg3, arg4 = config.arg1, config.arg2, config.arg3, config.arg4
+
+    violations = Set(
+        g.container,
+        name=f"violations_{arg1.name.lower()}_levels",
+        domain=[r, g.allyear, arg2, *arg3, allts, *arg4, ts],
+    )
+    with Loop(
+        Domain(
+            config.arg8[r, t, arg2, *arg3, allts, *arg4, "FX", *config.arg5],
+            config.arg6[r, arg2, *arg3, ts],
+        )
+    ):
+        ts_bd[s, bd] = arg1[r, t, arg2, *arg3, s, *arg4, bd].where[g.TsMap[r, ts, s]]
+        ts_bd[s, Bdneq] = sparse(ts_bd[s, "FX"])
+        z[...] = Sum(bd.where[ts_bd[ts, bd]], 1.0)
+        f[...] = Card(ts_bd) - z
+        with If(z > 1.0):
+            z[...] = f
+        with Else():
+            z[...] = Sum(
+                Domain(RsBelow[r, ts, s], Bdneq[bd]).where[
+                    ts_bd[s, bd].where[ts_bd[ts, bd]]
+                ],
+                1.0,
+            ).where[f]
+        with If(z):
+            f[...] = f > z
+            violations[r, t, arg2, *arg3, allts, *arg4, ts] = True
+        with If(f):
+            Bdval[bd] = (~ts_bd[ts, bd]).where[Bdneq[bd]]
+            # *   Clear neg bounds and those below the topmost ones
+            if config.arg9 is not None:
+                ts_bd[s, Bdneq].where[ts_bd[s, Bdneq] < 0.0] = config.arg9
+            ts_bd[s, Bdval[bd]].where[
+                Sum(RsBelow[r, sl, s].where[ts_bd[sl, bd]], 1.0)
+            ] = 0.0
+            # *   Check the INF default for UP bounds before summing
+            Bdval[Bdval["UP"]] = (
+                g_yrfr[r, ts]
+                - Sum(RsBelow[r, ts, s].where[ts_bd[s, "UP"]], g_yrfr[r, s])
+            ) < 1e-05
+            ts_bd[ts, Bdval] = Sum(RsBelow[r, ts, s], ts_bd[s, Bdval])
+            with If(
+                (ts_bd[ts, "UP"] - ts_bd[ts, "LO"] < 1e-07).where[
+                    Sum(bd.where[ts_bd[ts, bd]], 1.0) == 2.0
+                ]
+            ):
+                arg1[r, t, arg2, *arg3, ts, *arg4, "FX"] = ts_bd[ts, "LO"]
+            with Else():
+                arg1[r, t, arg2, *arg3, ts, *arg4, Bdval] = sparse(ts_bd[ts, Bdval])
+    return violations
 
 
 class PpLvlbdMod(GamsClass):
@@ -48,47 +143,18 @@ class PpLvlbdMod(GamsClass):
         self,
         tc: TimesModelClass,
         env: CompileEnvironment,
-        arg1: str = "",
-        arg2: str = "",
-        arg3: str = "",
-        arg4: str = "",
-        arg5: str = "",
-        arg6: str = "",
-        arg7: str = "",
-        arg8: str = "",
-        arg9: str = "",
+        config: PpLvlbdModConfig,
     ):
         self.env = env.fork()
         self._sub_modules = {}
         self.tc = tc
-        self.arg1 = arg1
-        self.arg2 = arg2
-        self.arg3 = arg3
-        self.arg4 = arg4
-        self.arg5 = arg5
-        self.arg6 = arg6
-        self.arg7 = arg7
-        self.arg8 = arg8
-        self.arg9 = arg9
+        self.config = config
         self.compile()
 
     def compile(self) -> None:
         self.comp1()
 
-        self.tc.enqueue(
-            self.exec1,
-            arg1=self.arg1,
-            arg2=self.arg2,
-            arg3=self.arg3,
-            arg4=self.arg4,
-            arg5=self.arg5,
-            arg6=self.arg6,
-            arg7=self.arg7,
-            arg8=self.arg8,
-            arg9=self.arg9,
-            rl=self.env.rl,
-            condition=self.arg9 != "",
-        )
+        self.tc.enqueue(self.exec1, config=self.config)
 
     def comp1(self: PpLvlbdMod) -> None:
         g = self.tc
@@ -97,52 +163,41 @@ class PpLvlbdMod(GamsClass):
         g.Bdval = Set(m, name="BDVAL", domain=[g.bd])
         g.ts_bd = Parameter(m, name="TS_BD", domain=[g.s, g.bd])
 
-    def exec1(
-        self: PpLvlbdMod,
-        arg1: str,
-        arg2: str,
-        arg3: str,
-        arg4: str,
-        arg5: str,
-        arg6: str,
-        arg7: str,
-        arg8: str,
-        arg9: str,
-        rl: str,
-        condition: bool,
-    ) -> None:
-        include_pp_qaput = pp_qaput(
-            "PUTOUT",
-            "PUTGRP",
-            "01",
-            f"{arg1} Bounds conflict: Value at {arg6} level and below, latter ignored",
-        )
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  {arg8}(RT{arg2}(R,T,{arg2}),{arg3}S--ORD(S),{arg4}'FX'{arg5}) $= SUM(BD${arg1}(RT{arg2},{arg3}S,{arg4}BD),1)$(NOT {arg7}(R,{arg2},{arg3}S));
+    def exec1(self: PpLvlbdMod, config: PpLvlbdModConfig) -> None:
+        g = self.tc
+        r, t, s, bd = g.r, g.t, g.s, g.bd
+        arg1, arg2, arg3, arg4 = config.arg1, config.arg2, config.arg3, config.arg4
+        RtArg2 = g.get_set(f"RT{arg2.name}")
 
-* Aggregation only if target level value is not present
-  LOOP(({arg8}(R,T,{arg2},{arg3}ALL_TS,{arg4}'FX'{arg5}),{arg6}(R,{arg2},{arg3}TS)),
-    TS_BD(S,BD) = {arg1}(R,T,{arg2},{arg3}S,{arg4}BD)$TS_MAP(R,TS,S);
-    TS_BD(S,BDNEQ) $= TS_BD(S,'FX'); Z=SUM(BD$TS_BD(TS,BD),1); F=CARD(TS_BD)-Z;
-    IF(Z>1,Z=F; ELSE Z=SUM((RS_BELOW(R,TS,S),BDNEQ(BD))$(TS_BD(S,BD)$TS_BD(TS,BD)),1)$F);
-    IF(Z, F=(F>Z);
-{include_pp_qaput}
-      PUT QLOG ' WARNING       -     {arg1}:  R=',{rl},' Y=',T.TL,' {arg2}=',{arg2}.TL,' S=',TS.TL);
-    IF(F, BDVAL(BD)=(NOT TS_BD(TS,BD))$BDNEQ(BD);
-*   Clear neg bounds and those below the topmost ones
-{f"TS_BD(S,BDNEQ)$(TS_BD(S,BDNEQ)<0) = {arg9};" if condition else ""}
-      TS_BD(S,BDVAL(BD))$SUM(RS_BELOW(R,SL,S)$TS_BD(SL,BD),1)=0;
-*   Check the INF default for UP bounds before summing
-      BDVAL(BDVAL('UP')) = (G_YRFR(R,TS)-SUM(RS_BELOW(R,TS,S)$TS_BD(S,'UP'),G_YRFR(R,S))) < 1E-5;
-      TS_BD(TS,BDVAL)=SUM(RS_BELOW(R,TS,S),TS_BD(S,BDVAL));
-      IF((TS_BD(TS,'UP')-TS_BD(TS,'LO') < 1E-7)$(SUM(BD$TS_BD(TS,BD),1)=2),
-         {arg1}(R,T,{arg2},{arg3}TS,{arg4}'FX') = TS_BD(TS,'LO');
-      ELSE {arg1}(R,T,{arg2},{arg3}TS,{arg4}BDVAL) $= TS_BD(TS,BDVAL))));
-
-  {arg1}(R,T,{arg2},{arg3}S,{arg4}BDNEQ)${arg1}(R,T,{arg2},{arg3}S,{arg4}'FX') = 0;
-  OPTION CLEAR={arg8};
-""",
+        config.arg8[
+            RtArg2[r, t, arg2],
+            *arg3,
+            s.lag(Ord(s), "circular"),
+            *arg4,
+            "FX",
+            *config.arg5,
+        ] = sparse(
+            Sum(bd.where[arg1[RtArg2, *arg3, s, *arg4, bd]], 1.0).where[
+                ~config.arg7[r, arg2, *arg3, s]
+            ]
         )
+
+        # * Aggregation only if target level value is not present
+        violations = level_conflict_violations(g, config)
+        g.pp_qaput_logger.log_violations(
+            violations_df=violations.records,
+            err_level=1,
+            group_desc=(
+                f"{arg1.name} Bounds conflict: Value at {config.arg6.name}"
+                " level and below, latter ignored"
+            ),
+            message_template=(
+                f"WARNING       -     {arg1.name}:  R={{R}} Y={{ALLYEAR}}"
+                f" {arg2.name}={{{arg2.name}}} S={{TS}}"
+            ),
+        )
+
+        arg1[r, t, arg2, *arg3, s, *arg4, g.Bdneq].where[
+            arg1[r, t, arg2, *arg3, s, *arg4, "FX"]
+        ] = 0.0
+        config.arg8.setRecords(None)

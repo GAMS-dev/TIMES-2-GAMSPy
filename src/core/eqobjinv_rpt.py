@@ -145,15 +145,16 @@ class EqobjinvRpt(GamsClass):
         NcapYes[Rtp[r, v, p]].where[
             VAR_NCAP[r, v, p].l.where[t[v]] + ncap_pasti[r, v, p].where[pyr[v]]
         ] = True
-        NcapYes[r, ll.lag(Ord(ll)), p].where[NcapYes[r, ll, p]] = True
+        NcapYes[r, ll.lag(Ord(ll), "circular"), p].where[NcapYes[r, ll, p]] = True
         # ------------------------------------------------------------------------------
         # Cases I - Investment Cost and II - Taxes/Subsidies
         # ------------------------------------------------------------------------------
         obj_sumik[r, k, p, cur].where[
-            macro.obj_icost_GP(r, k, p, cur)
-            + macro.obj_itax_GP(r, k, p, cur)
-            + macro.obj_isub_GP(r, k, p, cur)
-            & NcapYes[r, "0", p]
+            (
+                macro.obj_icost_GP(r, k, p, cur)
+                + macro.obj_itax_GP(r, k, p, cur)
+                + macro.obj_isub_GP(r, k, p, cur)
+            ).where[NcapYes[r, "0", p]]
         ] = (
             macro.obj_icost_GP(r, k, p, cur)
             + macro.obj_itax_GP(r, k, p, cur)

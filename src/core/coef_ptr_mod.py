@@ -181,17 +181,16 @@ class CoefPtrMod(GamsClass):
             (~Cgtes2[Cgtest]).where[RpcsVar[r, p, c, s]]
         ] = sparse(flo_sum[Cgtest, s])
         KeepFlof[RpcAflo[r, p, c]] = False
-        act_flo[Rtp[r, v, p], c, s].where[RpcsVar[r, p, c, s] & KeepFlof[r, p, c]] = (
-            Sum(
-                Domain(RpcgPtran[RpcAct[r, p, Com], c, cg, cg4], PrcTs[r, p, ts]).where[
-                    TsMap[r, ts, s]
-                ],
-                prc_actflo[Rtp, Com] * coef_ptran[Rtp, cg, Com, cg4, ts],
-            )
-            + Sum(
-                RpcgPtran[r, p, c, Com, cg, cg4].where[coef_ptran[Rtp, cg, c, cg4, s]],
-                prc_actflo[Rtp, Com] / coef_ptran[Rtp, cg, c, cg4, s],
-            )
+        act_flo[Rtp[r, v, p], c, s].where[
+            RpcsVar[r, p, c, s].where[KeepFlof[r, p, c]]
+        ] = Sum(
+            Domain(RpcgPtran[RpcAct[r, p, Com], c, cg, cg4], PrcTs[r, p, ts]).where[
+                TsMap[r, ts, s]
+            ],
+            prc_actflo[Rtp, Com] * coef_ptran[Rtp, cg, Com, cg4, ts],
+        ) + Sum(
+            RpcgPtran[r, p, c, Com, cg, cg4].where[coef_ptran[Rtp, cg, c, cg4, s]],
+            prc_actflo[Rtp, Com] / coef_ptran[Rtp, cg, c, cg4, s],
         )
         Cgtest[Cgtes2] = True
         coef_ptran[Cgtest[r, v, p, cg, c, Com], s].where[
@@ -204,7 +203,7 @@ class CoefPtrMod(GamsClass):
         PrcCg[RpGrp] = True
         project(source=CgGrp, target=RpGrp)
         PrcCg[RpGrp] = True
-        RpccFfunc[r, p, cg, c].where[Rc[r, c] & ~Rpc[r, p, c]] = False
+        RpccFfunc[r, p, cg, c].where[Rc[r, c].where[~Rpc[r, p, c]]] = False
         CgGrp.setRecords(None)
         RpGrp.setRecords(None)
         Cgtest.setRecords(None)

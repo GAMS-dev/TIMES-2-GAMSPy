@@ -11,9 +11,21 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
-from gamspy import Alias, Equation, Set, UniverseAlias, Variable
+from gamspy import (
+    Alias,
+    Domain,
+    Equation,
+    Loop,
+    Set,
+    Smax,
+    Sum,
+    UniverseAlias,
+    Variable,
+    sparse,
+)
+from gamspy.math import Max
 
 from core.base_class import GamsClass
 
@@ -178,40 +190,48 @@ class ModVarsAbs(GamsClass):
         self.tc.enqueue(
             self.mod_vars_abs_exec,
             var=self.env.var,
-            sow=self.env.sow,
+            sow=self.env.sow_GP,
         )
 
         if self.env.obmac.upper() == "YES":
-            self.tc.add_gams_code(
-                module=self,
-                phase="init",
-                code=r"""
-* Spines macros
-$ macro Z_COMLV VAS_COMLV
-$ macro Z_BSPRS VAS_BSPRS
-""",
-            )
+            # Spines macros
+            self.tc.Z_COMLV = self.tc.VAS_COMLV
+            self.tc.Z_BSPRS = self.tc.VAS_BSPRS
 
     def mod_vars_abs_exec(
         self: ModVarsAbs,
         var: str,
-        sow: str,
+        sow: tuple[Literal["0", "1"] | Set | Alias] | tuple[()],
     ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Set minimum exogenous demand
-  BS_CAPACT(R)$(NOT BS_CAPACT(R)) = MAX(0,SMAX(RP_STD(R,P)$GR_GENMAP(R,P,'SI'),PRC_CAPACT(R,P)));
-  BS_CAPACT(R)$(NOT BS_CAPACT(R)) = MAX(0,SMAX(BS_SUPP(RP_STD(R,P)),PRC_CAPACT(R,P)));
-  {var}_COMLV.LO('DET',RTCS_VARC(R,T,C,S){sow}) $= BS_RTCS('EXOGEN',R,T,C,S)*BS_CAPACT(R);
-  RPT_OPT('RATE','1')$(RPT_OPT('RATE','1')<=0)=SMAX(R,BS_CAPACT(R))$(RPT_OPT('RATE','1')=0);
+        g = self.tc
+        r, t, p, c, s, lA, bd = g.r, g.t, g.p, g.c, g.s, g.lA, g.bd
+        VAR_COMLV = g.get_variable(f"{var}_COMLV")
+        VAR_BSPRS = g.get_variable(f"{var}_BSPRS")
 
-* Set bounds on reserve flows
-  BS_BNDPRS(RTP,C,S,BDNEQ)$=BS_BNDPRS(RTP,C,S,'FX');
-  BS_BNDPRS(RTP,C,S,'N')$SUM(BDNEQ$BS_BNDPRS(RTP,C,S,BDNEQ),1) = 1;
-  LOOP((L(BDUPX),BD)$(BDSIG(L)*BDSIG(BD)<0),
-  {var}_bsprs.LO(r,t,t,p,c,s,l{sow})$(RTP(R,T,P)$BS_COMTS(R,C,S)) $= BS_BNDPRS(R,T,P,C,S,BD);
-  {var}_bsprs.UP(r,t,t,p,c,s,l{sow})$(RTP(R,T,P)$BS_COMTS(R,C,S)) $= BS_BNDPRS(R,T,P,C,S,L));
-""",
+        # * Set minimum exogenous demand
+        g.bs_capact[r].where[~g.bs_capact[r]] = Max(
+            0,
+            Smax(g.RpStd[r, p].where[g.gr_genmap[r, p, "SI"]], g.prc_capact[r, p]),
         )
+        g.bs_capact[r].where[~g.bs_capact[r]] = Max(
+            0, Smax(g.BsSupp[g.RpStd[r, p]], g.prc_capact[r, p])
+        )
+        VAR_COMLV.lo["DET", g.RtcsVarc[r, t, c, s], *sow] = sparse(
+            g.bs_rtcs["EXOGEN", r, t, c, s] * g.bs_capact[r]
+        )
+        g.rpt_opt["RATE", "1"].where[g.rpt_opt["RATE", "1"] <= 0] = Smax(
+            r, g.bs_capact[r]
+        ).where[g.rpt_opt["RATE", "1"] == 0]
+
+        # * Set bounds on reserve flows
+        g.bs_bndprs[g.Rtp, c, s, g.Bdneq] = sparse(g.bs_bndprs[g.Rtp, c, s, "FX"])
+        g.bs_bndprs[g.Rtp, c, s, "N"].where[
+            Sum(g.Bdneq.where[g.bs_bndprs[g.Rtp, c, s, g.Bdneq]], 1)
+        ] = 1
+        with Loop(Domain(lA[g.Bdupx], bd).where[g.bdsig[lA] * g.bdsig[bd] < 0]):
+            VAR_BSPRS.lo[r, t, t, p, c, s, lA, *sow].where[
+                g.Rtp[r, t, p].where[g.BsComts[r, c, s]]
+            ] = sparse(g.bs_bndprs[r, t, p, c, s, bd])
+            VAR_BSPRS.up[r, t, t, p, c, s, lA, *sow].where[
+                g.Rtp[r, t, p].where[g.BsComts[r, c, s]]
+            ] = sparse(g.bs_bndprs[r, t, p, c, s, lA])

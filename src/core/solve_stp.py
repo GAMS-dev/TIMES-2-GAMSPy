@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from gamspy import (
     Domain,
-    Equation,
     If,
     Loop,
     Number,
@@ -40,11 +39,13 @@ from core.clearsol_stc import ClearsolStc
 from core.clearsol_stp import clearsol_stp_GP
 from core.coef_alt_lin import CoefAltLin
 from core.eqobsalv_mod import eqobsalv_prepro_GP
-from core.pextlevs_stc import pextlevs_stc
-from core.solve_mod import solve_mod_GP
+from core.pextlevs_stc import pextlevs_stc_GP
+from core.solve_mod import set_model_param, solve_mod_GP
+from core.solve_stc import SolveStc
 
 if TYPE_CHECKING:
-    from gamspy import Alias
+    from gamspy import Alias, Expression
+    from gamspy._algebra.condition import Condition
     from gamspy._symbols.implicits import ImplicitParameter, ImplicitSet
 
     from core.utils import SET_OR_ALIAS, SowGPType
@@ -56,17 +57,6 @@ logger = logging.getLogger(__name__)
 # The queue entries a compile-time $BATINCLUDE left behind, replayed once per
 # pass of the stepped solution loop.
 DeferredQueue = list[tuple[Callable[..., Any], tuple[Any, ...], dict[str, Any]]]
-
-
-def scalar_value(param: Parameter) -> float:
-    """Read a GAMS scalar the way GAMS does.
-
-    ``Parameter.toValue()`` raises ``ValidationError`` while the scalar has never
-    been assigned; GAMS reads that state as ``0``.
-    """
-    if param.records is None:
-        return 0.0
-    return float(param.toValue())
 
 
 def capture_deferred(
@@ -104,7 +94,6 @@ class SolveStp(GamsClass):
         tc: TimesModelClass,
         env: CompileEnvironment,
         model_name: str,
-        equations: list[Equation],
         arg1: str = "",
     ):
         self.env = env.fork()
@@ -112,7 +101,6 @@ class SolveStp(GamsClass):
         self.tc = tc
         self.arg1 = arg1
         self.model_name = model_name
-        self.equations = equations
         self.compile()
 
     def compile(self) -> None:
@@ -183,6 +171,19 @@ class SolveStp(GamsClass):
             )
             self.include(module)
 
+        # $ SET EXT mod / $IFI %STAGES%==YES $SET EXT stc / $IFI %SPINES%==YES $SET EXT mod
+        # $ BATINCLUDE solve.%EXT%: solve.stc is compiled here, its statements are
+        # replayed at the include point inside the stepped loop
+        solve_stc: DeferredQueue = []
+        if self.env.stages.upper() == "YES" and self.env.spines.upper() != "YES":
+            module, solve_stc = capture_deferred(
+                self.tc,
+                lambda: SolveStc(tc=self.tc, env=self.env, model_name=self.model_name),
+            )
+            self.include(module)
+
+        # solve.mod's model attributes, set once ahead of the stepped loop
+        self.tc.enqueue(set_model_param, module=self, model_name=self.model_name)
         self.tc.enqueue(
             self.exec_solve_stp_stepped_solve_and_tail,
             arg1=self.arg1,
@@ -196,13 +197,8 @@ class SolveStp(GamsClass):
             rtpx=self.env.rtpx,
             spines=self.env.spines,
             solve_now=self.env.solve_now,
-            damage=self.env.damage,
-            micro=self.env.micro,
             macro=self.env.macro,
             etl=self.env.etl,
-            solmip=self.env.solmip,
-            mixlp=self.env.mixlp if self.env.is_set("mixlp") else "",
-            nonlp=self.env.nonlp if self.env.is_set("nonlp") else "",
             memclean=self.env.memclean,
             eq=self.env.eq,
             var=self.env.var,
@@ -213,7 +209,7 @@ class SolveStp(GamsClass):
             swt=self.env.swt_GP,
             reduce=self.env.reduce,
             dflbl=self.env.dflbl,
-            mx=self.env.mx,
+            mx_GP=self.env.mx_GP,
             pgprim=self.env.pgprim,
             swd_GP=self.env.swd_GP,
             r_t_GP=self.env.r_t_GP,
@@ -241,6 +237,7 @@ class SolveStp(GamsClass):
             sw1=sw1,
             sw2=sw2,
             coef_alt_lin_stp=coef_alt_lin_stp,
+            solve_stc=solve_stc,
         )
 
         self.tc.enqueue(
@@ -350,7 +347,7 @@ class SolveStp(GamsClass):
         g.yr_vl[...] = timestep
         g.my_fyear[...] = 0
         reg_fixt[r].where[Number(0)] = 0
-        if scalar_value(g.g_overlap):
+        if g.g_overlap.toValue():
             g.g_overlap[...] = Max(SpecialValues.EPS, g.g_overlap)
         else:
             g.g_overlap[...] = floor(g.yr_vl / 2)
@@ -496,7 +493,7 @@ class SolveStp(GamsClass):
         g.stp_uct["1", g.UcTSum] = 1
         g.stp_uct["2", g.UcTSucc] = 1
         g.stp_uct["3", g.UcTEach] = 1
-        if scalar_value(g.altobj) > 1:
+        if g.altobj.toValue() > 1:
             g.stp_div["1", r, t, p] = sparse(g.obj_divi[r, t, p])
             g.stp_div["2", r, t, p] = sparse(g.obj_diviv[r, t, p])
             g.stp_div["3", r, t, p] = sparse(g.obj_diviii[r, t, p])
@@ -510,13 +507,8 @@ class SolveStp(GamsClass):
         rtpx: str,
         spines: str,
         solve_now: str,
-        damage: str,
-        micro: str,
         macro: str,
         etl: str,
-        solmip: str,
-        mixlp: str,
-        nonlp: str,
         memclean: str,
         eq: str,
         var: str,
@@ -526,7 +518,7 @@ class SolveStp(GamsClass):
         sow: SowGPType,
         swt: tuple[SET_OR_ALIAS, ...] | tuple[()],
         reduce: str,
-        mx: str,
+        mx_GP: Sum | Condition | Expression | tuple[Set | Alias | str, ...] | tuple[()],
         pgprim: str,
         swd_GP: tuple[Set | Alias] | tuple[()],
         r_t_GP: tuple[Set | Alias | ImplicitSet, Set | Alias | ImplicitSet],
@@ -547,6 +539,7 @@ class SolveStp(GamsClass):
         sw2: tuple[str | Set | Alias, ...],
         cli: str,
         coef_alt_lin_stp: DeferredQueue,
+        solve_stc: DeferredQueue,
     ) -> None:
         g = self.tc
         # $ SETLOCAL TOLR '3E-6' SETLOCAL TOLA '1E-4' SETLOCAL TOLX '1E-5'
@@ -723,7 +716,7 @@ class SolveStp(GamsClass):
             ] = True
             UcTSum[r, ucn, t].where[Forward[t]] = False
             UcTSum[r, ucn, t].where[(~uncd1[ucn]).where[~Rxx[r, ucn, r]]] = False
-            if scalar_value(g.presol):
+            if g.presol.toValue():
                 g.VAR_UC.l[ucn[uncd1]] = 0
                 g.VAR_UCR.l[ucn, r].where[Rxx[r, ucn, r]] = 0
             # * Remove UC_T_EACH for all but SUBT
@@ -751,7 +744,7 @@ class SolveStp(GamsClass):
                 UcTSucc[r, ucn, t].where[g.UcDynbnd[ucn, bd]] = RtPp[r, t]
 
             # * RHS and Bounds Relaxation
-            if Backward.number_records or scalar_value(g.my_fyear):
+            if Backward.number_records or g.my_fyear.toValue():
                 uc_bnd.setRecords(None)
                 RUct.setRecords(None)
                 RUct[RUc[r, ucn], t].where[UcTEach[r, ucn, t] + UcTSucc[r, ucn, t]] = (
@@ -1055,7 +1048,7 @@ class SolveStp(GamsClass):
                 fix_backward_levels()
 
             # *-----------------------------------------------------------------
-            if scalar_value(g.my_fyear):
+            if g.my_fyear.toValue():
                 Trackpc, IreRpr, Rtpx, IreFxt, RtpIre = (
                     g.Trackpc,
                     g.IreRpr,
@@ -1088,7 +1081,7 @@ class SolveStp(GamsClass):
                     ] = True
                 # * Remove RTP for IRE fixed in all linked regions,
                 # * and save marginals
-                if scalar_value(g.presol):
+                if g.presol.toValue():
                     g.par_ipric.setRecords(None)
                     g.eq_ire.m[r, t, p, c, ie, s].where[Number(0)] = 0
                 g.par_ipric[IreFxt, c, s, ie].where[
@@ -1185,22 +1178,14 @@ class SolveStp(GamsClass):
                 fix_forward_levels()
 
             # *-----------------------------------------------------------------
-            # BRATIO / SOLVEOPT are GAMS solve options. GAMSPy runs every
-            # statement as its own GAMS job, so an OPTION statement here cannot
-            # reach the solve; main.py pins basis_detection_threshold/
-            # merge_strategy on the shared Options instead. Emitted verbatim to
-            # keep the generated source in step with solve.stp.
-            self.tc.add_gams_code(
-                module=self,
-                phase="run",
-                code="""
-* Reject starting basis if equations were removed:
-IF(CARD(NO_RT)+CARD(FORWARD), OPTION BRATIO=1);
-OPTION SOLVEOPT=MERGE;
-""",
-            )
+            # * Reject starting basis if equations were removed:
+            # IF(CARD(NO_RT)+CARD(FORWARD), OPTION BRATIO=1);
+            if no_rt.number_records + Forward.number_records:
+                g.solve_options.basis_detection_threshold = 1
+            # OPTION SOLVEOPT=MERGE;
+            g.solve_options.merge_strategy = "merge"
             # * Save last cum marginal
-            if scalar_value(g.presol) == 0:
+            if g.presol.toValue() == 0:
                 g.par_cumflom[r, p, c, year, ll] = sparse(
                     g.VAR_CUMFLO.m[r, p, c, year, ll]
                 )
@@ -1218,20 +1203,12 @@ OPTION SOLVEOPT=MERGE;
             if ext == "mod":
                 solve_mod_GP(
                     module=self,
-                    equations=self.equations,
-                    model_name=self.model_name,
-                    solve_now=solve_now,
-                    damage=damage,
-                    micro=micro,
-                    macro=macro,
-                    etl=etl,
-                    solmip=solmip,
-                    mixlp=mixlp,
-                    nonlp=nonlp,
                     memclean=memclean,
+                    solve_now=solve_now,
+                    macro=macro,
                 )
             elif ext == "stc":
-                raise NotImplementedError("Still needs implementation")
+                replay(solve_stc)
             else:
                 raise ValueError(f"Unexpected value {ext} for solve_<ext>.")
 
@@ -1263,35 +1240,39 @@ OPTION SOLVEOPT=MERGE;
             UcTSum[r, ucn, t] = sparse(g.stp_uct["1", r, ucn, t])
             UcTSucc[r, ucn, t] = sparse(g.stp_uct["2", r, ucn, t])
             UcTEach[r, ucn, t] = sparse(g.stp_uct["3", r, ucn, t])
-            if spines.upper() == "YES":
-                # pextlevs.stc has no GAMSPy twin for the period control (arg2),
-                # so the fragment - including its LOOP(R,...) wrapper - stays raw.
-                loop_open = "LOOP(R, BACKWARD(T)=NO_RT(R,T);" if rtpx == "X" else ""
-                loop_close = ");" if rtpx == "X" else ""
-                self.tc.add_gams_code(
-                    module=self,
-                    phase="run",
-                    code=loop_open
-                    + pextlevs_stc(
-                        tc=self.tc,
-                        arg1="'1'",
-                        arg2="(BACKWARD)",
-                        eq=eq,
-                        var=var,
-                        timesed=timesed,
-                        var_dam_defined=var_dam_defined,
-                        var_scap_defined=var_scap_defined,
-                    )
-                    + loop_close,
-                )
-            elif rtpx == "X":
+            # $IF '%RTPX%'==X LOOP(R, BACKWARD(T)=NO_RT(R,T);
+            # $ IFI %SPINES%==YES $BATINCLUDE pextlevs.stc "'1'" (BACKWARD)
+            # $IF '%RTPX%'==X );
+            # T%2 = T(BACKWARD) is equivalent to BACKWARD(T), emitted by Backward[t]
+            if rtpx == "X":
                 with Loop(r):
                     Backward[t] = no_rt[r, t]
+                    if spines.upper() == "YES":
+                        pextlevs_stc_GP(
+                            g=g,
+                            arg1_GP=("1",),
+                            arg2_GP=Backward[t],
+                            eq=eq,
+                            var=var,
+                            timesed=timesed,
+                            var_dam_defined=var_dam_defined,
+                            var_scap_defined=var_scap_defined,
+                        )
+            elif spines.upper() == "YES":
+                pextlevs_stc_GP(
+                    g=g,
+                    arg1_GP=("1",),
+                    arg2_GP=Backward[t],
+                    eq=eq,
+                    var=var,
+                    timesed=timesed,
+                    var_dam_defined=var_dam_defined,
+                    var_scap_defined=var_scap_defined,
+                )
             # * Reset bounds
             # $BATINCLUDE bndmain.%1 %1 1
             bndmain_mod_GP(
                 g=self.tc,
-                module=self,
                 arg1=arg1,
                 arg2="1",
                 var=var,
@@ -1303,7 +1284,7 @@ OPTION SOLVEOPT=MERGE;
                 timesed=timesed,
                 reduce=reduce,
                 dflbl=dflbl,
-                mx=mx,
+                mx_GP=mx_GP,
                 pgprim=pgprim,
                 eotime=eotime,
                 cufscal=cufscal,
@@ -1311,7 +1292,6 @@ OPTION SOLVEOPT=MERGE;
                 macro=macro,
                 var_uc=var_uc,
                 rts=rts,
-                model_name=self.model_name,
                 bnd_ucw_defined=bnd_ucw_defined,
                 stochastic_symbols_declared=stochastic_symbols_declared,
             )
@@ -1340,7 +1320,7 @@ OPTION SOLVEOPT=MERGE;
         VAR_ACT.m[r, v, t, p, s, *sow].where[g.no_rt[r, t]] = 0
         VAR_FLO.m[r, v, t, p, c, s, *sow].where[g.no_rt[r, t]] = 0
         VAR_IRE.m[r, v, t, p, c, s, ie, *sow].where[g.no_rt[r, t]] = 0
-        if scalar_value(g.my_fyear):
+        if g.my_fyear.toValue():
             g.get_equation(f"{eq}_IRE").m[g.IreFxt[r, t, p], c, ie, s, *swt] = sparse(
                 g.par_ipric[r, t, p, c, s, ie]
             )

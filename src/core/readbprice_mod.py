@@ -13,7 +13,8 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from gamspy import Parameter
+from gamspy import Domain, Loop, Number, Ord, Parameter, Product, SpecialValues, sparse
+from gamspy.math import project
 
 from core.base_class import GamsClass
 
@@ -48,13 +49,8 @@ class ReadbpriceMod(GamsClass):
                 g.container, name="SOL_BPRICE", domain=[g.r, g.year, g.c, g.ts, g.cur]
             )
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-$KILL DAM_TVOC
-""",
-        )
+        # $KILL DAM_TVOC
+        self.tc.kill(g.dam_tvoc)
 
         self.env.set_scoped("tmp", "com_bprice")
 
@@ -72,16 +68,16 @@ $KILL DAM_TVOC
         # Mirrors GAMS's `$IF NOT ERRORFREE $GOTO FINISH` right after `$GDXIN %TMP%`:
         # a missing bprice save file is tolerated (e.g. a cold-start run with no
         # prior elastic-demand solve), so we skip the load instead of letting
-        # GAMSPy's addGamsCode raise a hard compile error. In addition to the
+        # loadRecordsFromGdx raise on the missing file. In addition to the
         # cwd-relative path GAMS itself would check, we also check the instance's
         # data directory, since fixture copies of com_bprice.gdx are distributed
         # there (Nextcloud) rather than left lying around in the working directory.
         cwd_gdx = Path(f"{self.env.tmp}.gdx")
         data_dir_gdx = Path(self.tc.config.data_dir, f"{self.env.tmp}.gdx")
         if cwd_gdx.exists():
-            gdxin_path = self.env.tmp
+            gdxin_path = cwd_gdx
         elif data_dir_gdx.exists():
-            gdxin_path = str(data_dir_gdx)
+            gdxin_path = data_dir_gdx
         else:
             logger.warning(
                 "%s.gdx not found (checked %s and %s); skipping SOL_BPRICE load, "
@@ -92,15 +88,10 @@ $KILL DAM_TVOC
             )
             return
 
-        # TODO: skipped 1x $IF NOT ERRORFREE $GOTO FINISH after $LOAD sol_bprice. corect?
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-$GDXIN {gdxin_path}
-$LOAD sol_bprice
-""",
-        )
+        # $GDXIN %TMP% / $LOAD ... / $GDXIN
+        load_symbols = ["SOL_BPRICE"]
+        # $IF NOT ERRORFREE $GOTO FINISH omitted: only reachable with a non-TIMES GDX
+        # lacking/mis-shaping sol_bprice; loadRecordsFromGdx raises instead.
 
         # $IFI %MACRO%==MLF $SET MX SET MACRO 'Yes'
         # mx_GP carries the deferred switch reassignment as flat (name, value) pairs,
@@ -114,31 +105,10 @@ $LOAD sol_bprice
         self.env.set_global("mx_GP", (*mx_gp_pairs, "timesed", "YES"))
 
         if self.tc.defined("DAM_ELAST"):
-            self.tc.add_gams_code(
-                module=self,
-                phase="run",
-                code=r"""
-$LOAD DAM_COEF
-$LOAD DAM_TVOC
-""",
-            )
-
+            load_symbols += ["DAM_COEF", "DAM_TVOC"]
         if self.env.macro.upper() == "MLF":
-            self.tc.add_gams_code(
-                module=self,
-                phase="run",
-                code=r"""
-$LOAD SOL_ACFR
-""",
-            )
-
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-$GDXIN
-""",
-        )
+            load_symbols.append("SOL_ACFR")
+        self.tc.container.loadRecordsFromGdx(gdxin_path, load_symbols)
 
         self.tc.enqueue(self.exec1)
 
@@ -157,50 +127,42 @@ $GDXIN
             pass
 
     def exec1(self: ReadbpriceMod) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-OPTION DEM < COM_PROJ;
-DEM(R,C)$COM_TMAP(R,'DEM',C) = YES;
-
-* Fill in missing tail milestoneyrs to reduce abruption
-OPTION FORWARD < SOL_BPRICE;
-FIL(T) = PROD(FORWARD(TT),ORD(TT)<ORD(T));
-LOOP(FIL(TT(T+1)), COM_BPRICE(R,TT,C,S,CUR) $= SOL_BPRICE(R,T,C,S,CUR));
-COM_BPRICE(R,T,C,S,CUR)$DEM(R,C) $= SOL_BPRICE(R,T,C,S,CUR);
-OPTION CLEAR=DEM;
-""",
+        g = self.tc
+        project(source=g.com_proj, target=g.Dem)
+        g.Dem[g.r, g.c].where[g.ComTmap[g.r, "DEM", g.c]] = True
+        # * Fill in missing tail milestoneyrs to reduce abruption
+        project(source=g.sol_bprice, target=g.Forward)
+        g.Fil[g.t] = Product(g.Forward[g.tt], Ord(g.tt) < Ord(g.t))
+        with Loop(g.Fil[g.tt[g.t + 1]]):
+            g.com_bprice[g.r, g.tt, g.c, g.s, g.cur] = sparse(
+                g.sol_bprice[g.r, g.t, g.c, g.s, g.cur]
+            )
+        g.com_bprice[g.r, g.t, g.c, g.s, g.cur].where[g.Dem[g.r, g.c]] = sparse(
+            g.sol_bprice[g.r, g.t, g.c, g.s, g.cur]
         )
+        g.Dem.setRecords(None)
 
     def exec2(self: ReadbpriceMod) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Apply elastic supply curves if requested
-LOOP((R,T,C)$DAM_TVOC(R,T,C,'N'),TRACKC(R,C) = YES);
-TRACKC(R,C)$DAM_BQTY(R,C) = NO;
-TRACKC(R,C)$(NOT DAM_ELAST(R,C,'N')) = NO;
-""",
-        )
+        g = self.tc
+        # * Apply elastic supply curves if requested
+        with Loop(Domain(g.r, g.t, g.c).where[g.dam_tvoc[g.r, g.t, g.c, "N"]]):
+            g.Trackc[g.r, g.c] = True
+        g.Trackc[g.r, g.c].where[g.dam_bqty[g.r, g.c]] = False
+        g.Trackc[g.r, g.c].where[(~(g.dam_elast[g.r, g.c, "N"]))] = False
 
     def exec3(self: ReadbpriceMod) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-LOOP((R,T,C,CUR)$DAM_COST(R,T,C,CUR), TRACKC(R,C) = NO);
-""",
-        )
+        g = self.tc
+        with Loop(Domain(g.r, g.t, g.c, g.cur).where[g.dam_cost[g.r, g.t, g.c, g.cur]]):
+            g.Trackc[g.r, g.c] = False
 
     def exec4(self: ReadbpriceMod) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-DAM_COST(R,T,C,CUR)$TRACKC(R,C) = 1$(DAM_TVOC(R,T,C,'N')>0)+EPS;
-DAM_TQTY(R,T,C)$TRACKC(R,C) $= DAM_TVOC(R,T,C,'N');
-OPTION CLEAR=DAM_TVOC,CLEAR=TRACKC;
-""",
+        g = self.tc
+        g.dam_cost[g.r, g.t, g.c, g.cur].where[g.Trackc[g.r, g.c]] = (
+            Number(1.0).where[(g.dam_tvoc[g.r, g.t, g.c, "N"] > 0.0)]
+            + SpecialValues.EPS
         )
+        g.dam_tqty[g.r, g.t, g.c].where[g.Trackc[g.r, g.c]] = sparse(
+            g.dam_tvoc[g.r, g.t, g.c, "N"]
+        )
+        g.dam_tvoc.setRecords(None)
+        g.Trackc.setRecords(None)

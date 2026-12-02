@@ -43,8 +43,9 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # varcost    = "LIN"       # interpolate dense costs during the solve   [LIN, NO]
 # reduce     = "YES"       # remove redundant flows and equations   [YES, NO]
 # var_uc     = "YES"       # slack variables for user constraints
-# botime     = 1960        # first year the data may refer to   default: 1980
+# botime     = 1960        # first year the data may refer to   default: 1850
 # eotime     = 2200        # last year the data may refer to   default: 2200
+# dynts      = "YES"       # dynamic timeslice trees: turn off the TS_OFF timeslices
 
 # --- Extensions -------------------------------------------------------------
 # vda        = "YES"       # VDA extension (the *.vda attributes VEDA models use)
@@ -52,15 +53,20 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # waver      = "YES"       # period-average interpolation of residual capacity (VDA)
 # dsc        = "YES"       # lumpy investments, solved as a MIP (DSC)
 # dscauto    = "YES"       # DSC with automatic settings
+# duc        = "YES"       # discrete unit commitment formulation
+# retire     = "MIP"       # early retirements (PRC_RCAP data); MIP = lumpy, solved as a MIP   [YES, NO, MIP, LP]
 # etl        = "YES"       # endogenous technology learning, solved as a MIP   [YES, NO]
 # cli        = "YES"       # climate module
 # abs        = "YES"       # ancillary balancing services   [YES, NO]   default: NO
 # ier        = "YES"       # IER extension (initmty.mod IER)   [YES, NO]   default: NO
 # chp_mode   = "YES"       # extraction-condensing CHP (IER)   [YES, NO]   default: NO
+# ecb        = "YES"       # ECB logit market-sharing extension   [YES]   default: off
 
 # --- Equilibrium ------------------------------------------------------------
 # timesed    = "YES"       # elastic demands, reads com_bprice.gdx   [YES, NO]
+# micro      = "YES"       # non-linear elastic demands (with timesed), solved as an NLP   [YES, NO]
 # macro      = "YES"       # TIMES-MACRO   [YES, MLF = linearized, MSA/CSA = decomposed]
+# qsf        = "YES"       # MSA/CSA: write MACRO transfer data to MSAQSF.DD   [YES, NO]
 
 # --- Stochastics and sensitivity analysis -----------------------------------
 # stages     = "YES"       # multi-stage stochastic programming   [YES, NO]
@@ -71,6 +77,8 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # timestep   = 10          # solve in steps of this many years (limited foresight)
 # fixboh     = 2020        # fix the solution up to this year to the one of lpoint
 # lpoint     = "base"      # previous run's GDX to start from and to fix to
+# rpoint     = "base"      # report a previous run's GDX without solving
+# spoint     = "1"         # 1 (or YES): save solution point, 2: load it, 3: both   [1, 2, 3, YES]
 # gdxpath    = "gamssave/" # folder of previous runs' GDX   default: gamssave/ if present
 # gdx_irebnd = "base"      # GDX under gdxpath with trade bounds to load (VDA)
 # gdx_ipric  = "base"      # GDX under gdxpath with trade prices to load (VDA)
@@ -79,9 +87,11 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # rpt_opt    = [["NCAP", "1", 1]]   # RPT_OPT, one [item, j, value] row per entry,
 #                                   # e.g. $SET RPT_OPT NCAP.1 1
 # anncost    = "LEV"       # report levelized annual costs
+# bencost    = "YES"       # benefit-cost report of new technologies   [YES, NO]   default: NO
 # solveda    = "YES"       # prepare the results for VEDA-BE   [YES, 1]
 # vedavdd    = "YES"       # set by VEDA-generated .run files; TIMES doesn't read it
 # datagdx    = "YES"       # write the input data to a GDX file
+# intext_only = "YES"      # only inter-/extrapolate the input data, no model or solve   [YES, yes]
 # solans     = "YES"       # results for ANSWER   [YES, NO]   default: NO
 
 # --- Checks and debugging ---------------------------------------------------
@@ -95,6 +105,7 @@ milestone_years = [2005, 2010, 2020]             # REQUIRED  SET MILESTONYR
 # model_name = "TIMES"     # name of the GAMS model   default: TIMES
 # validate   = "NO"        # only NO is accepted
 # gams_cgi   = "WWW"       # output for the TIMES web interface   [NO, WWW]   default: NO
+# runtimes   = "4.9.2"     # run-time shell version, appended to the $TITLE (.ANT header)
 
 
 # =============================================================================

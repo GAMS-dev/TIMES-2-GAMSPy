@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from gamspy import Domain, Loop, Number, Set, Smax, Smin, SpecialValues, Sum, sparse
+from gamspy import Domain, If, Loop, Number, Set, Smax, Smin, SpecialValues, Sum, sparse
 from gamspy.math import Max, Min, abs, exp, log, power, project
 
 from core.base_class import GamsClass
@@ -86,7 +86,7 @@ class PpChpMod(GamsClass):
         g.flo_sum[g.Rtp[*rvp], g.c, g.Com, g.c, g.Annual].where[
             (
                 g.RpcSpg[g.r, g.p, g.Com].where[
-                    g.RpcPg[*rpc] & g.NrgTmap[g.r, "ELC", g.c]
+                    g.RpcPg[*rpc].where[g.NrgTmap[g.r, "ELC", g.c]]
                 ]
             )
         ] = sparse(g.ncap_cdme[g.Rtp])
@@ -156,7 +156,7 @@ class PpChpMod(GamsClass):
         )
         # * EQ_PTRANS control - low-temperature heat
         g.flo_sum[g.Rtp[*rvp], g.c, g.Com, g.c, g.Annual].where[
-            (g.RpGrp[g.r, g.p, g.Com].where[g.ChpElc[*rpc] & g.ncap_cdme[g.Rtp]])
+            (g.RpGrp[g.r, g.p, g.Com].where[g.ChpElc[*rpc].where[g.ncap_cdme[g.Rtp]]])
         ] = -1.0 / g.prc_actflo[g.Rtp, g.Com]
         # *-----------------------------------------------------------------------------
         # * EQ_OUTSHR controls: Set bound for the electricity output
@@ -181,20 +181,20 @@ class PpChpMod(GamsClass):
             ] = 1.0 / (1.0 + g.ncap_chpr[g.Rtp, "LO"])
         # * Heat share
         g.flo_shar[g.Rtp[*rvp], g.c, g.cg, g.s, g.bd].where[
-            (g.PrcTs[g.r, g.p, g.s].where[g.RpPg[g.r, g.p, g.cg] & g.RpGrp[*rpc]])
+            (g.PrcTs[g.r, g.p, g.s].where[g.RpPg[g.r, g.p, g.cg].where[g.RpGrp[*rpc]]])
         ] = g.ncap_chpr[g.Rtp, g.bd] / (g.ncap_chpr[g.Rtp, g.bd] + 1.0)
         # * ACT flows
         g.flo_sum[g.Rvp, g.Com, g.c, g.Com, g.s].where[
             (
                 (
                     g.ncap_bpme[g.Rvp].where[
-                        g.ncap_ceh[g.Rvp] & g.prc_actflo[g.Rvp, g.c]
+                        g.ncap_ceh[g.Rvp].where[g.prc_actflo[g.Rvp, g.c]]
                     ]
                     < 0.0
                 ).where[g.flo_eff[g.Rvp, g.Com, g.c, g.s]]
             )
         ] = g.flo_eff[g.Rvp, g.Com, g.c, g.s] / g.prc_actflo[g.Rvp, g.c]
-        if Sum(g.Chp[g.RpXred], 1.0).toValue():
+        with If(Sum(g.Chp[g.RpXred], 1.0)):
             g.prc_actflo[g.Rvp[*rvp], g.c].where[g.RpcAflo[*rpc]] = 1.0
             g.RpcAct[g.RpcAflo[g.Chp[g.RpXred], g.c]] = True
         # *-----------------------------------------------------------------------------

@@ -93,7 +93,7 @@ class PpActefVda(GamsClass):
         shp1: Expression,
     ) -> None:
         g = self.tc
-        rts = macro.rts(s=g.s, g=self.tc, env=self.env)
+        rts = macro.rts_GP(s=g.s, g=self.tc, env=self.env)
         (
             RtpVintyr,
             p,
@@ -161,7 +161,7 @@ class PpActefVda(GamsClass):
         eqe_acteff = g.get_equation(f"{eq}e_acteff")
 
         eqe_acteff[RtpVintyr[*r_v_t, p], cg, io, rts, *swt].where[
-            RpsS1[r, p, s] & RpgAce[r, p, cg, io]
+            RpsS1[r, p, s].where[RpgAce[r, p, cg, io]]
         ] = Sum(  # Sum over input flows
             Domain(RpcAce[r, p, c], ComGmap[r, cg, c], TsMap[r, s, ts]).where[
                 RtpcsVarf[r, t, p, c, ts]
@@ -337,7 +337,7 @@ class PpActefVda(GamsClass):
                 Sum(Top[r, p, c, io].where[ComGmap[r, cg, c]], 1) <= 1
             ]
         ):
-            with If(~RpgPace[r, p, cg] + RpPl[r, p, "FX"]):
+            with If(~(RpgPace[r, p, cg] + RpPl[r, p, "FX"])):
                 RpGrp[r, p, cg] = True
                 Rpg1ace[RpGrp[r, p, cg], c].where[
                     Top[r, p, c, io].where[ComGmap[r, cg, c]]
@@ -357,17 +357,17 @@ class PpActefVda(GamsClass):
         RpgAce[RpGrp, io] = False
 
         # Inherit values to target timeslices when possible
-        vda_flop[r, ll.lag(Ord(ll)), p, cg, s.lag(Ord(s))].where[stoal[r, s]] = sparse(
-            act_eff[r, ll, p, cg, s]
-        )
+        vda_flop[
+            r, ll.lag(Ord(ll), "circular"), p, cg, s.lag(Ord(s), "circular")
+        ].where[stoal[r, s]] = sparse(act_eff[r, ll, p, cg, s])
         project(source=vda_flop, target=RpcAce)
         vda_flop.setRecords(None)
         Uncd7["1", CgGrp[RpcAce[r, p, cg], c], tsl, s + stoa[s]].where[
             TsGroup[r, tsl, s]
         ] = sparse(RpcsVar[r, p, c, s])
-        Uncd7["2", RpgAce[RpcAce[r, p, cg], io], tsl, s + stoa[s]] = sparse(
-            RpsS1[r, p, s]
-        )
+        Uncd7["2", RpgAce[RpcAce[r, p, cg], io], tsl, s + stoa[s]].where[
+            TsGroup[r, tsl, s]
+        ] = sparse(RpsS1[r, p, s])
         CgGrp[RpcAce, c] = False
         if len(norts):
             with Loop((Miyr1[t], Uncd7[j, r, p, cg, item, ts, ts])):
@@ -392,14 +392,14 @@ class PpActefVda(GamsClass):
                             ts_array[s]
                             + Sum(
                                 RsBelow[r, allts, s].where[
-                                    ~(
-                                        Sum(
+                                    (
+                                        ~Sum(
                                             TsMap[r, sl, s].where[
                                                 RsBelow[r, allts, sl]
                                             ],
                                             ts_array[sl],
-                                        ).where[ts_array[allts]]
-                                    )
+                                        )
+                                    ).where[ts_array[allts]]
                                 ],
                                 ts_array[allts],
                             )
@@ -411,7 +411,7 @@ class PpActefVda(GamsClass):
         Fscks[CgGrp[r, p, cg, c], cg, s].where[RpcsVar[r, p, c, s]] = True
         project(source=Fscks, target=Ffcks, direction="left")
         act_eff[Rtp[r, v, p], cg, s + stoa[s]].where[
-            RpsS1[r, p, s] & stoa[s] & act_eff[Rtp, cg, s]
+            RpsS1[r, p, s].where[stoa[s].where[act_eff[Rtp, cg, s]]]
         ] = 0
         act_eff[Rtp[r, v, p], cg, s].where[~act_eff[Rtp, cg, s]] = sparse(
             Sum(Ffcks[r, p, cg, cg, s], act_eff[r, v, p, cg, "ANNUAL"])

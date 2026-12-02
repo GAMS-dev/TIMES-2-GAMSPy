@@ -155,13 +155,19 @@ class EqucrtpVda(GamsClass):
             uc_comnet[ucn[uncd1], side, r, ll, c, s] = 0
 
             # Set LHS default IE to 5 and RHS default to 10
-            uc_com[ucnA[uncd1], comvar, "LHS", r, ll.lag(Ord(ll)), c, s, "UCN"].where[
-                ~uc_com[ucnA, comvar, "LHS", r, "0", c, s, "UCN"]
-                & uc_com[ucnA, comvar, "LHS", r, ll, c, s, "UCN"]
+            uc_com[
+                ucnA[uncd1], comvar, "LHS", r, ll.lag(Ord(ll), "circular"), c, s, "UCN"
+            ].where[
+                (~uc_com[ucnA, comvar, "LHS", r, "0", c, s, "UCN"]).where[
+                    uc_com[ucnA, comvar, "LHS", r, ll, c, s, "UCN"]
+                ]
             ] = 5
-            uc_com[ucnA[uncd1], comvar, "RHS", r, ll.lag(Ord(ll)), c, s, "UCN"].where[
-                ~uc_com[ucnA, comvar, "RHS", r, "0", c, s, "UCN"]
-                & uc_com[ucnA, comvar, "RHS", r, ll, c, s, "UCN"]
+            uc_com[
+                ucnA[uncd1], comvar, "RHS", r, ll.lag(Ord(ll), "circular"), c, s, "UCN"
+            ].where[
+                (~uc_com[ucnA, comvar, "RHS", r, "0", c, s, "UCN"]).where[
+                    uc_com[ucnA, comvar, "RHS", r, ll, c, s, "UCN"]
+                ]
             ] = (
                 uc_com[ucnA, comvar, "LHS", r, "0", c, s, "UCN"]
                 + (Number(10)).where[~uc_com[ucnA, comvar, "LHS", r, "0", c, s, "UCN"]]
@@ -170,15 +176,17 @@ class EqucrtpVda(GamsClass):
             # If no RHS/LHS defined, set it to EPS/1 for all other side years except
             # for the IE option as on other side
             uc_com[ucnA, comvar, "RHS", r, ll, c, s, "UCN"].where[
-                ~uc_com[ucnA, comvar, "RHS", r, "0", c, s, "UCN"]
-                & uc_com[ucnA, comvar, "LHS", r, ll, c, s, "UCN"]
+                (~uc_com[ucnA, comvar, "RHS", r, "0", c, s, "UCN"]).where[
+                    uc_com[ucnA, comvar, "LHS", r, ll, c, s, "UCN"]
+                ]
             ] = (
                 Number(SpecialValues.EPS).where[~Miyr1[ll]]
                 + uc_com[ucnA, comvar, "LHS", r, ll, c, s, "UCN"].where[Lastll[ll]]
             )
             uc_com[ucnA, comvar, "LHS", r, ll, c, s, "UCN"].where[
-                ~uc_com[ucnA, comvar, "LHS", r, "0", c, s, "UCN"]
-                & uc_com[ucnA, comvar, "RHS", r, ll, c, s, "UCN"]
+                (~uc_com[ucnA, comvar, "LHS", r, "0", c, s, "UCN"]).where[
+                    uc_com[ucnA, comvar, "RHS", r, ll, c, s, "UCN"]
+                ]
             ] = (
                 1
                 + (uc_com[ucnA, comvar, "RHS", r, ll, c, s, "UCN"] - 1).where[
@@ -207,13 +215,19 @@ class EqucrtpVda(GamsClass):
         if prc_dynuc.number_records:
             ll, UcGmapP, Lastll = g.ll, g.UcGmapP, g.Lastll
             # Set LHS default IE to 5 and RHS default to 10
-            prc_dynuc[ucn, "LHS", r, ll.lag(Ord(ll)), p, ucgrptype, bd].where[
-                ~prc_dynuc[ucn, "LHS", r, "0", p, ucgrptype, bd]
-                & prc_dynuc[ucn, "LHS", r, ll, p, ucgrptype, bd]
+            prc_dynuc[
+                ucn, "LHS", r, ll.lag(Ord(ll), "circular"), p, ucgrptype, bd
+            ].where[
+                (~prc_dynuc[ucn, "LHS", r, "0", p, ucgrptype, bd]).where[
+                    prc_dynuc[ucn, "LHS", r, ll, p, ucgrptype, bd]
+                ]
             ] = 5
-            prc_dynuc[ucn, "RHS", r, ll.lag(Ord(ll)), p, ucgrptype, bd].where[
-                ~prc_dynuc[ucn, "RHS", r, "0", p, ucgrptype, bd]
-                & prc_dynuc[ucn, "RHS", r, ll, p, ucgrptype, bd]
+            prc_dynuc[
+                ucn, "RHS", r, ll.lag(Ord(ll), "circular"), p, ucgrptype, bd
+            ].where[
+                (~prc_dynuc[ucn, "RHS", r, "0", p, ucgrptype, bd]).where[
+                    prc_dynuc[ucn, "RHS", r, ll, p, ucgrptype, bd]
+                ]
             ] = (
                 prc_dynuc[ucn, "LHS", r, "0", p, ucgrptype, bd]
                 + (Number(10)).where[~prc_dynuc[ucn, "LHS", r, "0", p, ucgrptype, bd]]
@@ -224,16 +238,18 @@ class EqucrtpVda(GamsClass):
                 ] = True
             # If no RHS defined, set RHS to EPS for all LHS years except for the IE option according to LHS
             prc_dynuc[ucn, "RHS", r, ll, p, ucgrptype, bd].where[
-                ~prc_dynuc[ucn, "RHS", r, "0", p, ucgrptype, bd]
-                & prc_dynuc[ucn, "LHS", r, ll, p, ucgrptype, bd]
+                (~prc_dynuc[ucn, "RHS", r, "0", p, ucgrptype, bd]).where[
+                    prc_dynuc[ucn, "LHS", r, ll, p, ucgrptype, bd]
+                ]
             ] = (
                 SpecialValues.EPS
                 + prc_dynuc[ucn, "LHS", r, ll, p, ucgrptype, bd].where[Lastll[ll]]
             )
             # If no LHS defined, set LHS to 1 for all RHS years except for the IE option according to RHS
             prc_dynuc[ucn, "LHS", r, ll, p, ucgrptype, bd].where[
-                ~prc_dynuc[ucn, "LHS", r, "0", p, ucgrptype, bd]
-                & prc_dynuc[ucn, "RHS", r, ll, p, ucgrptype, bd]
+                (~prc_dynuc[ucn, "LHS", r, "0", p, ucgrptype, bd]).where[
+                    prc_dynuc[ucn, "RHS", r, ll, p, ucgrptype, bd]
+                ]
             ] = (
                 1
                 + (prc_dynuc[ucn, "RHS", r, ll, p, ucgrptype, bd] - 1).where[Lastll[ll]]
@@ -276,9 +292,11 @@ class EqucrtpVda(GamsClass):
             )
             # Disable growth/decay equation in first period of availability if no constant specified
             prc_dynuc[ucnA, Rhs, Rtp[r, tt[t + 1], p], ucgrptype, bd].where[
-                Rtp[r, t, p] - Miyr1[tt]
-                & ~UcGmapP[r, ucnA, ucgrptype, p]
-                & prc_dynuc[ucnA, "LHS", r, "0", p, ucgrptype, bd]
+                ((~Rtp[r, t, p]) | Miyr1[tt]).where[
+                    (~UcGmapP[r, ucnA, ucgrptype, p]).where[
+                        prc_dynuc[ucnA, "LHS", r, "0", p, ucgrptype, bd]
+                    ]
+                ]
             ] = 0
             # Set final UC_GMAPs for REDUCE
             with Loop(bd):
@@ -472,7 +490,7 @@ class EqucrtpVda(GamsClass):
         VARTT_COMPRD_expr = wrap_in_sum(VARTT_COMPRD[r, Y, c, s, *sws], vartt_set)
 
         eqe_ucrtc[ucn, comvar, Rtc[*r_t, c], Annual[s], bd[*cc.arg4], *swt].where[
-            uc_com[ucn, comvar, "RHS", Rtc, s, "UCN"] & UcDynbnd[ucn, bd]
+            uc_com[ucn, comvar, "RHS", Rtc, s, "UCN"].where[UcDynbnd[ucn, bd]]
         ] = generate_equation(
             (
                 # * Difference in COMNET between previous and current period

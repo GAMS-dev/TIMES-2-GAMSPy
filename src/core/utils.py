@@ -19,6 +19,7 @@ from gamspy import (
     Variable,
 )
 from gamspy._algebra.condition import Condition
+from gamspy._algebra.expression import ShiftExpression
 from gamspy._internals import MODEL_ATTRIBUTE_MAP
 from gamspy._symbols.implicits import ImplicitParameter, ImplicitSet, ImplicitVariable
 from gamspy.math import MathOp
@@ -38,6 +39,8 @@ TpulseType = tuple[
 ]
 
 SET_OR_ALIAS = Set | ImplicitSet | Alias
+# %RTS%(S): S, or the lead S+NORTS(R,T,S) with dynamic timeslice trees (timslice.mod)
+RTS_TYPE = SET_OR_ALIAS | ShiftExpression
 EquationSenseTypes = Literal["E", "N", "L", "G"]
 TargetType = (
     Expression
@@ -121,6 +124,59 @@ def add_records(symbol: Parameter, elements: pd.DataFrame) -> None:
         [existing_records, elements], ignore_index=True
     ).drop_duplicates()
     symbol.setRecords(merged_records)
+
+
+def records_frame(symbol: Set | Parameter, names: list[str]) -> pd.DataFrame:
+    """The records of symbol with the given column names and string labels."""
+    records = symbol.records
+    if records is None:
+        return pd.DataFrame(columns=names)
+    frame = records.iloc[:, : len(names)].set_axis(names, axis=1)
+    labels = [name for name in names if name != "value"]
+    frame[labels] = frame[labels].astype(str)
+    if "value" in names:
+        # EPS is stored as -0.0
+        frame["value"] = frame["value"] + 0.0
+    return frame
+
+
+def put_label(label: str) -> str:
+    # PUT writes a label (.TL) left-justified in the default label width .lw=12,
+    # cutting longer labels off; write a label with ":0" (no padding) as is
+    return f"{label:<12.12}"
+
+
+def put_number(value: float, *, nr: int, nw: int, nd: int, nz: float) -> str:
+    """Format a number as PUT does for the file attributes .nr/.nw/.nd/.nz.
+
+    nr=1 (the default) is fixed-point, nr=2 is E-format; values with
+    abs < nz print as zero without sign. A fixed-point value too wide for
+    nw (> 1e9 for the defaults) would make GAMS switch to E-format, which
+    is not replicated here.
+    """
+    if SpecialValues.isNA(value):
+        text = "NA"
+    elif SpecialValues.isUndef(value):
+        text = "UNDF"
+    elif SpecialValues.isPosInf(value):
+        text = "+INF"
+    elif SpecialValues.isNegInf(value):
+        text = "-INF"
+    else:
+        # EPS is a zero to PUT
+        if SpecialValues.isEps(value) or abs(value) < nz:
+            value = 0.0
+        text = f"{value:.{nd}E}" if nr == 2 else f"{value:.{nd}f}"
+    return f"{text:>{nw}}"
+
+
+def put_values(param: Parameter) -> dict[tuple[str, ...], float]:
+    """The values of param keyed by label tuple; a missing key is a zero."""
+    names = [f"d{i}" for i in range(param.dimension)]
+    frame = records_frame(param, [*names, "value"])
+    return {
+        tuple(row[:-1]): row[-1] for row in frame.itertuples(index=False, name=None)
+    }
 
 
 def resolve_ctst(exp: Any, val: Literal["", "**EPS", "**0", "1"]) -> Any:
@@ -269,8 +325,11 @@ def apply_sw_stvars(
 
 def generate_equation(lhs: Any, type: EquationSenseTypes, rhs: Any) -> Any:
     match type:
-        case "E" | "N":
+        case "E":
             return lhs == rhs
+        case "N":
+            eq = lhs == rhs
+            return Expression(eq.left, "=n=", eq.right)
         case "L":
             return lhs <= rhs
         case "G":
@@ -319,7 +378,8 @@ def model_status_symbol(model: Model) -> Parameter:
     ``SOLVE %MODEL_NAME% ...`` emitted via add_gams_code() leaves it stale.
     Any such raw solve must be followed by
     ``{tc.model_status_GP.name} = %MODEL_NAME%.MODELSTAT;`` in the same raw
-    block (see rpt_ext_mlf.py's Negishi loop).
+    block. A native re-solve of the same Model (e.g. rpt_ext_mlf.py's Negishi
+    loop on tc.model_GP) keeps it current on its own.
     """
     attr_symbols = dict(zip(MODEL_ATTRIBUTE_MAP, model._attr_symbol_names, strict=True))
     return Parameter(model.container, name=attr_symbols["modelStat"])
@@ -379,6 +439,22 @@ def gams_if(tc: TimesModelClass, condition: ConditionType) -> Generator[None]:
             yield
 
 
+def gams_display(tc: TimesModelClass, *symbols: Parameter) -> None:
+    """Translate a GAMS ``DISPLAY``.
+
+    Prints each symbol's records at top level. A *_GP function may also be
+    called from within a GAMS loop (e.g. rpt_obj.rpt inside the Negishi loop),
+    where reading records is not allowed and a per-iteration display has no
+    GAMSPy equivalent, so it is skipped there.
+
+    Stopgap: relies on GAMSPy internals (``Container._in_loop``), like gams_if.
+    """
+    if tc.container._in_loop:
+        return
+    for symbol in symbols:
+        print(symbol.records)
+
+
 def extract_var_domain(var: str | tuple[str, Any]) -> tuple[str, ImplicitSet | None]:
     if isinstance(var, tuple) and len(var) > 1:
         var_id, var_set = var
@@ -388,7 +464,23 @@ def extract_var_domain(var: str | tuple[str, Any]) -> tuple[str, ImplicitSet | N
     return var_id, var_set
 
 
-def str_repr_for_gms(arg2: tuple[Set | Alias | str, ...] | tuple[()]) -> str:
-    """GAMS text of the %2 index prefix, e.g. ('1',) -> "'1'," and (SOW,) -> "SOW,".
-    NOTE: Use of this should be removed eventually."""
-    return "".join(f"'{a}'," if isinstance(a, str) else f"{a.name}," for a in arg2)
+def set_tpulse_GP(g: TimesModelClass, varcost: str, obj: str) -> TpulseType:
+    """%TPULSE% as a <sum domain, multiplier> pair."""
+    r, t, cur = g.r, g.t, g.cur
+
+    if varcost.upper() == "LIN":
+        return (
+            g.YEoh.where[g.obj_lint[r, t, g.YEoh, cur]],
+            g.obj_lint[r, t, g.YEoh, cur],
+        )
+    if obj.upper() == "LIN":
+        return (
+            g.Tpulseyr[t, g.YEoh],
+            g.tpulse[t, g.YEoh] * g.obj_disc[r, g.YEoh, cur],
+        )
+    if obj.upper() == "ALT":
+        return (
+            g.Periodyr[t, g.YEoh],
+            g.obj_altv[r, t] * g.obj_disc[r, g.YEoh, cur],
+        )
+    return (g.Periodyr[t, g.YEoh], g.obj_disc[r, g.YEoh, cur])

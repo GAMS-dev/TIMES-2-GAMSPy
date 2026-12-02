@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 from gamspy import Alias, Ord, Parameter, Set, Sum
 
 from core.base_class import GamsClass
-from core.err_stat_mod import ErrStatMod
+from core.err_stat_mod import ErrStatMod, ErrStatModConfig
 from core.initmty_abs import InitmtyAbs
 from core.initmty_cli import InitmtyCli
 from core.initmty_dsc import InitmtyDsc
@@ -1329,7 +1329,7 @@ class InitmtyMod(GamsClass):
             g.reg_bdncap = Parameter(
                 m,
                 name="REG_BDNCAP",
-                domain=[g.allr, g.ll],
+                domain=[g.allr, g.lA],
                 description="Year up to which VAR_NCAPs are to be fixed",
             )
             g.g_curex = Parameter(
@@ -1814,7 +1814,7 @@ class InitmtyMod(GamsClass):
                 self.env.set_global("dscauto", "Yes")
             # $IFI %DSC%==YES    $KILL RCAP_BLK
             if self.env.dsc == "YES":
-                self.tc.add_gams_code(module=self, phase="init", code="$KILL RCAP_BLK")
+                self.tc.kill(g.rcap_blk)
 
             # Initialize list of standard extensions to be loaded
             self.env.set_scoped("vda", "YES")
@@ -1828,8 +1828,6 @@ class InitmtyMod(GamsClass):
                 # Add recognized extensions if defined
                 if self.env.ecb.upper() == "YES":
                     self.env.set_global("extend", f"{self.env.extend} ECB".strip())
-                    # There is no initmty.ecb
-                    raise KeyError("No module initmty ECB")
                 if self.env.macro.upper() in ["CSA", "MSA"]:
                     self.env.set_global("extend", f"{self.env.extend} MSA".strip())
                 elif self.env.macro.upper() == "MLF":
@@ -1871,6 +1869,7 @@ class InitmtyMod(GamsClass):
             collect_active_extensions()
 
             # $BATINCLUDE main_ext.mod initmty %EXTEND%
+            # NOTE since initmtc.ecb is not part of the repository it is omitted here
             extensions = {
                 "ABS": InitmtyAbs,
                 "CLI": InitmtyCli,
@@ -1893,17 +1892,19 @@ class InitmtyMod(GamsClass):
 
             self.env.set_scoped("var", "VARIABLE OBJZ")
             # $IF %DATAGDXI%%INTEXT_ONLY%==YESyes $SET VAR *
-            if self.env.datagdxi == "YES" and self.env.intext_only == "YES":
+            if self.env.datagdxi + self.env.intext_only == "YESyes":
                 self.env.set_scoped("var", "*")
             self.include(
                 ErrStatMod(
                     tc=self.tc,
                     env=self.env,
-                    arg1="$IF NOT ERRORFREE",
-                    arg2="ABORT",
-                    arg3="Errors in Compile",
-                    arg4=self.env.var,
-                    arg5=": Required _TIMES.g00 Restart File Missing",
+                    config=ErrStatModConfig(
+                        arg1="$IF NOT ERRORFREE",
+                        arg2="ABORT",
+                        arg3="Errors in Compile",
+                        arg4=self.env.var,
+                        arg5=": Required _TIMES.g00 Restart File Missing",
+                    ),
                 )
             )
 
@@ -1962,6 +1963,8 @@ $ TITLE %SYSTEM.TITLE%#
 $ GDXIN
 """,
             )
+            # $ TITLE %SYSTEM.TITLE%#
+            self.env.set_global("title", f"{self.env.title}#")
 
             if self.env.var == "*":
                 self.include(MainDrvMod(self.tc, self.env, arg1="mod"))
@@ -2017,7 +2020,7 @@ $ GDXIN
         self.tc.altobj[...] = -2
 
     def catch_invalid_spoint_control(self, spoint: str) -> None:
-        if not self.tc.j[spoint] and not spoint == "YES":
+        if spoint not in self.tc.j.toList() and spoint.upper() != "YES":
             raise KeyError(f"Invalid Control: SPOINT = {spoint}")
 
     def catch_invalid_timestep_control(self, timestep: int) -> None:
@@ -2025,5 +2028,5 @@ $ GDXIN
             raise KeyError(f"Invalid Control: TIMESTEP = {timestep}")
 
     def catch_invalid_fixboh_control(self, fixboh: str) -> None:
-        if not self.tc.allyear[fixboh]:
+        if str(fixboh) not in self.tc.allyear.toList():
             raise KeyError(f"Invalid Control: FIXBOH = {fixboh}")

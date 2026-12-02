@@ -22,6 +22,7 @@ from gamspy import (
     Number,
     Ord,
     Parameter,
+    Set,
     Smin,
     SpecialValues,
     Sum,
@@ -34,7 +35,7 @@ from core.base_class import GamsClass
 from utils.macros import macro_config as macro
 
 if TYPE_CHECKING:
-    from gamspy import Alias, Expression, Set
+    from gamspy import Alias, Expression
     from gamspy._algebra.condition import Condition
     from gamspy._symbols.implicits import ImplicitSet
 
@@ -97,7 +98,7 @@ class EqlducsVda(GamsClass):
             g = self.tc
             if (
                 isinstance(self.env.rcapsub_GP, Number)
-                and self.env.rcapsub_GP_value == 1
+                and self.env.rcapsub_GP._value == 1
             ):
                 raise ValueError("rcapsub_GP cannot be Number(1) in this assignment.")
 
@@ -614,29 +615,31 @@ class EqlducsVda(GamsClass):
         g.eq_sdind_1 = Equation(m, name="eq_sdind_1", domain=["*"] * 8)
         g.eq_sdind_0 = Equation(m, name="eq_sdind_0", domain=["*"] * 8)
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=r"""
-  SET INDIC(J) /
-  1 "eq_sdind_0(r,v,t,p,tsl,s,ips,l)$var_onind(r,v,t,p,s,l) 0"
-  2 "eq_sdind_1(r,v,t,p,tsl,s,ips,l)$var_onind(r,v,t,p,s,l) 1"
-  /;
-*--------------------------------------
-  FILE INDFILE / INDIC.TXT /;
-  """,
+        g.Indic = Set(
+            m,
+            name="INDIC",
+            domain=[g.j],
+            records=[
+                ("1", "eq_sdind_0(r,v,t,p,tsl,s,ips,l)$var_onind(r,v,t,p,s,l) 0"),
+                ("2", "eq_sdind_1(r,v,t,p,tsl,s,ips,l)$var_onind(r,v,t,p,s,l) 1"),
+            ],
         )
+        # *--------------------------------------
+        # FILE INDFILE / INDIC.TXT /; -- written in exec2
 
     def exec2(self: EqlducsVda) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-  IF(SUM(RP_DP,1),PUT INDFILE; LOOP(INDIC(J)$(ORD(J)<3), put "indic ",INDIC.TE(J) /);
-   PUTCLOSE INDFILE; OPTFILEID=2;
-  );
-   """,
-        )
+        g = self.tc
+        # IF(SUM(RP_DP,1),PUT INDFILE; LOOP(INDIC(J)$(ORD(J)<3), put "indic ",INDIC.TE(J) /);
+        #  PUTCLOSE INDFILE; OPTFILEID=2;
+        # );
+        # INDFILE goes to the GAMS job's working directory, like the PUT did
+        if g.RpDp.number_records:
+            assert g.Indic.records is not None
+            indic = g.Indic.records.iloc[:2, -1]
+            Path(g.container.working_directory, "INDIC.TXT").write_text(
+                "".join(f"indic {text}\n" for text in indic)
+            )
+            g.optfileid[...] = 2
 
     def define_equation2(
         self: EqlducsVda,

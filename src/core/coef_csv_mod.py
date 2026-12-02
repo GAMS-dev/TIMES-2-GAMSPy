@@ -83,8 +83,14 @@ class CoefCsvMod(GamsClass):
                 ),
             )
 
+        # TRIVINT can be set by the user (e.g. $SET TRIVINT in the run file); default 6
+        if not self.env.is_set("trivint"):
+            self.env.set_global("trivint", 6)
+
         self.tc.enqueue(self.average_vintage_year)
-        self.tc.enqueue(self.simplified_vintaging_processes)
+        self.tc.enqueue(
+            self.simplified_vintaging_processes, trivint=float(self.env.trivint)
+        )
         self.tc.enqueue(self.initialize_capacity_transfer)
         self.tc.enqueue(self.calculate_capacity_transfer)
 
@@ -102,7 +108,7 @@ class CoefCsvMod(GamsClass):
         g = self.tc
         g.my_array[g.t] = g.yearval[g.t] - g.lead[g.t]
 
-    def simplified_vintaging_processes(self, trivint: int = 6) -> None:
+    def simplified_vintaging_processes(self, trivint: float = 6) -> None:
         g = self.tc
         # * Set vintages for simplified vintaging processes:
         g.prc_ymin.setRecords(None)

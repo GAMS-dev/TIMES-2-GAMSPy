@@ -36,6 +36,9 @@ class CompileEnvironment:
         # If a matching field/alias is found, validate its type
         if target_field is not None:
             expected_type = target_field.annotation
+            assert expected_type is not None, (
+                f"Schema field for '{key}' has no annotation"
+            )
             try:
                 TypeAdapter(
                     expected_type, config={"arbitrary_types_allowed": True}

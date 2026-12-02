@@ -49,12 +49,27 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from gamspy import Loop, Set, Sum, UniverseAlias
+import pandas as pd
+from gamspy import (
+    Domain,
+    Else,
+    ElseIf,
+    If,
+    Loop,
+    Ord,
+    Parameter,
+    Set,
+    Sum,
+    UniverseAlias,
+    sparse,
+)
+from gamspy.math import abs, aggregate, project
 
 from core.base_class import GamsClass
-from core.pp_qaput_mod import pp_qaput
 
 if TYPE_CHECKING:
+    from gamspy import Alias
+
     from utils.compile_environment import CompileEnvironment
     from utils.times_model_class import TimesModelClass
 
@@ -118,9 +133,6 @@ class PpQackMod(GamsClass):
         self.tc.enqueue(
             self.exec1,
             var_uc_yes=(self.env.var_uc.upper() == "YES"),
-            rl=self.env.rl,
-            pl=self.env.pl,
-            cl=self.env.cl,
             pgprim=self.env.pgprim,
         )
 
@@ -130,28 +142,23 @@ class PpQackMod(GamsClass):
         self.tc.enqueue(
             self.exec2,
             timesed_yes=self.env.timesed == "YES",
-            rl=self.env.rl,
-            pl=self.env.pl,
-            cl=self.env.cl,
             sol_bprice_defined=self.tc.defined("SOL_BPRICE"),
         )
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code="SET QASTAT(J) / 1 'Unreliable (see QA_Check.log)' /;",
+        self.tc.Qastat = Set(
+            m,
+            name="QASTAT",
+            domain=[self.tc.j],
+            records=[("1", "Unreliable (see QA_Check.log)")],
         )
 
-        self.tc.enqueue(self.exec2_1, rl=self.env.rl, pl=self.env.pl, cl=self.env.cl)
+        self.tc.enqueue(self.exec2_1)
 
         if self.env.debug.upper() == "YES":
             self.env.set_scoped("xtqa", "YES")
         if f"{self.env.vda}{self.env.xtqa}".upper() == "YESYES":
             self.tc.enqueue(
                 self.exec3,
-                rl=self.env.rl,
-                pl=self.env.pl,
-                cl=self.env.cl,
                 pgprim=self.env.pgprim,
                 pgprim_is_set=self.env.is_set("pgprim"),
                 rpg_ace_defined=self.tc.defined("RPG_ACE"),
@@ -159,319 +166,701 @@ class PpQackMod(GamsClass):
 
         self.tc.enqueue(self.exec4)
 
-    def exec1(
-        self: PpQackMod, var_uc_yes: bool, rl: str, pl: str, cl: str, pgprim: str
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  IF(YES, PUT QLOG; QLOG.AP$PUTOUT = 1;
-*...make 2 decimals points and allow for wider page
-    QLOG.NW=10; QLOG.ND=2; QLOG.PW=150);
-  PUTGRP = 0;
-*-----------------------------------------------------------------------------
-* Some important control sets are completed here
-* Complete merely CAP dependent flow indicators
-  RPC_CONLY(RTPC(R,T,P,C))$RPC_NOFLO(R,P,C) = YES;
-* Complete flow variable indicators
-  RTPCS_VARF(RPC_CONLY,S) = NO;
-* Remove superfluous entries from RCS_COMBAL
-  RCS_COMBAL(RHS_COMBAL,BDNEQ) = NO;
-* Establish the RPG_RED control set
-  TRACKPC(R,P,C)$(RPC_ACT(R,P,C)+RPC_FFUNC(R,P,C)+RPC_EMIS(R,P,C)) = YES;
-  RPG_RED(R,P,CG,IO)$(NOT SUM(TOP(TRACKPC(R,P,C),IO)$COM_GMAP(R,CG,C),1)) = NO;
-{"OPTION UC_GMAP_U<=UC_UCN;" if var_uc_yes else ""}
-  RTP(NO_RVP) = NO;
-* Vintage controls for generation performance
-  OPTION RTP_VNTBYR < RTP_VINTYR, COEF_VNT < COEF_CPT, TRACKP < RP_UPL;
-  TRACKP(R,P)$=SUM(RP_PL(R,P,L),1); TRACKP(RP_XRED)=YES; TRACKP(CHP)=YES;
-  RVP_KMAP(RTP(R,V,P),V)$(PRC_VINT(R,P)$TRACKP(R,P)) = YES; TRACKP(PRC_VINT)=NO;
-  RVP_KMAP(RTP(R,T,P),V)$(COEF_VNT(RTP,V)$TRACKP(R,P)) = YES;
-  OPTION CLEAR=TRACKPC,CLEAR=TRACKP,CLEAR=RP_XRED;
+    def exec1(self: PpQackMod, var_uc_yes: bool, pgprim: str) -> None:
+        g = self.tc
+        # IF(YES, PUT QLOG; QLOG.AP$PUTOUT = 1;
+        # *...make 2 decimals points and allow for wider page
+        #   QLOG.NW=10; QLOG.ND=2; QLOG.PW=150);
+        # -- the QA lines are written by g.pp_qaput_logger, see main.py
+        g.putgrp[...] = 0.0
+        # *-----------------------------------------------------------------------------
+        # * Some important control sets are completed here
+        # * Complete merely CAP dependent flow indicators
+        g.RpcConly[g.Rtpc[g.r, g.t, g.p, g.c]].where[g.RpcNoflo[g.r, g.p, g.c]] = True
+        # * Complete flow variable indicators
+        g.RtpcsVarf[g.RpcConly, g.s] = False
+        # * Remove superfluous entries from RCS_COMBAL
+        g.RcsCombal[g.RhsCombal, g.Bdneq] = False
+        # * Establish the RPG_RED control set
+        g.Trackpc[g.r, g.p, g.c].where[
+            (
+                g.RpcAct[g.r, g.p, g.c]
+                + g.RpcFfunc[g.r, g.p, g.c]
+                + g.RpcEmis[g.r, g.p, g.c]
+            )
+        ] = True
+        g.RpgRed[g.r, g.p, g.cg, g.io].where[
+            (
+                ~(
+                    Sum(
+                        g.Top[g.Trackpc[g.r, g.p, g.c], g.io].where[
+                            g.ComGmap[g.r, g.cg, g.c]
+                        ],
+                        1.0,
+                    )
+                )
+            )
+        ] = False
+        if var_uc_yes:
+            project(source=g.uc_ucn, target=g.UcGmapU, direction="left")
+        g.Rtp[g.NoRvp] = False
+        # * Vintage controls for generation performance
+        project(source=g.RtpVintyr, target=g.RtpVntbyr)
+        aggregate(source=g.coef_cpt, target=g.coef_vnt)
+        project(source=g.RpUpl, target=g.Trackp)
+        g.Trackp[g.r, g.p] = sparse(Sum(g.RpPl[g.r, g.p, g.lA], 1.0))
+        g.Trackp[g.RpXred] = True
+        g.Trackp[g.Chp] = True
+        g.RvpKmap[g.Rtp[g.r, g.v, g.p], g.v].where[
+            (g.PrcVint[g.r, g.p].where[g.Trackp[g.r, g.p]])
+        ] = True
+        g.Trackp[g.PrcVint] = False
+        g.RvpKmap[g.Rtp[g.r, g.t, g.p], g.v].where[
+            (g.coef_vnt[g.Rtp, g.v].where[g.Trackp[g.r, g.p]])
+        ] = True
+        g.Trackpc.setRecords(None)
+        g.Trackp.setRecords(None)
+        g.RpXred.setRecords(None)
 
-*-----------------------------------------------------------------------------
-* Year fractions
-*-----------------------------------------------------------------------------
-  LOOP(R, TS_ARRAY(S) = 0;
-    LOOP(TS_MAP(R,TS,S)$(G_YRFR(R,S) EQ 0), TS_ARRAY(S) = 1);
-    LOOP(S$TS_ARRAY(S),
-{pp_qaput("PUTOUT", "PUTGRP", "99", "Year Fraction G_YRFR is ZERO!")}
-         PUT QLOG ' FATAL ERROR   -     R=',{rl},' S=',S.TL;
-  ));
-  PUTGRP = 0;
-*-----------------------------------------------------------------------------
-* Topology
-*-----------------------------------------------------------------------------
-* Check PGPRIM
-  LOOP(RPC(R,P,C('{pgprim}')),
-{pp_qaput("PUTOUT", "PUTGRP", "99", "Illegal system commodity in topology.")}
-     PUT QLOG ' FATAL ERROR   -     R=',{rl},' P=',{pl},' C=',C.TL;
-  );
-  PUTGRP = 0;
-* see that components of any CG for a process in topology
-  LOOP(PRC_CG(R,P,CG)$(NOT COM_TYPE(CG)),
-    IF(NOT SUM(COM_GMAP(R,CG,C)$RPC(R,P,C),1), Z = 1;
-      LOOP(COM_GMAP(R,CG,C)$(NOT RPC(R,P,C)), Z = 0;
-{pp_qaput("PUTOUT", "PUTGRP", "10", "Commodity in CG of process P but not in topology")}
-         PUT QLOG ' SEVERE WARNING  -   R=',{rl},' P=',{pl},' C=',{cl},' CG=',CG.TL );
-      IF(Z,
-{pp_qaput("PUTOUT", "PUTGRP", "10", "No commodities in CG of process P")}
-         PUT QLOG ' SEVERE WARNING  -   R=',{rl},' P=',{pl},' CG=',CG.TL );
-      )
-    );
-  PUTGRP = 0;
-""",
+        # *-----------------------------------------------------------------------------
+        # * Year fractions
+        # *-----------------------------------------------------------------------------
+        zero_yrfr = Set(g.container, name="violations_zero_yrfr", domain=[g.r, g.s])
+        with Loop(g.r):
+            g.ts_array[g.s] = 0.0
+            with Loop(g.TsMap[g.r, g.ts, g.s].where[(g.g_yrfr[g.r, g.s] == 0.0)]):
+                g.ts_array[g.s] = 1.0
+            with Loop(g.s.where[g.ts_array[g.s]]):
+                zero_yrfr[g.r, g.s] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=zero_yrfr.records,
+            err_level=99,
+            group_desc="Year Fraction G_YRFR is ZERO!",
+            message_template="FATAL ERROR   -     R={R} S={S}",
         )
-
-    def exec2(
-        self: PpQackMod,
-        timesed_yes: bool,
-        rl: str,
-        cl: str,
-        pl: str,
-        sol_bprice_defined: bool,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-*-----------------------------------------------------------------------------
-* Commodity description
-*-----------------------------------------------------------------------------
-  {"IF(YES, FORWARD(T)=YES;" if timesed_yes else "IF(NO, FORWARD(T)=YES;"}
-{"OPTION FORWARD < SOL_BPRICE;" if sol_bprice_defined else ""}
-    LOOP(T$(NOT FORWARD(T)),
-{pp_qaput("PUTOUT", "PUTGRP", "09", "Elastic Demand but missing BPRICE for some MILESTONYR - using tail extrapolation")}
-         PUT QLOG ' WARNING       -  Missing BPRICE, MILESTONYR=',T.TL);
-    PUTGRP = 0;
-    LOOP(DEM(R,C)$SUM(BD$COM_STEP(R,C,BD),1),
-      IF((NOT SUM((T,S,CUR)$COM_BPRICE(R,T,C,S,CUR),1)) +
-         (NOT SUM((T,BD)$COM_VOC(R,T,C,BD),1)) +
-         (NOT SUM((T,S,BD)$COM_ELAST(R,T,C,S,BD),1)),
-{pp_qaput("PUTOUT", "PUTGRP", "10", "Elastic Demand but either COM_BPRICE/ELAST/VOC missing")}
-         PUT QLOG ' WARNING       -     R=',{rl},' C=',{cl} ;
-      )
-    );
-  );
-  PUTGRP = 0;
-  LOOP(RC(R,C(COM_TYPE)),
-{pp_qaput("PUTOUT", "PUTGRP", "99", "Commodity type is also a commodity")}
-           PUT QLOG ' FATAL ERROR   -     R=',{rl},' C=',C.TL ;
-  );
-  PUTGRP = 0;
-  LOOP(RC(R,C)$(SUM(COM_TMAP(R,COM_TYPE,C),1) NE 1),
-{pp_qaput("PUTOUT", "PUTGRP", "09", "Commodity has ambiguous base type")}
-    IF(SUM(COM_TMAP(R,COM_TYPE,C),1) GT 1,
-           PUT QLOG ' FATAL ERROR   -  Several types: R=',{rl},' C=',C.TL ;
-    ELSE   PUT QLOG ' FATAL ERROR   -  Missing type : R=',{rl},' C=',C.TL ;);
-  );
-  PUTGRP = 0;
-*-----------------------------------------------------------------------------
-* Demand description
-*-----------------------------------------------------------------------------
-  OPTION TRACKC < RD_SHAR;
-  LOOP((R,T,C)$COM_PROJ(R,T,C),TRACKC(R,C) = YES);
-  LOOP(COM_GMAP(DEM(R,C),C)$(NOT TRACKC(R,C)),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "Demand: DEM commodity with missing COM_PROJ Projection")}
-           PUT QLOG ' WARNING       -     R=',{rl},' C=',C.TL ;
-  );
-  PUTGRP = 0;
-  LOOP(TRACKC(R,C)$(NOT DEM(R,C)),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "Demand: COM_PROJ specified for non-DEM commodity")}
-           PUT QLOG ' WARNING       -     R=',{rl},' C=',C.TL ;
-  );
-  OPTION CLEAR=TRACKC;
-  PUTGRP = 0;
-""",
+        g.putgrp[...] = 0.0
+        # *-----------------------------------------------------------------------------
+        # * Topology
+        # *-----------------------------------------------------------------------------
+        # * Check PGPRIM
+        pgprim_in_top = Set(
+            g.container, name="violations_pgprim_in_top", domain=[g.r, g.p, g.c]
         )
-
-    def exec2_1(
-        self: PpQackMod,
-        rl: str,
-        cl: str,
-        pl: str,
-    ) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-*-----------------------------------------------------------------------------
-* Process description
-*-----------------------------------------------------------------------------
-
-  OPTION TRACKPC<RPC; TRACKPC(RP(R,PRC(P)),C)$RC(R,C)=NO;
-  LOOP(TRACKPC(RPC),
-{pp_qaput("PUTOUT", "PUTGRP", "33", "Phantom entries found in topology (process/commodity not in SET PRC/COM)")}
-    PUT QLOG ' FATAL ERROR   -     Phantom topology entry:   R.P.C= ',TRACKPC.TE(RPC));
-  OPTION CLEAR=TRACKPC,CLEAR=PRC_CG;
-  IF(ERRLEV=33,SOLVESTAT(J)$=QASTAT(J));
-  PUTGRP = 0;
-  PRC_YMAX(RP)=SUM(RP_PG(RP,CG),1)-1;
-  LOOP(RP(R,P)$PRC_YMAX(R,P),
-{pp_qaput("PUTOUT", "PUTGRP", "10", "Process with missing or mismatched CG/PRC_ACTUNIT")}
-      IF(PRC_YMAX(RP)<0,
-         PUT QLOG ' FATAL ERROR   -  No way to identify PCG:   R=',{rl},' P=',P.TL ;
-      ELSE
-         PUT QLOG ' FATAL ERROR   -  Several PCG groups:       R=',{rl},' P=',P.TL ;
-      );
-  );
-  PRC_CG(RP_PG(R,P,CG))$=SUM(RPC_AFLO(R,P,C)$(NOT RPC_FFUNC(R,P,C)),1);
-  PUTGRP = 0;
-  LOOP(FS_EMIT(R,P,COM,CG,C)$RPC_EMIS(R,P,C),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "Illegal dependency of substituted auxiliary commodities C1 and C2 in FLO_SUM")}
-    PUT QLOG ' WARNING       -     R=',{rl},' P=',{pl},' C1=',{cl},' C2=',COM.TL;
-  );
-  PUTGRP = 0;
-  OPTION  PRC_YMAX < PRC_REFIT; PRC_YMAX(RP)$(PRC_YMAX(RP)=1)=0;
-  LOOP(RP(R,P)$PRC_YMAX(RP),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "Multiple host processes for REFIT option - Not supported")}
-    PUT QLOG ' WARNING       -     REG=',R.TL,' PRC='P.TL);
-  PUTGRP = 0;
-  IF(CARD(RP_UPL),OPTION TRACKP<NCAP_AFX; TRACKP(PRC_VINT)=NO;
-  LOOP(RP_UPL(TRACKP(R,P),'FX'),
-{pp_qaput("PUTOUT", "PUTGRP", "00", "NCAP_AFX defined for NON-vintaged dispatchable process with ACT_MINLD")}
-    PUT QLOG ' NOTICE        -     AFX ignored on PRC_TSL:  R=',{rl},' P=',{pl};
-  );
-  OPTION CLEAR=TRACKP,CLEAR=PRC_YMAX; PUTGRP = 0);
-*-----------------------------------------------------------------------------
-* Possible reasons for execerror in retrospect
-  IF(EXECERROR,
-    OPTION CLEAR=RXX; LOOP(RDCUR(R,CUR),RXX(R,CUR,R)=YES); RXX(R,CUR,R)=NO;
-    LOOP(RXX(R,ITEM,R),
-{pp_qaput("PUTOUT", "PUTGRP", "99", "Active currency but not member of set CUR")}
-    PUT QLOG ' FATAL ERROR   -     R=',{rl},' CUR=',ITEM.TL); PUTGRP=0;
-    LOOP(R$PROD(G_RCUR(R,CUR),0),IF(SUM(RP(R,P),1),
-{pp_qaput("PUTOUT", "PUTGRP", "99", "Internal Region without Discount Rate")}
-    PUT QLOG ' FATAL ERROR   -     R=',{rl})); PUTGRP=0;
-    OPTION CLEAR=RXX; LOOP(OBJ_ICUR(R,V,P,CUR)$(NOT RDCUR(R,CUR)),RXX(R,R,CUR)=YES);
-    LOOP(RXX(R,R,CUR),
-{pp_qaput("PUTOUT", "PUTGRP", "99", "Active Currency without Discount Rate")}
-    PUT QLOG ' FATAL ERROR   -     R=',{rl},' CUR =',CUR.TL);
-    LOOP(RTPC(R,T,P,C)$((PRC_ACTFLO(R,T,P,C) EQ 0)$RPC_PG(R,P,C)),TRACKPC(R,P,C)=YES);
-    LOOP(TRACKPC(R,P,C),
-{pp_qaput("PUTOUT", "PUTGRP", "99", "Process with zero PRC_ACTFLO for C in PG")}
-    PUT QLOG ' FATAL ERROR   -     R=',{rl},' P=',{pl},' C=',{cl});
-    OPTION CLEAR=TRACKPC; PUTGRP = 0);
-""",
+        with Loop(g.Rpc[g.r, g.p, g.c[pgprim]]):
+            pgprim_in_top[g.r, g.p, g.c] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=pgprim_in_top.records,
+            err_level=99,
+            group_desc="Illegal system commodity in topology.",
+            message_template="FATAL ERROR   -     R={R} P={P} C={C}",
         )
+        g.putgrp[...] = 0.0
+        # * see that components of any CG for a process in topology
+        cg_not_in_top = Set(
+            g.container,
+            name="violations_cg_not_in_top",
+            domain=[g.r, g.p, g.c, g.cg],
+        )
+        cg_empty = Set(g.container, name="violations_cg_empty", domain=[g.r, g.p, g.cg])
+        with Loop(g.PrcCg[g.r, g.p, g.cg].where[(~(g.ComType[g.cg]))]):  # noqa: SIM117
+            with If(~(Sum(g.ComGmap[g.r, g.cg, g.c].where[g.Rpc[g.r, g.p, g.c]], 1.0))):
+                g.z[...] = 1.0
+                with Loop(g.ComGmap[g.r, g.cg, g.c].where[(~(g.Rpc[g.r, g.p, g.c]))]):
+                    g.z[...] = 0.0
+                    cg_not_in_top[g.r, g.p, g.c, g.cg] = True
+                with If(g.z):
+                    cg_empty[g.r, g.p, g.cg] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=cg_not_in_top.records,
+            err_level=10,
+            group_desc="Commodity in CG of process P but not in topology",
+            message_template="SEVERE WARNING  -   R={R} P={P} C={C} CG={CG}",
+        )
+        g.pp_qaput_logger.log_violations(
+            violations_df=cg_empty.records,
+            err_level=10,
+            group_desc="No commodities in CG of process P",
+            message_template="SEVERE WARNING  -   R={R} P={P} CG={CG}",
+        )
+        g.putgrp[...] = 0.0
+
+    def exec2(self: PpQackMod, timesed_yes: bool, sol_bprice_defined: bool) -> None:
+        g = self.tc
+        # *-----------------------------------------------------------------------------
+        # * Commodity description
+        # *-----------------------------------------------------------------------------
+        if timesed_yes:
+            g.Forward[g.t] = True
+            if sol_bprice_defined:
+                project(source=g.sol_bprice, target=g.Forward)
+            no_bprice = Set(g.container, name="violations_no_bprice", domain=[g.t])
+            with Loop(g.t.where[(~(g.Forward[g.t]))]):
+                no_bprice[g.t] = True
+            g.pp_qaput_logger.log_violations(
+                violations_df=no_bprice.records,
+                err_level=9,
+                group_desc=(
+                    "Elastic Demand but missing BPRICE for some MILESTONYR"
+                    " - using tail extrapolation"
+                ),
+                message_template="WARNING       -  Missing BPRICE, MILESTONYR={T}",
+            )
+            g.putgrp[...] = 0.0
+            elast_incomplete = Set(
+                g.container, name="violations_elast_incomplete", domain=[g.r, g.c]
+            )
+            with Loop(  # noqa: SIM117
+                g.Dem[g.r, g.c].where[Sum(g.bd.where[g.com_step[g.r, g.c, g.bd]], 1.0)]
+            ):
+                # * Check that elastic demands fully sprecifed
+                with If(
+                    (
+                        ~(
+                            Sum(
+                                Domain(g.t, g.s, g.cur).where[
+                                    g.com_bprice[g.r, g.t, g.c, g.s, g.cur]
+                                ],
+                                1.0,
+                            )
+                        )
+                    )
+                    + (
+                        ~(
+                            Sum(
+                                Domain(g.t, g.bd).where[g.com_voc[g.r, g.t, g.c, g.bd]],
+                                1.0,
+                            )
+                        )
+                    )
+                    + (
+                        ~(
+                            Sum(
+                                Domain(g.t, g.s, g.bd).where[
+                                    g.com_elast[g.r, g.t, g.c, g.s, g.bd]
+                                ],
+                                1.0,
+                            )
+                        )
+                    )
+                ):
+                    elast_incomplete[g.r, g.c] = True
+            g.pp_qaput_logger.log_violations(
+                violations_df=elast_incomplete.records,
+                err_level=10,
+                group_desc="Elastic Demand but either COM_BPRICE/ELAST/VOC missing",
+                message_template="WARNING       -     R={R} C={C}",
+            )
+        g.putgrp[...] = 0.0
+        comtype_is_com = Set(
+            g.container, name="violations_comtype_is_com", domain=[g.r, g.c]
+        )
+        with Loop(g.Rc[g.r, g.c[g.ComType]]):
+            comtype_is_com[g.r, g.c] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=comtype_is_com.records,
+            err_level=99,
+            group_desc="Commodity type is also a commodity",
+            message_template="FATAL ERROR   -     R={R} C={C}",
+        )
+        g.putgrp[...] = 0.0
+        several_types = Set(
+            g.container, name="violations_several_types", domain=[g.r, g.c]
+        )
+        missing_type = Set(
+            g.container, name="violations_missing_type", domain=[g.r, g.c]
+        )
+        with Loop(
+            g.Rc[g.r, g.c].where[(Sum(g.ComTmap[g.r, g.ComType, g.c], 1.0) != 1.0)]
+        ):
+            with If(Sum(g.ComTmap[g.r, g.ComType, g.c], 1.0) > 1.0):
+                several_types[g.r, g.c] = True
+            with Else():
+                missing_type[g.r, g.c] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=several_types.records,
+            err_level=9,
+            group_desc="Commodity has ambiguous base type",
+            message_template="FATAL ERROR   -  Several types: R={R} C={C}",
+        )
+        g.pp_qaput_logger.log_violations(
+            violations_df=missing_type.records,
+            err_level=9,
+            group_desc="Commodity has ambiguous base type",
+            message_template="FATAL ERROR   -  Missing type : R={R} C={C}",
+        )
+        g.putgrp[...] = 0.0
+        # *-----------------------------------------------------------------------------
+        # * Demand description
+        # *-----------------------------------------------------------------------------
+        project(source=g.rd_shar, target=g.Trackc)
+        with Loop(Domain(g.r, g.t, g.c).where[g.com_proj[g.r, g.t, g.c]]):
+            g.Trackc[g.r, g.c] = True
+        dem_no_proj = Set(g.container, name="violations_dem_no_proj", domain=[g.r, g.c])
+        with Loop(g.ComGmap[g.Dem[g.r, g.c], g.c].where[(~(g.Trackc[g.r, g.c]))]):
+            dem_no_proj[g.r, g.c] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=dem_no_proj.records,
+            err_level=1,
+            group_desc="Demand: DEM commodity with missing COM_PROJ Projection",
+            message_template="WARNING       -     R={R} C={C}",
+        )
+        g.putgrp[...] = 0.0
+        proj_no_dem = Set(g.container, name="violations_proj_no_dem", domain=[g.r, g.c])
+        with Loop(g.Trackc[g.r, g.c].where[(~(g.Dem[g.r, g.c]))]):
+            proj_no_dem[g.r, g.c] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=proj_no_dem.records,
+            err_level=1,
+            group_desc="Demand: COM_PROJ specified for non-DEM commodity",
+            message_template="WARNING       -     R={R} C={C}",
+        )
+        g.Trackc.setRecords(None)
+        g.putgrp[...] = 0.0
+
+    def exec2_1(self: PpQackMod) -> None:
+        g = self.tc
+        # *-----------------------------------------------------------------------------
+        # * Process description
+        # *-----------------------------------------------------------------------------
+        project(source=g.Rpc, target=g.Trackpc)
+        g.Trackpc[g.Rp[g.r, g.prc[g.p]], g.c].where[g.Rc[g.r, g.c]] = False
+        phantom = Set(g.container, name="violations_phantom", domain=[g.r, g.p, g.c])
+        with Loop(g.Trackpc[g.Rpc]):
+            phantom[g.Rpc] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=phantom.records,
+            err_level=33,
+            group_desc=(
+                "Phantom entries found in topology (process/commodity not in SET PRC/COM)"
+            ),
+            message_template=(
+                "FATAL ERROR   -     Phantom topology entry:   R.P.C= {R}.{P}.{C}"
+            ),
+        )
+        g.Trackpc.setRecords(None)
+        g.PrcCg.setRecords(None)
+        if g.pp_qaput_logger.max_err_level == 33:
+            g.Solvestat[g.j] = sparse(g.Qastat[g.j])
+        g.putgrp[...] = 0.0
+        g.prc_ymax[g.Rp] = Sum(g.RpPg[g.Rp, g.cg], 1.0) - 1.0
+        no_pcg = Set(g.container, name="violations_no_pcg", domain=[g.r, g.p])
+        several_pcg = Set(g.container, name="violations_several_pcg", domain=[g.r, g.p])
+        with Loop(g.Rp[g.r, g.p].where[g.prc_ymax[g.r, g.p]]):
+            # * Check that unambiguous PCG specified
+            with If(g.prc_ymax[g.Rp] < 0.0):
+                no_pcg[g.r, g.p] = True
+            with Else():
+                several_pcg[g.r, g.p] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=no_pcg.records,
+            err_level=10,
+            group_desc="Process with missing or mismatched CG/PRC_ACTUNIT",
+            message_template="FATAL ERROR   -  No way to identify PCG:   R={R} P={P}",
+        )
+        g.pp_qaput_logger.log_violations(
+            violations_df=several_pcg.records,
+            err_level=10,
+            group_desc="Process with missing or mismatched CG/PRC_ACTUNIT",
+            message_template="FATAL ERROR   -  Several PCG groups:       R={R} P={P}",
+        )
+        # * Add PTRANS control for ACT_FLO
+        g.PrcCg[g.RpPg[g.r, g.p, g.cg]] = sparse(
+            Sum(g.RpcAflo[g.r, g.p, g.c].where[(~(g.RpcFfunc[g.r, g.p, g.c]))], 1.0)
+        )
+        g.putgrp[...] = 0.0
+        # * Make a QA Complaint about invalid FS_EMIS substitution
+        fs_emit = Set(
+            g.container,
+            name="violations_fs_emit",
+            domain=[g.r, g.p, g.Com, g.cg, g.c],
+        )
+        with Loop(g.FsEmit[g.r, g.p, g.Com, g.cg, g.c].where[g.RpcEmis[g.r, g.p, g.c]]):
+            fs_emit[g.r, g.p, g.Com, g.cg, g.c] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=fs_emit.records,
+            err_level=1,
+            group_desc=(
+                "Illegal dependency of substituted auxiliary commodities C1 and C2"
+                " in FLO_SUM"
+            ),
+            message_template="WARNING       -     R={R} P={P} C1={C} C2={COM}",
+        )
+        g.putgrp[...] = 0.0
+        aggregate(source=g.prc_refit, target=g.prc_ymax)
+        g.prc_ymax[g.Rp].where[(g.prc_ymax[g.Rp] == 1.0)] = 0.0
+        refit_hosts = Set(g.container, name="violations_refit_hosts", domain=[g.r, g.p])
+        with Loop(g.Rp[g.r, g.p].where[g.prc_ymax[g.Rp]]):
+            refit_hosts[g.r, g.p] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=refit_hosts.records,
+            err_level=1,
+            group_desc="Multiple host processes for REFIT option - Not supported",
+            message_template="WARNING       -     REG={R} PRC={P}",
+        )
+        g.putgrp[...] = 0.0
+        if g.RpUpl.number_records:
+            project(source=g.ncap_afx, target=g.Trackp)
+            g.Trackp[g.PrcVint] = False
+            afx_ignored = Set(
+                g.container, name="violations_afx_ignored", domain=[g.r, g.p]
+            )
+            with Loop(g.RpUpl[g.Trackp[g.r, g.p], "FX"]):
+                afx_ignored[g.r, g.p] = True
+            g.pp_qaput_logger.log_violations(
+                violations_df=afx_ignored.records,
+                err_level=0,
+                group_desc=(
+                    "NCAP_AFX defined for NON-vintaged dispatchable process"
+                    " with ACT_MINLD"
+                ),
+                message_template=(
+                    "NOTICE        -     AFX ignored on PRC_TSL:  R={R} P={P}"
+                ),
+            )
+            g.Trackp.setRecords(None)
+            g.prc_ymax.setRecords(None)
+            g.putgrp[...] = 0.0
+        # *-----------------------------------------------------------------------------
+        # * Possible reasons for execerror in retrospect
+        # -- GAMSPy raises on execution errors itself, so EXECERROR is never set
+        # here and these checks can't trigger
+        #   IF(EXECERROR,
+        #     OPTION CLEAR=RXX; LOOP(RDCUR(R,CUR),RXX(R,CUR,R)=YES); RXX(R,CUR,R)=NO;
+        #     LOOP(RXX(R,ITEM,R),
+        # $   BATINCLUDE pp_qaput.%1 PUTOUT PUTGRP 99 'Active currency but not member of set CUR'
+        #     PUT QLOG ' FATAL ERROR   -     R=',%RL%,' CUR=',ITEM.TL); PUTGRP=0;
+        #     LOOP(R$PROD(G_RCUR(R,CUR),0),IF(SUM(RP(R,P),1),
+        # $   BATINCLUDE pp_qaput.mod PUTOUT PUTGRP 99 'Internal Region without Discount Rate'
+        #     PUT QLOG ' FATAL ERROR   -     R=',%RL%)); PUTGRP=0;
+        #     OPTION CLEAR=RXX; LOOP(OBJ_ICUR(R,V,P,CUR)$(NOT RDCUR(R,CUR)),RXX(R,R,CUR)=YES);
+        #     LOOP(RXX(R,R,CUR),
+        # $   BATINCLUDE pp_qaput.mod PUTOUT PUTGRP 99 'Active Currency without Discount Rate'
+        #     PUT QLOG ' FATAL ERROR   -     R=',%RL%,' CUR =',CUR.TL);
+        #     LOOP(RTPC(R,T,P,C)$((PRC_ACTFLO(R,T,P,C) EQ 0)$RPC_PG(R,P,C)),TRACKPC(R,P,C)=YES);
+        #     LOOP(TRACKPC(R,P,C),
+        # $   BATINCLUDE pp_qaput.mod PUTOUT PUTGRP 99 'Process with zero PRC_ACTFLO for C in PG'
+        #     PUT QLOG ' FATAL ERROR   -     R=',%RL%,' P=',%PL%,' C=',%CL%);
+        #     OPTION CLEAR=TRACKPC; PUTGRP = 0);
 
     def exec3(
         self: PpQackMod,
-        rl: str,
-        pl: str,
-        cl: str,
         pgprim: str,
         pgprim_is_set: bool,
         rpg_ace_defined: bool,
     ) -> None:
         g = self.tc
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-*-----------------------------------------------------------------------------
-* Extended QA chacks - Activated when either DEBUG=YES or XTQA is set
-*-----------------------------------------------------------------------------
-* Not same commodity TOP IN/OUT
-   LOOP(RPC(R,P,C)$(TOP(R,P,C,'IN')*TOP(R,P,C,'OUT')),
-     IF(NOT PRC_MAP(R,'STG',P),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "Same Commodity IN and OUT of non-STG process")}
-         PUT QLOG ' WARNING       -     R=',{rl},' P=',{pl},' C=',C.TL;
-     ));
-   PUTGRP = 0;
-*-----------------------------------------------------------------------------
-* IRE process parameter check
-  OPTION CLEAR=UNCD7;
-  UNCD7(R,LL+(1-ORD(LL)),P,CG1,CG2,S--ORD(S),'0') $= FLO_FUNC(R,LL,P,CG1,CG2,S)$RP_IRE(R,P);
-  UNCD7(R,LL+(2-ORD(LL)),P,CG1,C,CG2,S--ORD(S))   $= FLO_SUM(R,LL,P,CG1,C,CG2,S)$RP_IRE(R,P);
-  UNCD7(R,LL+(3-ORD(LL)),P,C,CG,S--ORD(S),BD)     $= FLO_SHAR(R,LL,P,C,CG,S,BD)$RP_IRE(R,P);
-  UNCD7(R,LL+(4-ORD(LL)),P,CG,S--ORD(S),'0','0')  $= ACT_EFF(R,LL,P,CG,S)$RP_IRE(R,P);
-  LOOP(UNCD7(R,LL,P,CG,U2,U3,U4), Z = ORD(LL);
-{pp_qaput("PUTOUT", "PUTGRP", "01", "IRE Process with invalid Parameters")}
-       IF(Z = 1, PUT QLOG ' WARNING       - IRE with FLO_FUNC: R=',{rl},' P=',{pl},' CG=',CG.TL);
-       IF(Z = 2, PUT QLOG ' WARNING       - IRE with FLO_SUM:  R=',{rl},' P=',{pl},' CG=',CG.TL);
-       IF(Z = 3, PUT QLOG ' WARNING       - IRE with FLO_SHAR: R=',{rl},' P=',{pl},' C=',CG.TL);
-       IF(Z = 4, PUT QLOG ' WARNING       - IRE with ACT_EFF:  R=',{rl},' P=',{pl},' CG=',CG.TL);
-  );
-  OPTION CLEAR=RXX;
-  LOOP(UC_QAFLO('1',UCN,SIDE,R,P,C)$(NOT UC_CAPFLO(UCN,SIDE,R,P,C)),RXX(R,P,UCN)=YES);
-  LOOP(RXX(R,P,UC_N),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "IRE Process with invalid Parameters")}
-       PUT QLOG ' WARNING       - IRE with UC_FLO:   R=',{rl},' P=',{pl},' UC_N=',UC_N.TL;
-  );
-  OPTION CLEAR=RXX; PUTGRP=0;
-  LOOP(PRC_MAP(R,'IRE',P)$(RP(R,P)$(NOT RP_IRE(R,P))),
-{pp_qaput("PUTOUT", "PUTGRP", "09", "Standard Flow Process with invalid Attributes")}
-       PUT QLOG ' SEVERE ERROR  - Process Group is IRE:  R=',{rl},' P=',{pl};
-  );
-  LOOP(UC_QAFLO('2',UC_N,SIDE,RPC(R,P,C)),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "Standard Flow Process with invalid Parameters")}
-       PUT QLOG ' WARNING       - FLO flow with UC_IRE:  R=',{rl},' P=',{pl},' C=',{cl},' UC_N=',UC_N.TL;
-  );
-*-----------------------------------------------------------------------------
-  PUTGRP = 0;
-* ACT_EFF quality tests
-  IF(CARD(ACT_EFF),
-  OPTION RP_GRP < ACT_EFF;
-  RP_GRP(RPC_ACE)=NO; RP_GRP(RPC_PG)=NO;
-  RP_GRP(R,P,CG)$SUM(RPG_ACE(R,P,CG,IO),1)=NO;
-  RP_GRP(R,P,CG)$SUM(RPG_1ACE(R,P,CG,C),1)=NO;
-  RP_GRP(R,P,C)$SUM(RPG_1ACE(R,P,CG,C),1)=NO;
-  LOOP(RP_GRP(R,P,CG),
-   IF(NOT SUM((TOP(R,P,C(CG),IO),COM_GMAP(R,CG2,C))$RPG_ACE(R,P,CG2,IO),1),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "Invalid Commodity / Group used in ACT_EFF - parameter ignored")}
-         PUT QLOG ' WARNING       -     R=',{rl},' P=',{pl},' CG=',CG.TL;
-   )));
-  PUTGRP = 0;
-* FLO_SUM quality tests
-  OPTION CLEAR=FSCK, CLEAR=UNCD7;
-  OPTION FSCK <= FLO_SUM;
-  FSCK(RPC_EMIS(R,P,CG),C,CG)$RPC(R,P,C) = NO;
-  LOOP(FSCK(R,P,CG,C,CG2)$(NOT RPC(R,P,C)),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "FLO_SUM Commodity Not in RPC - parameter ignored")}
-         PUT QLOG ' WARNING       -     R=',{rl},' P=',{pl},' CG=',CG.TL,' C=',C.TL;
-   );
-  PUTGRP = 0;
-* FLO_SUM commodity-in-group test
-  FSCK(RPC(R,P,COM),C,COM)$RPCC_FFUNC(R,P,COM,COM) = NO;
-  LOOP(FSCK(R,P,CG,C,CG2)$(NOT COM_GMAP(R,CG,C)),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "FLO_SUM Commodity Not in CG1 - parameter ignored")}
-         PUT QLOG ' WARNING       -     R=',{rl},' P=',{pl},' CG1=',CG.TL,' C=',C.TL;
-   );
-  PUTGRP = 0;
-* Two-way PTRANS equations chack
-   OPTION CLEAR=CG_GRP; FSCK(RP,C,COM,C)=NO;
-   LOOP(FSCK(R,P,CG1,C,CG2),CG_GRP(R,P,CG1,CG2) = YES);
-   LOOP((R,V,P,CG1,CG2,S)$(FLO_FUNC(R,V,P,CG2,CG1,S)$FLO_FUNC(R,V,P,CG1,CG2,S)),CG_GRP(R,P,CG1,CG2) = YES);
-   LOOP(CG_GRP(R,P,CG1,CG2)$CG_GRP(R,P,CG2,CG1),
-{pp_qaput("PUTOUT", "PUTGRP", "10", "PTRANS between CG1 and CG2 in both directions")}
-         PUT QLOG ' FATAL ERROR   -     R=',{rl},' P=',{pl},' CG1=',CG1.TL,' CG2=',CG2.TL;
-   );
-  OPTION CLEAR=FSCK;
-  PUTGRP = 0;
-* All TOPc are in some ACTFLO/FLO_SHAR/FLO_FUNC
-  OPTION CLEAR=CG_GRP;
-  OPTION RP_CCG < COEF_PTRAN;
-  CG_GRP(RP_CCG) = YES;
-  OPTION RP_CCG < FLO_SHAR;
-  CG_GRP(RP_CCG) = YES;
-  OPTION RP_GRP < CG_GRP;
-  CG_GRP(R,P,C,COM)$((NOT ENV(R,C))$ENV(R,COM)) = NO;
-  TRACKPC(R,P,C) $= SUM(CG_GRP(R,P,C,CG2),1);
-  RP_GRP(TRACKPC(R,P,C))$(NOT RPC(R,P,C)) = YES;
-  TRACKPC(RP_GRP(RPC(R,P,C))) = YES; RP_GRP(RPC) = NO;
-  LOOP(RP_GRP(R,P,CG),TRACKPC(RPC(R,P,C))$COM_GMAP(R,CG,C) = YES);
-{"  LOOP(RPG_ACE(R,P,CG,IO),TRACKPC(RPC_ACE(R,P,C)) = YES);" if rpg_ace_defined else ""}
-  TRACKPC(RPC_PG) = YES;
-  TRACKPC(RPC(R,P,C))$RP_IRE(R,P) = YES;
-  TRACKPC(RPC_SPG(RPC_STG)) = YES;
-  TRACKPC(RPC_NOFLO) = YES;
-  TRACKPC(RPC_FFUNC) = YES;
-  TRACKPC(RMKC(R,P,C))$=SUM(OBJ_VFLO(R,P,C,CUR,UC_COST),1);
-  LOOP(T, TRACKP(RP_STD(R,P))$RTP_VARA(R,T,P) = YES);
-  """,
+        # *-----------------------------------------------------------------------------
+        # * Extended QA chacks - Activated when either DEBUG=YES or XTQA is set
+        # *-----------------------------------------------------------------------------
+        # * Not same commodity TOP IN/OUT
+        same_in_out = Set(
+            g.container, name="violations_same_in_out", domain=[g.r, g.p, g.c]
         )
+        with (
+            Loop(
+                g.Rpc[g.r, g.p, g.c].where[
+                    (g.Top[g.r, g.p, g.c, "IN"] * g.Top[g.r, g.p, g.c, "OUT"])
+                ]
+            ),
+            If(~(g.PrcMap[g.r, "STG", g.p])),
+        ):
+            same_in_out[g.r, g.p, g.c] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=same_in_out.records,
+            err_level=1,
+            group_desc="Same Commodity IN and OUT of non-STG process",
+            message_template="WARNING       -     R={R} P={P} C={C}",
+        )
+        g.putgrp[...] = 0.0
+        # *-----------------------------------------------------------------------------
+        # * IRE process parameter check
+        g.Uncd7.setRecords(None)
+        g.Uncd7[
+            g.r,
+            g.ll + (1.0 - Ord(g.ll)),
+            g.p,
+            g.cg1,
+            g.cg2,
+            g.s.lag(Ord(g.s), "circular"),
+            "0",
+        ] = sparse(
+            g.flo_func[g.r, g.ll, g.p, g.cg1, g.cg2, g.s].where[g.RpIre[g.r, g.p]]
+        )
+        g.Uncd7[
+            g.r,
+            g.ll + (2.0 - Ord(g.ll)),
+            g.p,
+            g.cg1,
+            g.c,
+            g.cg2,
+            g.s.lag(Ord(g.s), "circular"),
+        ] = sparse(
+            g.flo_sum[g.r, g.ll, g.p, g.cg1, g.c, g.cg2, g.s].where[g.RpIre[g.r, g.p]]
+        )
+        g.Uncd7[
+            g.r,
+            g.ll + (3.0 - Ord(g.ll)),
+            g.p,
+            g.c,
+            g.cg,
+            g.s.lag(Ord(g.s), "circular"),
+            g.bd,
+        ] = sparse(
+            g.flo_shar[g.r, g.ll, g.p, g.c, g.cg, g.s, g.bd].where[g.RpIre[g.r, g.p]]
+        )
+        g.Uncd7[
+            g.r,
+            g.ll + (4.0 - Ord(g.ll)),
+            g.p,
+            g.cg,
+            g.s.lag(Ord(g.s), "circular"),
+            "0",
+            "0",
+        ] = sparse(g.act_eff[g.r, g.ll, g.p, g.cg, g.s].where[g.RpIre[g.r, g.p]])
+        uncd7_domain: list[Set | Alias | UniverseAlias] = [
+            g.r,
+            g.ll,
+            g.p,
+            g.cg,
+            g.u2,
+            g.u3,
+            g.u4,
+        ]
+        ire_flo_func = Set(
+            g.container, name="violations_ire_flo_func", domain=uncd7_domain
+        )
+        ire_flo_sum = Set(
+            g.container, name="violations_ire_flo_sum", domain=uncd7_domain
+        )
+        ire_flo_shar = Set(
+            g.container, name="violations_ire_flo_shar", domain=uncd7_domain
+        )
+        ire_act_eff = Set(
+            g.container, name="violations_ire_act_eff", domain=uncd7_domain
+        )
+        with Loop(g.Uncd7[g.r, g.ll, g.p, g.cg, g.u2, g.u3, g.u4]):
+            g.z[...] = Ord(g.ll)
+            with If(g.z == 1.0):
+                ire_flo_func[g.r, g.ll, g.p, g.cg, g.u2, g.u3, g.u4] = True
+            with If(g.z == 2.0):
+                ire_flo_sum[g.r, g.ll, g.p, g.cg, g.u2, g.u3, g.u4] = True
+            with If(g.z == 3.0):
+                ire_flo_shar[g.r, g.ll, g.p, g.cg, g.u2, g.u3, g.u4] = True
+            with If(g.z == 4.0):
+                ire_act_eff[g.r, g.ll, g.p, g.cg, g.u2, g.u3, g.u4] = True
+        # the repeated U2/U3/U4 domain names number every record column
+        for violations, message_template in [
+            (
+                ire_flo_func,
+                "WARNING       - IRE with FLO_FUNC: R={R_0} P={P_2} CG={CG_3}",
+            ),
+            (
+                ire_flo_sum,
+                "WARNING       - IRE with FLO_SUM:  R={R_0} P={P_2} CG={CG_3}",
+            ),
+            (
+                ire_flo_shar,
+                "WARNING       - IRE with FLO_SHAR: R={R_0} P={P_2} C={CG_3}",
+            ),
+            (
+                ire_act_eff,
+                "WARNING       - IRE with ACT_EFF:  R={R_0} P={P_2} CG={CG_3}",
+            ),
+        ]:
+            g.pp_qaput_logger.log_violations(
+                violations_df=violations.records,
+                err_level=1,
+                group_desc="IRE Process with invalid Parameters",
+                message_template=message_template,
+            )
+        g.Rxx.setRecords(None)
+        with Loop(
+            g.UcQaflo["1", g.ucnA, g.side, g.r, g.p, g.c].where[
+                (~(g.UcCapflo[g.ucnA, g.side, g.r, g.p, g.c]))
+            ]
+        ):
+            g.Rxx[g.r, g.p, g.ucnA] = True
+        ire_uc_flo = Set(
+            g.container, name="violations_ire_uc_flo", domain=[g.r, g.p, g.ucn]
+        )
+        with Loop(g.Rxx[g.r, g.p, g.ucn]):
+            ire_uc_flo[g.r, g.p, g.ucn] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=ire_uc_flo.records,
+            err_level=1,
+            group_desc="IRE Process with invalid Parameters",
+            message_template="WARNING       - IRE with UC_FLO:   R={R} P={P} UC_N={UC_N}",
+        )
+        g.Rxx.setRecords(None)
+        g.putgrp[...] = 0.0
+        std_is_ire = Set(g.container, name="violations_std_is_ire", domain=[g.r, g.p])
+        with Loop(
+            g.PrcMap[g.r, "IRE", g.p].where[
+                (g.Rp[g.r, g.p].where[(~(g.RpIre[g.r, g.p]))])
+            ]
+        ):
+            std_is_ire[g.r, g.p] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=std_is_ire.records,
+            err_level=9,
+            group_desc="Standard Flow Process with invalid Attributes",
+            message_template="SEVERE ERROR  - Process Group is IRE:  R={R} P={P}",
+        )
+        std_uc_ire = Set(
+            g.container,
+            name="violations_std_uc_ire",
+            domain=[g.ucn, g.side, g.r, g.p, g.c],
+        )
+        with Loop(g.UcQaflo["2", g.ucn, g.side, g.Rpc[g.r, g.p, g.c]]):
+            std_uc_ire[g.ucn, g.side, g.r, g.p, g.c] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=std_uc_ire.records,
+            err_level=1,
+            group_desc="Standard Flow Process with invalid Parameters",
+            message_template=(
+                "WARNING       - FLO flow with UC_IRE:  R={R} P={P} C={C} UC_N={UC_N}"
+            ),
+        )
+        # *-----------------------------------------------------------------------------
+        g.putgrp[...] = 0.0
+        # * ACT_EFF quality tests
+        if g.act_eff.number_records:
+            project(source=g.act_eff, target=g.RpGrp)
+            g.RpGrp[g.RpcAce] = False
+            g.RpGrp[g.RpcPg] = False
+            g.RpGrp[g.r, g.p, g.cg].where[Sum(g.RpgAce[g.r, g.p, g.cg, g.io], 1.0)] = (
+                False
+            )
+            g.RpGrp[g.r, g.p, g.cg].where[Sum(g.Rpg1ace[g.r, g.p, g.cg, g.c], 1.0)] = (
+                False
+            )
+            g.RpGrp[g.r, g.p, g.c].where[Sum(g.Rpg1ace[g.r, g.p, g.cg, g.c], 1.0)] = (
+                False
+            )
+            act_eff_invalid = Set(
+                g.container, name="violations_act_eff_invalid", domain=[g.r, g.p, g.cg]
+            )
+            with (
+                Loop(g.RpGrp[g.r, g.p, g.cg]),
+                If(
+                    ~(
+                        Sum(
+                            Domain(
+                                g.Top[g.r, g.p, g.c[g.cg], g.io],
+                                g.ComGmap[g.r, g.cg2, g.c],
+                            ).where[g.RpgAce[g.r, g.p, g.cg2, g.io]],
+                            1.0,
+                        )
+                    )
+                ),
+            ):
+                act_eff_invalid[g.r, g.p, g.cg] = True
+            g.pp_qaput_logger.log_violations(
+                violations_df=act_eff_invalid.records,
+                err_level=1,
+                group_desc=(
+                    "Invalid Commodity / Group used in ACT_EFF - parameter ignored"
+                ),
+                message_template="WARNING       -     R={R} P={P} CG={CG}",
+            )
+        g.putgrp[...] = 0.0
+        # * FLO_SUM quality tests
+        g.Fsck.setRecords(None)
+        g.Uncd7.setRecords(None)
+        project(source=g.flo_sum, target=g.Fsck, direction="left")
+        g.Fsck[g.RpcEmis[g.r, g.p, g.cg], g.c, g.cg].where[g.Rpc[g.r, g.p, g.c]] = False
+        fsck_domain = [g.r, g.p, g.cg, g.c, g.cg2]
+        flo_sum_not_rpc = Set(
+            g.container, name="violations_flo_sum_not_rpc", domain=fsck_domain
+        )
+        with Loop(g.Fsck[g.r, g.p, g.cg, g.c, g.cg2].where[(~(g.Rpc[g.r, g.p, g.c]))]):
+            flo_sum_not_rpc[g.r, g.p, g.cg, g.c, g.cg2] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=flo_sum_not_rpc.records,
+            err_level=1,
+            group_desc="FLO_SUM Commodity Not in RPC - parameter ignored",
+            message_template="WARNING       -     R={R} P={P} CG={CG} C={C}",
+        )
+        g.putgrp[...] = 0.0
+        # * FLO_SUM commodity-in-group test
+        g.Fsck[g.Rpc[g.r, g.p, g.Com], g.c, g.Com].where[
+            g.RpccFfunc[g.r, g.p, g.Com, g.Com]
+        ] = False
+        flo_sum_not_cg1 = Set(
+            g.container, name="violations_flo_sum_not_cg1", domain=fsck_domain
+        )
+        with Loop(
+            g.Fsck[g.r, g.p, g.cg, g.c, g.cg2].where[(~(g.ComGmap[g.r, g.cg, g.c]))]
+        ):
+            flo_sum_not_cg1[g.r, g.p, g.cg, g.c, g.cg2] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=flo_sum_not_cg1.records,
+            err_level=1,
+            group_desc="FLO_SUM Commodity Not in CG1 - parameter ignored",
+            message_template="WARNING       -     R={R} P={P} CG1={CG} C={C}",
+        )
+        g.putgrp[...] = 0.0
+        # * Two-way PTRANS equations chack
+        g.CgGrp.setRecords(None)
+        g.Fsck[g.Rp, g.c, g.Com, g.c] = False
+        with Loop(g.Fsck[g.r, g.p, g.cg1, g.c, g.cg2]):
+            g.CgGrp[g.r, g.p, g.cg1, g.cg2] = True
+        with Loop(
+            Domain(g.r, g.v, g.p, g.cg1, g.cg2, g.s).where[
+                (
+                    g.flo_func[g.r, g.v, g.p, g.cg2, g.cg1, g.s].where[
+                        g.flo_func[g.r, g.v, g.p, g.cg1, g.cg2, g.s]
+                    ]
+                )
+            ]
+        ):
+            g.CgGrp[g.r, g.p, g.cg1, g.cg2] = True
+        two_way_ptrans = Set(
+            g.container,
+            name="violations_two_way_ptrans",
+            domain=[g.r, g.p, g.cg1, g.cg2],
+        )
+        with Loop(
+            g.CgGrp[g.r, g.p, g.cg1, g.cg2].where[g.CgGrp[g.r, g.p, g.cg2, g.cg1]]
+        ):
+            two_way_ptrans[g.r, g.p, g.cg1, g.cg2] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=two_way_ptrans.records,
+            err_level=10,
+            group_desc="PTRANS between CG1 and CG2 in both directions",
+            message_template="FATAL ERROR   -     R={R} P={P} CG1={CG1} CG2={CG2}",
+        )
+        g.Fsck.setRecords(None)
+        g.putgrp[...] = 0.0
+        # * All TOPc are in some ACTFLO/FLO_SHAR/FLO_FUNC
+        g.CgGrp.setRecords(None)
+        project(source=g.coef_ptran, target=g.RpCcg)
+        g.CgGrp[g.RpCcg] = True
+        project(source=g.flo_shar, target=g.RpCcg)
+        g.CgGrp[g.RpCcg] = True
+        project(source=g.CgGrp, target=g.RpGrp)
+        g.CgGrp[g.r, g.p, g.c, g.Com].where[
+            ((~(g.Env[g.r, g.c])).where[g.Env[g.r, g.Com]])
+        ] = False
+        g.Trackpc[g.r, g.p, g.c] = sparse(Sum(g.CgGrp[g.r, g.p, g.c, g.cg2], 1.0))
+        g.RpGrp[g.Trackpc[g.r, g.p, g.c]].where[(~(g.Rpc[g.r, g.p, g.c]))] = True
+        g.Trackpc[g.RpGrp[g.Rpc[g.r, g.p, g.c]]] = True
+        g.RpGrp[g.Rpc] = False
+        with Loop(g.RpGrp[g.r, g.p, g.cg]):
+            g.Trackpc[g.Rpc[g.r, g.p, g.c]].where[g.ComGmap[g.r, g.cg, g.c]] = True
+        if rpg_ace_defined:
+            with Loop(g.RpgAce[g.r, g.p, g.cg, g.io]):
+                g.Trackpc[g.RpcAce[g.r, g.p, g.c]] = True
+        g.Trackpc[g.RpcPg] = True
+        g.Trackpc[g.Rpc[g.r, g.p, g.c]].where[g.RpIre[g.r, g.p]] = True
+        g.Trackpc[g.RpcSpg[g.RpcStg]] = True
+        g.Trackpc[g.RpcNoflo] = True
+        g.Trackpc[g.RpcFfunc] = True
+        g.Trackpc[g.Rmkc[g.r, g.p, g.c]] = sparse(
+            Sum(g.ObjVflo[g.r, g.p, g.c, g.cur, g.UcCost], 1.0)
+        )
+        with Loop(g.t):
+            g.Trackp[g.RpStd[g.r, g.p]].where[g.RtpVara[g.r, g.t, g.p]] = True
 
         violations = rpc_in_top_violations(g=g)
         g.pp_qaput_logger.log_violations(
@@ -481,11 +870,11 @@ class PpQackMod(GamsClass):
             message_template="WARNING       -     R={R} P={P} C={C} IO={IO}",
         )
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code="OPTION CLEAR=TRACKP,CLEAR=TRACKPC,CLEAR=CG_GRP,CLEAR=RP_CCG; PUTGRP = 0;",
-        )
+        g.Trackp.setRecords(None)
+        g.Trackpc.setRecords(None)
+        g.CgGrp.setRecords(None)
+        g.RpCcg.setRecords(None)
+        g.putgrp[...] = 0.0
 
         # Empty groups check
         g.RpGrp[g.RpPg[g.r, g.p, g.cg]].where[(~(Sum(g.RpcPg[g.r, g.p, g.c], 1.0)))] = (
@@ -502,87 +891,233 @@ class PpQackMod(GamsClass):
             message_template="WARNING       -     R={R} P={P} CG={CG}",
         )
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-  PUTGRP = 0;
-* Simultaneous NCAP_AF/NCAP_AFA availability check
-  RVP(RTP(R,V,P))$(SUM(BD$NCAP_AFA(RTP,BD),1)$PRC_TSL(R,P,'ANNUAL')) = YES;
-  LOOP((RVP(R,V,P),BD)$((NCAP_AF(R,V,P,'ANNUAL',BD) NE 1)$NCAP_AF(R,V,P,'ANNUAL',BD)),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "Both NCAP_AF and NCAP_AFA specified for same process")}
-         PUT QLOG ' WARNING       -     R=',{rl},' P=',{pl},' V=',V.TL;
-  );
-  OPTION CLEAR=RVP,CLEAR=RP_GRP;
-  PUTGRP = 0;
-* Commodity fraction check
-  LOOP(RTC(R,T,C)$(ABS(SUM(COM_TS(R,C,S),COM_FR(R,T,C,S))-1) GT 3E-3),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "Commodity fractions do not sum up to 1")}
-         PUT QLOG ' WARNING       -     R=',{rl},' C=',{cl},' T=',T.TL;
-  );
-  PUTGRP = 0;
-* NCAP_CLED duration check
-   LOOP((R,V,P,C)$NCAP_CLED(R,V,P,C),
-     IF(NCAP_CLED(R,V,P,C) > COEF_ILED(R,V,P),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "Too Long Commodity Lead Time")}
-         PUT QLOG ' WARNING       -     R=',{rl},' P=',{pl},' C=',C.TL;
-     ));
-  PUTGRP = 0;
-* CHP parameter check
-  OPTION CLEAR=UNCD7;
-  UNCD7('1',R,V,P,'','','')$(NOT CHP(R,P)) $=NCAP_BPME(R,V,P);
-  UNCD7('2',R,V,P,BDUPX,'','')$(NOT CHP(R,P)) $=NCAP_CHPR(R,V,P,BDUPX);
-  UNCD7('3',R,V,P,'','','')$(NOT CHP(R,P)) $=NCAP_CEH(R,V,P);
-  LOOP(UNCD7(J,R,V,P,U2,U3,U4), Z=ORD(J);
-{pp_qaput("PUTOUT", "PUTGRP", "01", "CHP parameter specified for Non-CHP process")}
-    PUT QLOG ' WARNING       -     NCAP_';
-    IF(Z=1,PUT QLOG,'BPME';ELSEIF Z=2,PUT QLOG,'CHPR';ELSE PUT QLOG,'CEH ');
-    PUT QLOG ': R=',{rl},' P=',{pl},' V=',V.TL;
-  );
-  PUTGRP = 0;
-* CHP primary group check
-  LOOP(CHP(RP_PGACT(R,P)),
-   IF(SUM((T,BD)$NCAP_CHPR(R,T,P,BD),1),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "PG of CHP process consists of single commodity yet has a CHP-ratio")}
-         PUT QLOG ' SEVERE ERROR  -     R=',{rl},' P=',{pl};);
-  );
-  PUTGRP = 0;
-* CHP ratio check, if some ratios defined
-  TRACKP(CHP(R,P))=SUM(RTP(R,T,P)$(NOT SUM(BD$NCAP_CHPR(R,T,P,BD),1)),1);
-  LOOP(R, Z=SUM(TRACKP(R,P)$(NOT RP_PGACT(R,P)),1);
-   IF(Z,
-{pp_qaput("PUTOUT", "PUTGRP", "01", "Found CHP processes without CHP-ratio defined")}
-       PUT QLOG ' WARNING       -     R=',{rl},' Number of PRCs without ratio: ',Z:0:0;);
-  ); OPTION CLEAR=TRACKP;
-  PUTGRP = 0;
-* CHP efficiency check
-  LOOP((CHP_ELC(R,P,C),RPG_PACE(R,P,CG)),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "Found CHP processes with PG commodity efficiencies - unsupported")}
-       PUT QLOG ' WARNING       -     R=',{rl},' P=',{pl};);
-  PUTGRP = 0;
-* CHP electricity check
-  LOOP(CHP(R,P)$(NOT SUM(RPC_PG(R,P,C)$NRG_TMAP(R,'ELC',C),1)),
-{pp_qaput("PUTOUT", "PUTGRP", "01", "Found CHP processes without electricity in the PG")}
-       PUT QLOG ' WARNING       -     R=',{rl},' P=',{pl};);
-""",
+        g.putgrp[...] = 0.0
+        # * Simultaneous NCAP_AF/NCAP_AFA availability check
+        g.Rvp[g.Rtp[g.r, g.v, g.p]].where[
+            (
+                Sum(g.bd.where[g.ncap_afa[g.Rtp, g.bd]], 1.0).where[
+                    g.PrcTsl[g.r, g.p, "ANNUAL"]
+                ]
+            )
+        ] = True
+        af_and_afa = Set(
+            g.container,
+            name="violations_af_and_afa",
+            domain=[g.r, g.allyear, g.p, g.bd],
+        )
+        with Loop(
+            Domain(g.Rvp[g.r, g.v, g.p], g.bd).where[
+                (
+                    (g.ncap_af[g.r, g.v, g.p, "ANNUAL", g.bd] != 1.0).where[
+                        g.ncap_af[g.r, g.v, g.p, "ANNUAL", g.bd]
+                    ]
+                )
+            ]
+        ):
+            af_and_afa[g.r, g.v, g.p, g.bd] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=af_and_afa.records,
+            err_level=1,
+            group_desc="Both NCAP_AF and NCAP_AFA specified for same process",
+            message_template="WARNING       -     R={R} P={P} V={ALLYEAR}",
+        )
+        g.Rvp.setRecords(None)
+        g.RpGrp.setRecords(None)
+        g.putgrp[...] = 0.0
+        # * Commodity fraction check
+        com_fr_sum = Set(
+            g.container, name="violations_com_fr_sum", domain=[g.r, g.t, g.c]
+        )
+        with Loop(
+            g.Rtc[g.r, g.t, g.c].where[
+                (
+                    abs(Sum(g.ComTs[g.r, g.c, g.s], g.com_fr[g.r, g.t, g.c, g.s]) - 1.0)
+                    > 0.003
+                )
+            ]
+        ):
+            com_fr_sum[g.r, g.t, g.c] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=com_fr_sum.records,
+            err_level=1,
+            group_desc="Commodity fractions do not sum up to 1",
+            message_template="WARNING       -     R={R} C={C} T={T}",
+        )
+        g.putgrp[...] = 0.0
+        # * NCAP_CLED duration check
+        cled_too_long = Set(
+            g.container,
+            name="violations_cled_too_long",
+            domain=[g.r, g.allyear, g.p, g.c],
+        )
+        with Loop(Domain(g.r, g.v, g.p, g.c).where[g.ncap_cled[g.r, g.v, g.p, g.c]]):  # noqa: SIM117
+            with If(g.ncap_cled[g.r, g.v, g.p, g.c] > g.coef_iled[g.r, g.v, g.p]):
+                cled_too_long[g.r, g.v, g.p, g.c] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=cled_too_long.records,
+            err_level=1,
+            group_desc="Too Long Commodity Lead Time",
+            message_template="WARNING       -     R={R} P={P} C={C}",
+        )
+        g.putgrp[...] = 0.0
+        # * CHP parameter check
+        g.Uncd7.setRecords(None)
+        g.Uncd7["1", g.r, g.v, g.p, "", "", ""].where[(~(g.Chp[g.r, g.p]))] = sparse(
+            g.ncap_bpme[g.r, g.v, g.p]
+        )
+        g.Uncd7["2", g.r, g.v, g.p, g.Bdupx, "", ""].where[(~(g.Chp[g.r, g.p]))] = (
+            sparse(g.ncap_chpr[g.r, g.v, g.p, g.Bdupx])
+        )
+        g.Uncd7["3", g.r, g.v, g.p, "", "", ""].where[(~(g.Chp[g.r, g.p]))] = sparse(
+            g.ncap_ceh[g.r, g.v, g.p]
+        )
+        chp_domain: list[Set | Alias | UniverseAlias] = [
+            g.j,
+            g.r,
+            g.allyear,
+            g.p,
+            g.u2,
+            g.u3,
+            g.u4,
+        ]
+        non_chp_bpme = Set(
+            g.container, name="violations_non_chp_bpme", domain=chp_domain
+        )
+        non_chp_chpr = Set(
+            g.container, name="violations_non_chp_chpr", domain=chp_domain
+        )
+        non_chp_ceh = Set(g.container, name="violations_non_chp_ceh", domain=chp_domain)
+        with Loop(g.Uncd7[g.j, g.r, g.v, g.p, g.u2, g.u3, g.u4]):
+            g.z[...] = Ord(g.j)
+            with If(g.z == 1.0):
+                non_chp_bpme[g.j, g.r, g.v, g.p, g.u2, g.u3, g.u4] = True
+            with ElseIf(g.z == 2.0):
+                non_chp_chpr[g.j, g.r, g.v, g.p, g.u2, g.u3, g.u4] = True
+            with Else():
+                non_chp_ceh[g.j, g.r, g.v, g.p, g.u2, g.u3, g.u4] = True
+        # the repeated U2/U3/U4 domain names number every record column
+        for violations, message_template in [
+            (
+                non_chp_bpme,
+                "WARNING       -     NCAP_BPME: R={R_1} P={P_3} V={ALLYEAR_2}",
+            ),
+            (
+                non_chp_chpr,
+                "WARNING       -     NCAP_CHPR: R={R_1} P={P_3} V={ALLYEAR_2}",
+            ),
+            (
+                non_chp_ceh,
+                "WARNING       -     NCAP_CEH : R={R_1} P={P_3} V={ALLYEAR_2}",
+            ),
+        ]:
+            g.pp_qaput_logger.log_violations(
+                violations_df=violations.records,
+                err_level=1,
+                group_desc="CHP parameter specified for Non-CHP process",
+                message_template=message_template,
+            )
+        g.putgrp[...] = 0.0
+        # * CHP primary group check
+        chp_single_pg = Set(
+            g.container, name="violations_chp_single_pg", domain=[g.r, g.p]
+        )
+        with (
+            Loop(g.Chp[g.RpPgact[g.r, g.p]]),
+            If(Sum(Domain(g.t, g.bd).where[g.ncap_chpr[g.r, g.t, g.p, g.bd]], 1.0)),
+        ):
+            chp_single_pg[g.r, g.p] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=chp_single_pg.records,
+            err_level=1,
+            group_desc=(
+                "PG of CHP process consists of single commodity yet has a CHP-ratio"
+            ),
+            message_template="SEVERE ERROR  -     R={R} P={P}",
+        )
+        g.putgrp[...] = 0.0
+        # * CHP ratio check, if some ratios defined
+        g.Trackp[g.Chp[g.r, g.p]] = Sum(
+            g.Rtp[g.r, g.t, g.p].where[
+                (~(Sum(g.bd.where[g.ncap_chpr[g.r, g.t, g.p, g.bd]], 1.0)))
+            ],
+            1.0,
+        )
+        chp_no_ratio = Parameter(
+            g.container, name="violations_chp_no_ratio", domain=[g.r]
+        )
+        with Loop(g.r):
+            g.z[...] = Sum(g.Trackp[g.r, g.p].where[(~(g.RpPgact[g.r, g.p]))], 1.0)
+            with If(g.z):
+                chp_no_ratio[g.r] = g.z
+        g.pp_qaput_logger.log_violations(
+            violations_df=chp_no_ratio.records,
+            err_level=1,
+            group_desc="Found CHP processes without CHP-ratio defined",
+            message_template=(
+                "WARNING       -     R={R} Number of PRCs without ratio: {value:.0f}"
+            ),
+        )
+        g.Trackp.setRecords(None)
+        g.putgrp[...] = 0.0
+        # * CHP efficiency check
+        chp_pg_eff = Set(
+            g.container, name="violations_chp_pg_eff", domain=[g.r, g.p, g.c, g.cg]
+        )
+        with Loop(Domain(g.ChpElc[g.r, g.p, g.c], g.RpgPace[g.r, g.p, g.cg])):
+            chp_pg_eff[g.r, g.p, g.c, g.cg] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=chp_pg_eff.records,
+            err_level=1,
+            group_desc=(
+                "Found CHP processes with PG commodity efficiencies - unsupported"
+            ),
+            message_template="WARNING       -     R={R} P={P}",
+        )
+        g.putgrp[...] = 0.0
+        # * CHP electricity check
+        chp_no_elc = Set(g.container, name="violations_chp_no_elc", domain=[g.r, g.p])
+        with Loop(
+            g.Chp[g.r, g.p].where[
+                (~(Sum(g.RpcPg[g.r, g.p, g.c].where[g.NrgTmap[g.r, "ELC", g.c]], 1.0)))
+            ]
+        ):
+            chp_no_elc[g.r, g.p] = True
+        g.pp_qaput_logger.log_violations(
+            violations_df=chp_no_elc.records,
+            err_level=1,
+            group_desc="Found CHP processes without electricity in the PG",
+            message_template="WARNING       -     R={R} P={P}",
         )
 
     def exec4(self: PpQackMod) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-*-----------------------------------------------------------------------------
-* Abort if truly MAJOR ERROR
-  IF(ERRLEV >= 33,
-    IF(ERRLEV=33, PUTGRP=0;
-{pp_qaput("PUTOUT", "PUTGRP", "33", "Found severe modeling errors (see error code 33 above) ***")}
-       PUT QLOG ' ERROR ALERT   -     Model Solution is Unreliable         ';
-    ELSE ABORT '*** FATAL QA ERROR - Check the QA_CHECK.LOG file for details ***'
-  ));
+        g = self.tc
+        # *-----------------------------------------------------------------------------
+        # * Abort if truly MAJOR ERROR
+        # ERRLEV is g.pp_qaput_logger.max_err_level
+        errlev = g.pp_qaput_logger.max_err_level
+        if errlev >= 33:
+            if errlev == 33:
+                g.putgrp[...] = 0.0
+                g.pp_qaput_logger.log_violations(
+                    violations_df=pd.DataFrame({"ERRLEV": [errlev]}),
+                    err_level=33,
+                    group_desc=(
+                        "Found severe modeling errors (see error code 33 above) ***"
+                    ),
+                    message_template=(
+                        "ERROR ALERT   -     Model Solution is Unreliable         "
+                    ),
+                )
+            else:
+                raise ValueError(
+                    "*** FATAL QA ERROR - Check the QA_CHECK.LOG file for details ***"
+                )
 
-{pp_qaput("PUTOUT$PUTOUT", "PUTOUT", "*", "ALL QUALITY CHECKS PASSED ***")}
-  OPTION CLEAR = PUTOUT, CLEAR = PUTGRP, CLEAR = ERRLEV;
-  PUTCLOSE QLOG;
-""",
-        )
+        # PUTOUT is set once g.pp_qaput_logger logged any group
+        if not g.pp_qaput_logger.seen_groups:
+            g.pp_qaput_logger.log_group_header("ALL QUALITY CHECKS PASSED ***")
+        g.putout[...] = 0.0
+        g.putgrp[...] = 0.0
+        g.errlev[...] = 0.0
+        g.pp_qaput_logger.max_err_level = 0
+        # PUTCLOSE QLOG; -- the QA lines are written by g.pp_qaput_logger

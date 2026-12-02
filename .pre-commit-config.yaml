@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.4.0
+    rev: v6.0.0
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
@@ -11,6 +11,9 @@ repos:
       - id: detect-private-key
       - id: check-ast
       - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: mixed-line-ending
+        exclude: ^TIMES_source/
   - repo: https://github.com/Yelp/detect-secrets
     rev: v1.5.0
     hooks:
@@ -18,18 +21,13 @@ repos:
         name: "detect-secrets"
         args: [ "--baseline", ".secrets.baseline", "--exclude-files", ".*\\.ipynb$" ]
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.9.10
+    rev: v0.17.2
     hooks:
       # Run the linter
-      - id: ruff
+      - id: ruff-check
         args: [ --fix ]
       # Run the formatter
       - id: ruff-format
-  - repo: https://github.com/PyCQA/isort
-    rev: 5.12.0
-    hooks:
-      - id: isort
-        args: [ "--profile", "black" ]
   # fails if uv.lock is out of sync with pyproject.toml
   - repo: https://github.com/astral-sh/uv-pre-commit
     rev: 0.13.5
@@ -45,6 +43,15 @@ repos:
         language: system
         types_or: [python, pyi]
         files: "^src\\/core\\/(.*?)$"
+        args: ["--config-file=pyproject.toml"]
+        require_serial: true
+      # tests import the src modules top-level (main, utils.*), so src goes on the mypy path
+      - id: mypy-tests
+        name: mypy (tests)
+        entry: env MYPYPATH=src uv run --frozen mypy
+        language: system
+        types_or: [python, pyi]
+        files: "^tests\\/(.*?)$"
         args: ["--config-file=pyproject.toml"]
         require_serial: true
       # audits the exact versions pinned in uv.lock (all groups and extras)

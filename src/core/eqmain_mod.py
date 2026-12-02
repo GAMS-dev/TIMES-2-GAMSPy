@@ -19,9 +19,9 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Literal
 
-from gamspy import Alias, Loop, Number, Parameter, Set, SpecialValues, Sum
+from gamspy import Alias, Loop, Number, Ord, Parameter, Set, SpecialValues, Sum
 from gamspy._symbols.implicits import ImplicitParameter, ImplicitVariable
-from gamspy.math import project
+from gamspy.math import diag, project
 
 from core.base_class import GamsClass
 from core.coef_csv_mod import CoefCsvMod
@@ -504,7 +504,7 @@ class EqmainMod(GamsClass):
             g.RtpVarp[g.Rtp[g.r, g.t, g.p]].where[g.Teg[g.p]] = True
         if macro.upper() == "YES":
             g.RtpVarp[g.Rtp[g.r, g.t, g.p]].where[
-                (g.tm_qfac[g.r] != 0) & g.tm_captb[g.r, g.p]
+                (g.tm_qfac[g.r] != 0).where[g.tm_captb[g.r, g.p]]
             ] = True
 
     def exec1(self: EqmainMod) -> None:
@@ -546,19 +546,10 @@ class EqmainMod(GamsClass):
     ) -> None:
         g = self.tc
 
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
- UC_TMAP(T,TT(T-DIAG(SIDE,'RHS')),TT,SIDE,'N') = YES;
- UC_TMAP(T,TT(T-DIAG(SIDE,'RHS')),MILESTONYR,SIDE,'CUMSUM')$(ORD(T) > ORD(MILESTONYR)+DIAG(SIDE,'RHS')) = YES;
-
-""",
-        )
-
-        # TODO: diag not supported yet, see devel/gamspy#858
-        # g.UcTmap[g.t, g.tt[g.t - g.side.diag("RHS")], g.tt, g.side, "N"] = True
-        # g.UcTmap[g.t, g.tt[g.t - g.side.diag("RHS")], g.Milestonyr, g.side, "CUMSUM"].where[Ord(T) > Ord(g.Milestonyr) + g.side.diag("RHS")] = True
+        g.UcTmap[g.t, g.tt[g.t - diag(g.side, "RHS")], g.tt, g.side, "N"] = True
+        g.UcTmap[
+            g.t, g.tt[g.t - diag(g.side, "RHS")], g.Milestonyr, g.side, "CUMSUM"
+        ].where[Ord(g.t) > Ord(g.Milestonyr) + diag(g.side, "RHS")] = True
 
         g.UcTmap[g.t, g.t, g.t, "RHS", "SYNC"] = True
         g.UcTmap[g.t, g.t, g.tt, "RHS", "CUM+"].where[
@@ -571,10 +562,10 @@ class EqmainMod(GamsClass):
 
             g.UcRhstmp[
                 g.RUct[g.RUc[g.r, g.ucn], g.t], g.Annual, *ucbd, "SEVERAL"
-            ].where[take & g.UcTEach[g.r, g.ucn, g.t]] = True
+            ].where[take.where[g.UcTEach[g.r, g.ucn, g.t]]] = True
             g.UcRhstmp[
                 g.RUct[g.RUc[g.r, g.ucn], g.t], g.Annual, *ucbd, "DYNAMIC"
-            ].where[take & g.UcTSucc[g.r, g.ucn, g.t]] = True
+            ].where[take.where[g.UcTSucc[g.r, g.ucn, g.t]]] = True
 
             g.RUc.setRecords(None)
             g.RUct.setRecords(None)
@@ -590,7 +581,7 @@ class EqmainMod(GamsClass):
             g.UcRhstmp[
                 g.Ructs[g.UcTEach[g.UcREach[g.r, g.ucn], g.t], g.s, *ucbd],
                 g.ucnumber[g.tsl],
-            ].where[g.TsGroup[g.r, g.tsl, g.s] & g.UcDs[g.r, g.ucn, g.tsl]] = True
+            ].where[g.TsGroup[g.r, g.tsl, g.s].where[g.UcDs[g.r, g.ucn, g.tsl]]] = True
 
         project(g.UcTSucc, g.UcRtsuc)
         project(g.UcRhstmp, g.UcRhsmap)

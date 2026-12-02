@@ -15,12 +15,13 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from gamspy import Equation
+from gamspy import Domain, If, Loop, Ord, Set, Smax, SpecialValues, Sum, sparse
+from gamspy.math import Max, Min, ceil, power, project
 
 from core.base_class import GamsClass
 from core.pp_clean_mod import PpCleanMod
 from core.rptlite_rpt import RptliteRpt, RptliteRptConfig
-from core.solprep_msa import solprep_msa
+from core.solprep_msa import SolprepMsaConfig, solprep_msa_GP
 from core.solvcoef_msa import SolvcoefMsa
 from core.solve_msa import SolveMsa
 from core.solve_stp import SolveStp
@@ -44,25 +45,18 @@ class RptExtMsa(GamsClass):
         tc: TimesModelClass,
         env: CompileEnvironment,
         model_name: str,
-        equations: list[Equation],
         arg1: str = "",
         arg2: str = "",
     ):
         self.env = env.fork()
         self._sub_modules = {}
         self.model_name = model_name
-        self.equations = equations
         self.tc = tc
         self.compile()
 
     def compile(self) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="init",
-            code=r"""
-  SET MACST / VAR, IRE, DAM /;
-""",
-        )
+        g = self.tc
+        g.macst = Set(g.container, name="MACST", records=["VAR", "IRE", "DAM"])
 
         rpt_labels = [
             "TM_GDP-REF",
@@ -82,41 +76,36 @@ class RptExtMsa(GamsClass):
         self.include(RptliteRpt(self.tc, self.env, config=RptliteRptConfig()))
         self.env.set_scoped("solveda", "0")
         self.tc.enqueue(
-            self.exec_solprep_msa,
-            arg1="INIT",
-            arg2="0",
+            solprep_msa_GP,
+            module=self,
+            cc=SolprepMsaConfig(arg1="INIT", arg2="0"),
             msa=self.env.msa,
             v=self.env.v,
             pgprim=self.env.pgprim,
-            sow=self.env.sow,
+            sow=self.env.sow_GP,
             stages=self.env.stages,
             etl=self.env.etl,
             invlif=self.env.invlif,
             anncost=self.env.anncost,
             sysprefix=self.env.sysprefix,
-            tpulse=self.env.tpulse,
-            mx=self.env.mx,
-            varv=self.env.varv,
-            sws=self.env.sws,
-            varm=self.env.varm,
+            tpulse=self.env.tpulse_GP,
+            varv=self.env.varv_GP,
+            sws=self.env.sws_GP,
+            varm=self.env.varm_GP,
             var=self.env.var,
-            vart=self.env.vart,
+            vart=self.env.vart_GP,
             micro=self.env.micro,
-            capjd=self.env.capjd,
-            capwd=self.env.capwd,
+            capjd=self.env.capjd_GP,
+            capwd=self.env.capwd_GP,
             timesed=self.env.timesed,
             obj=self.env.obj,
             varcost=self.env.varcost,
-            cli=self.env.cli,
             solveda=self.env.solveda,
-            scum=self.env.scum,
-            sw_notags=self.env.sw_notags,
             objann=self.env.objann,
             dflbl=self.env.dflbl,
             bencost=self.env.bencost,
             discshift=self.env.discshift,
             rtp_ffcs_defined=self.tc.defined("RTP_FFCS"),
-            vnret_defined=self.tc.defined("VNRET"),
             is_vnret_defined=self.tc.defined("VNRET"),
             is_obj_combal_defined=self.tc.defined("OBJ_COMBAL"),
             is_mi_agc_defined=self.tc.defined("MI_AGC"),
@@ -133,7 +122,6 @@ class RptExtMsa(GamsClass):
                         self.env,
                         arg1="mod",
                         model_name=self.model_name,
-                        equations=self.equations,
                     )
                 )
 
@@ -144,17 +132,17 @@ class RptExtMsa(GamsClass):
         self.tc.enqueue(self.exec_reporting, self.env.msa)
 
     def exec1(self: RptExtMsa) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-  LOOP(T,MR(R)$(REG_FIXT(R) LT YEARVAL(T)) = YES);
-  MR(R)$(NOT SUM(ALLYEAR$TM_GR(R,ALLYEAR),YES)) = NO;
-  MREG(MR) = YES;
-""",
-        )
+        g = self.tc
+        r, Mr = g.r, g.Mr
+        with Loop(g.t):
+            Mr[r].where[g.reg_fixt[r] < g.yearval[g.t]] = True
+        Mr[r].where[~Sum(g.allyear.where[g.tm_gr[r, g.allyear]], 1.0)] = False
+        g.Mreg[Mr] = True
 
     def exec_optfile(self: RptExtMsa, model_name: str) -> None:
+        # Raw GAMS model attribute, read only by raw SOLVEs: GAMSPy (>= 1.30)
+        # writes <model>.optFile before each of its own solves, so solve_msa's
+        # native solves get the .opt file (OPTFILE=1) via solver_options.
         self.tc.add_gams_code(
             module=self,
             phase="run",
@@ -164,140 +152,100 @@ class RptExtMsa(GamsClass):
         )
 
     def exec_process_macro(self: RptExtMsa, msa: str) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Process macro parameters
-  TM_DEPR(R)$(NOT TM_DEPR(R)) = TM_DEFVAL('DEPR');
-  TM_ESUB(R)$(NOT TM_ESUB(R)) = TM_DEFVAL('ESUB');
-  TM_KGDP(R)$(NOT TM_KGDP(R)) = TM_DEFVAL('KGDP');
-  TM_KPVS(R)$(NOT TM_KPVS(R)) = TM_DEFVAL('KPVS');
-  TM_DMTOL(R)$(NOT TM_DMTOL(R))   = TM_DEFVAL('DMTOL');
-  TM_IVETOL(R)$(NOT TM_IVETOL(R)) = TM_DEFVAL('IVETOL');
-
-  IF(CARD(TM_GROWV)=0, TM_GROWV(R,T) $= TM_GR(R,T));
-{"TM_AMP(MR,T) = MAX(0,SMAX(PP(TT)$(ORD(TT)>ORD(T)),TM_ANNC(MR,TT)/(TM_GDPGOAL(MR,TT)/TM_GDPGOAL(MR,T))*POWER(TM_DEFVAL('ESC'),YEARVAL(T)-YEARVAL(TT)))-TM_ANNC(MR,T));" if msa.upper() == "CSA" else ""}
-  OPTION DEM < TM_DEM;
-  OPTION MRTC < TM_DEM;
-  IF(CARD(TM_DDF) = 0, TM_DDF(MRTC) = EPS);
-  VAR_NTX.FX(MR,TP,TRD) = EPS; TRD(MACST) = NO;
-""",
+        g = self.tc
+        r, t, tt, Mr, tm_defval, tm_annc, tm_gdpgoal = (
+            g.r,
+            g.t,
+            g.tt,
+            g.Mr,
+            g.tm_defval,
+            g.tm_annc,
+            g.tm_gdpgoal,
         )
+        # * Process macro parameters
+        g.tm_depr[r].where[~g.tm_depr[r]] = tm_defval["DEPR"]
+        g.tm_esub[r].where[~g.tm_esub[r]] = tm_defval["ESUB"]
+        g.tm_kgdp[r].where[~g.tm_kgdp[r]] = tm_defval["KGDP"]
+        g.tm_kpvs[r].where[~g.tm_kpvs[r]] = tm_defval["KPVS"]
+        g.tm_dmtol[r].where[~g.tm_dmtol[r]] = tm_defval["DMTOL"]
+        g.tm_ivetol[r].where[~g.tm_ivetol[r]] = tm_defval["IVETOL"]
+
+        if not g.tm_growv.number_records:
+            g.tm_growv[r, t] = sparse(g.tm_gr[r, t])
+        if msa.upper() == "CSA":
+            g.tm_amp[Mr, t] = Max(
+                0.0,
+                Smax(
+                    g.Pp[tt].where[Ord(tt) > Ord(t)],
+                    tm_annc[Mr, tt]
+                    / (tm_gdpgoal[Mr, tt] / tm_gdpgoal[Mr, t])
+                    * power(tm_defval["ESC"], g.yearval[t] - g.yearval[tt]),
+                )
+                - tm_annc[Mr, t],
+            )
+        project(source=g.tm_dem, target=g.Dem)
+        project(source=g.tm_dem, target=g.Mrtc)
+        if not g.tm_ddf.number_records:
+            g.tm_ddf[g.Mrtc] = SpecialValues.EPS
+        g.VAR_NTX.fx[Mr, g.tp, g.trd] = SpecialValues.EPS
+        g.trd[g.macst] = False
 
     def exec_complete_beoh_params(self: RptExtMsa) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=r"""
-* Complete BEOH parameters for damage
-  LOOP(TLAST(T), F=E(T); CNT=TM_PWT(T)/D(T));
-  LOOP((XTP(YEAR),SUPERYR(TLAST,LL(YEAR-CM_LED(YEAR)))),Z=CM_LED(XTP)/2; MY_F=YEARVAL(LL);
-   IF(MY_F>F,TM_PWT(LL)=CNT*(MY_F-F+Z); F=MY_F+Z); TM_PWT(XTP)=CNT*CEIL(YEARVAL(XTP)-F);
-   TM_UDF(R,XTP) = TM_UDF(R,LL) * TM_DFACTCURR(R,LL)**(2*Z));
-  Z=SUM(TLAST(T),B(T)+TM_ARBM*D(T)); TM_XWT(R,XTP)$(CM_LED(XTP)>0)=(MIN(YEARVAL(XTP),Z)-MIN(YEARVAL(XTP)-CM_LED(XTP),Z))/CM_LED(XTP)*TM_PWT(XTP)*TM_UDF(R,XTP);
-  LOOP(PP(T),TM_XWT(MR(R),XTP)$SUPERYR(T,XTP)=TM_XWT(R,XTP)/SUM(SUPERYR(T,LL)$XTP(LL),TM_XWT(R,LL)));
-""",
+        g = self.tc
+        r, t, ll, Xtp, Tlast, Superyr = g.r, g.t, g.ll, g.Xtp, g.Tlast, g.Superyr
+        tm_pwt, tm_udf, tm_xwt, cm_led, yearval, f, z, cnt, my_f = (
+            g.tm_pwt,
+            g.tm_udf,
+            g.tm_xwt,
+            g.cm_led,
+            g.yearval,
+            g.f,
+            g.z,
+            g.cnt,
+            g.my_f,
         )
+        # * Complete BEOH parameters for damage
+        with Loop(Tlast[t]):
+            f[...] = g.e[t]
+            cnt[...] = tm_pwt[t] / g.d[t]
+        with Loop(Domain(Xtp[g.year], Superyr[Tlast, ll[g.year - cm_led[g.year]]])):
+            z[...] = cm_led[Xtp] / 2.0
+            my_f[...] = yearval[ll]
+            with If(my_f > f):
+                tm_pwt[ll] = cnt * (my_f - f + z)
+                f[...] = my_f + z
+            tm_pwt[Xtp] = cnt * ceil(yearval[Xtp] - f)
+            tm_udf[r, Xtp] = tm_udf[r, ll] * g.tm_dfactcurr[r, ll] ** (2.0 * z)
+        z[...] = Sum(Tlast[t], g.b[t] + g.tm_arbm * g.d[t])
+        tm_xwt[r, Xtp].where[cm_led[Xtp] > 0.0] = (
+            (Min(yearval[Xtp], z) - Min(yearval[Xtp] - cm_led[Xtp], z))
+            / cm_led[Xtp]
+            * tm_pwt[Xtp]
+            * tm_udf[r, Xtp]
+        )
+        with Loop(g.Pp[t]):
+            tm_xwt[g.Mr[r], Xtp].where[Superyr[t, Xtp]] = tm_xwt[r, Xtp] / Sum(
+                Superyr[t, ll].where[Xtp[ll]], tm_xwt[r, ll]
+            )
 
     def exec_reporting(self: RptExtMsa, msa: str) -> None:
-        self.tc.add_gams_code(
-            module=self,
-            phase="run",
-            code=rf"""
-* Reporting parameters
-  TM_RESULT('TM_GDP-REF',MR,T) = TM_GDPGOAL(MR,T);
-  TM_RESULT('TM_GDP-ACT',MR,T) = TM_GDP(MR,T);
-  TM_RESULT('TM_PRD-Y',MR,T)   = VAR_Y.L(MR,T);
-  TM_RESULT('TM_CON-C',MR,T)   = VAR_C.L(MR,T);
-  TM_RESULT('TM_INV-I',MR,T)   = VAR_INV.L(MR,T);
-  TM_RESULT('TM_ESCOST',MR,T)  = VAR_EC.L(MR,T);
-{"TM_RESULT('TM_GDPLOS',MR,T) = 100*(TM_GDPGOAL(MR,T)-TM_GDP(MR,T))/TM_GDPGOAL(MR,T);" if msa.upper() == "MSA" else ""}
-  DISPLAY TM_RESULT;
-""",
+        g = self.tc
+        t, Mr, tm_result, tm_gdpgoal, tm_gdp = (
+            g.t,
+            g.Mr,
+            g.tm_result,
+            g.tm_gdpgoal,
+            g.tm_gdp,
         )
-
-    def exec_solprep_msa(
-        self: RptExtMsa,
-        arg1: str,
-        arg2: str,
-        msa: str,
-        v: str,
-        pgprim: str,
-        sow: str,
-        rtp_ffcs_defined: bool,
-        stages: str,
-        etl: str,
-        invlif: str,
-        anncost: str,
-        sysprefix: str,
-        tpulse: str,
-        is_vnret_defined: bool,
-        varv: str,
-        sws: str,
-        varm: str,
-        is_obj_combal_defined: bool,
-        var: str,
-        vart: str,
-        micro: str,
-        is_mi_agc_defined: bool,
-        capjd: str,
-        capwd: str,
-        timesed: str,
-        obj: str,
-        varcost: str,
-        vnret_defined: bool,
-        is_tm_catt_defined: bool,
-        is_dam_cost_defined: bool,
-        cli: str,
-        mx: str,
-        solveda: str,
-        scum: str,
-        sw_notags: str,
-        objann: str,
-        dflbl: str,
-        bencost: str,
-        discshift: float,
-    ) -> None:
-        code = solprep_msa(
-            arg1=arg1,
-            arg2=arg2,
-            msa=msa,
-            v=v,
-            pgprim=pgprim,
-            sow=sow,
-            stages=stages,
-            etl=etl,
-            invlif=invlif,
-            anncost=anncost,
-            sysprefix=sysprefix,
-            tpulse=tpulse,
-            mx=mx,
-            varv=varv,
-            sws=sws,
-            varm=varm,
-            var=var,
-            vart=vart,
-            micro=micro,
-            capjd=capjd,
-            capwd=capwd,
-            timesed=timesed,
-            obj=obj,
-            varcost=varcost,
-            cli=cli,
-            solveda=solveda,
-            rtp_ffcs_defined=rtp_ffcs_defined,
-            is_vnret_defined=is_vnret_defined,
-            is_obj_combal_defined=is_obj_combal_defined,
-            is_mi_agc_defined=is_mi_agc_defined,
-            vnret_defined=vnret_defined,
-            is_tm_catt_defined=is_tm_catt_defined,
-            is_dam_cost_defined=is_dam_cost_defined,
-            scum=scum,
-            sw_notags=sw_notags,
-            objann=objann,
-            dflbl=dflbl,
-            bencost=bencost,
-            discshift=discshift,
-        )
-        self.tc.add_gams_code(module=self, phase="run", code=code)
+        # * Reporting parameters
+        tm_result["TM_GDP-REF", Mr, t] = tm_gdpgoal[Mr, t]
+        tm_result["TM_GDP-ACT", Mr, t] = tm_gdp[Mr, t]
+        tm_result["TM_PRD-Y", Mr, t] = g.VAR_Y.l[Mr, t]
+        tm_result["TM_CON-C", Mr, t] = g.VAR_C.l[Mr, t]
+        tm_result["TM_INV-I", Mr, t] = g.VAR_INV.l[Mr, t]
+        tm_result["TM_ESCOST", Mr, t] = g.VAR_EC.l[Mr, t]
+        if msa.upper() == "MSA":
+            tm_result["TM_GDPLOS", Mr, t] = (
+                100.0 * (tm_gdpgoal[Mr, t] - tm_gdp[Mr, t]) / tm_gdpgoal[Mr, t]
+            )
+        print(tm_result.records)

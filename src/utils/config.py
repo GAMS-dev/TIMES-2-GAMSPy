@@ -27,6 +27,9 @@ class EnvironmentVariableSchema(BaseModel):
     abs: Literal["YES", "NO"] = Field(
         description="Option to use the Ancillary Balancing Services extension."
     )
+    ecb: Literal["YES", "%ecb%"] = Field(
+        description="Activates the ECB (Economic Choice Behaviour) logit market-sharing extension."
+    )
     ier: Literal["YES", "NO"] = Field(
         description="Activates the IER (Institute for the Rational Use of Energy) CHP/market-share extension. Unlike most extensions, TIMES has no %IER%==YES switch for it -- it is passed positionally as `IER` to initmty.mod's BATINCLUDE."
     )
@@ -42,6 +45,9 @@ class EnvironmentVariableSchema(BaseModel):
     duc: Literal["YES", "NO"] = Field(
         description="Option to use the discrete (lumpy) unit commitment formulation."
     )
+    dynts: Literal["YES", "%dynts%"] = Field(
+        description="Enables dynamic timeslice trees: timeslices listed in TS_OFF are turned off in the given periods."
+    )
     etl: Literal["YES", "NO"] = Field(
         description="Option to use endogenous technology learning formulation. Alters the solve statement to Mixed-Integer Programming (MIP)."
     )
@@ -51,8 +57,8 @@ class EnvironmentVariableSchema(BaseModel):
     micro: Literal["YES", "NO"] = Field(
         description="Option to use the non-linear elastic demand formulation."
     )
-    retire: Literal["YES", "NO"] = Field(
-        description="Enables early and lumpy retirements of process capacities. Valid values: NO (Disabled), LP (Continuous), MIP/YES (Lumpy/Discrete via PRC_RCAP/RCAP_BND)."
+    retire: Literal["YES", "NO", "MIP", "LP", "%retire%"] = Field(
+        description="Enables early and lumpy retirements of process capacities (prepret.dsc, run when RETIRE is set). NO kills PRC_RCAP (prepret.dsc:16); YES shifts the PRC_RCAP/RCAP_BND arguments (prepret.dsc:18); MIP requests a MIP solve (SOLMIP=YES, prepret.dsc:37); with DSC=YES, SOLMIP takes the RETIRE value verbatim (prepret.dsc:36). LP (continuous retirements) has no own branch. GAMS accepts any text; the comparisons are case-insensitive."
     )
     vda: Literal["YES", "%vda%"] = Field(
         description="Enables the Vintage Data Aggregation (VDA) pre-processor extension of TIMES."
@@ -108,6 +114,9 @@ class EnvironmentVariableSchema(BaseModel):
     macro: Literal["YES", "Yes", "MLF", "MSA", "CSA", "N", "%macro%"] = Field(
         description="Activates General Equilibrium mode. YES (Standard MACRO), MSA (Decomposition algorithm), MLF (Linearized formulation), or N (Disabled)."
     )
+    qsf: Literal["YES", "NO", "%qsf%"] = Field(
+        description="With MACRO=MSA/CSA, writes the MACRO data transfer attributes (milestones, demands, marginals, annual costs) to MSAQSF.DD after the final solve (solprep.msa OUT)."
+    )
 
     # Step-Wise Foresight Options
     timestep: int = Field(
@@ -152,7 +161,7 @@ class EnvironmentVariableSchema(BaseModel):
     r_t: str = Field(
         description="Tracking string substitution index layer representing the baseline active multi-region mapping node."
     )
-    r_t_GP: tuple[Set | Alias | ImplicitSet, Set | Alias | ImplicitSet] = Field(
+    r_t_GP: tuple[Set | Alias | ImplicitSet, ...] = Field(
         description="Tracking string substitution index layer representing the baseline active multi-region mapping node."
     )
 
@@ -190,8 +199,11 @@ class EnvironmentVariableSchema(BaseModel):
     datagdx: Literal["YES", "%datagdx%"] = Field(
         description="Dumps the entire input data space straight into an archived, dated GDX verification file."
     )
+    intext_only: Literal["YES", "yes", "%intext_only%"] = Field(
+        description="Runs only the inter-/extrapolation of the input data and skips the model generation and solve (the DATAGDXI sub-run passes 'yes')."
+    )
     botime: int = Field(
-        default=1980,
+        default=1850,
         description="Beginning of Time marker. Establishes the absolute oldest baseline data tracking interval boundaries permitted.",
     )
     eotime: int = Field(
@@ -215,15 +227,6 @@ class EnvironmentVariableSchema(BaseModel):
     ext: str = Field(
         description="String variable containing file extension tracking pathways."
     )
-    load: str = Field(
-        description="Dynamic file path targeting external point data restoration files."
-    )
-    pnt1: str = Field(
-        description="First checkpoint identifier string mapped inside savepoint routines."
-    )
-    pnt2: str = Field(
-        description="Second checkpoint identifier string mapped inside savepoint routines."
-    )
     capon: str = Field(
         description="Conditional capacity assignment switch parameter tracked as text tokens."
     )
@@ -246,6 +249,9 @@ class EnvironmentVariableSchema(BaseModel):
     )
     src: str = Field(
         description="Source data location lookup parameters tracking raw dictionary inputs."
+    )
+    gdxcompress: Literal["0", "1"] = Field(
+        description="GDXCOMPRESS ($SETENV in maindrv.mod): 1 writes GDX files compressed."
     )
     shp1: str | Expression = Field(
         description="Dynamic load shape mapping variable utilized for seasonal load curves."
@@ -335,10 +341,11 @@ class EnvironmentVariableSchema(BaseModel):
     tpulse: str = Field(
         description="Pulse duration coefficient parameter mapping load peak curves."
     )
-    tpulse_GP: tuple[Condition | Domain, Expression | ImplicitParameter | Number] = (
-        Field(
-            description="tpulse is always a tuple with format <(sum domain, multiplier of the summand)>."
-        )
+    tpulse_GP: tuple[
+        Condition | Domain | ImplicitSet,
+        Expression | ImplicitParameter | MathOp | Sum | Number,
+    ] = Field(
+        description="tpulse is always a tuple with format <(sum domain, multiplier of the summand)>."
     )
     capwd: str = Field(
         description="Capacity width adjustment parameter string mapping operating lifetimes."
@@ -358,7 +365,7 @@ class EnvironmentVariableSchema(BaseModel):
     sowtmpend: str = Field(
         description="Terminal scenario tracking validation token used within multi-stage loops."
     )
-    spoint: Literal["1", "2", "3", ""] = Field(
+    spoint: Literal["1", "2", "3", "YES", ""] = Field(
         description="Flag to generate a savepoint file."
     )
     data: str = Field(
@@ -371,6 +378,9 @@ class EnvironmentVariableSchema(BaseModel):
         alias="def", description="Structural constraint template definition variable."
     )
     sharetol: str = Field(
+        description="Tolerance limits governing mathematical group allocation constraints."
+    )
+    sharetol_GP: float = Field(
         description="Tolerance limits governing mathematical group allocation constraints."
     )
     var: str = Field(
@@ -509,6 +519,9 @@ class EnvironmentVariableSchema(BaseModel):
     cucscal: int = Field(
         description="Capacity optimization cost scaling factors modifier parameter."
     )
+    trivint: float = Field(
+        description="Trivial vintage interval (years) for simplified vintaging processes in coef_csv.mod (default 6)."
+    )
     semicont: str = Field(
         description="Semi-continuous limits tracking property mapped to variables."
     )
@@ -632,6 +645,9 @@ class EnvironmentVariableSchema(BaseModel):
     gdx_ipric: str = Field(
         description="Base name (without .gdx) of a previous run's GDX, found under %GDXPATH%, to load exogenous IRE trade prices (PREMILE/PAR_IPRIC) from."
     )
+    runtimes: str = Field(
+        description="Version of the calling run-time shell; when set, initsys.mod appends ' -- %TMP% (v%RunTimes%)' to the $TITLE."
+    )
     sysprefix: str = Field(
         description="Operating system directory architecture execution prefix string."
     )
@@ -675,9 +691,11 @@ class EnvironmentVariableSchema(BaseModel):
         default="%no_emty%",
         description="Suppresses dump headers when a row is empty; passed to dumpsol.mod as %2.",
     )
-    item2: str = "%item2%"  # solputta_ans.py -- secondary ITEM loop token
-    flots: str = "%flots%"  # solputta_ans.py -- flow-level report selector
     supzero: str = "%supzero%"  # solputta_ans.py -- zero-supply handling
+    title: str = Field(
+        default="%title%",
+        description="$TITLE of the run (SYSTEM.TITLE), set by initsys.mod and initmty.mod; heads the ANSWER .ANT report.",
+    )
 
     swo: str
     swo_GP: tuple[Literal["1"] | Set | Alias] = Field(
@@ -732,6 +750,7 @@ class UserConfig(BaseModel):
     ier: Literal["YES", "NO"] = "NO"
     chp_mode: Literal["YES", "NO"] = "NO"
     abs: Literal["YES", "NO"] = "NO"
+    ecb: Literal["YES", "%ecb%"] = "%ecb%"
     err_abort: Literal["YES", "NO"] = "YES"
     gams_cgi: Literal["NO", "WWW"] = "NO"
     solve_now: Literal["YES", "NO"] = "YES"
@@ -750,23 +769,33 @@ class UserConfig(BaseModel):
     varcost: Literal["LIN", "NO", "%varcost%"] = "%varcost%"
     dscauto: Literal["YES", "%dscauto%"] = "%dscauto%"
     datagdx: Literal["YES", "%datagdx%"] = "%datagdx%"
-    botime: int = 1980
+    intext_only: Literal["YES", "yes", "%intext_only%"] = "%intext_only%"
+    botime: int = 1850
     eotime: int = 2200
     vedavdd: Literal["YES", "%vedavdd%"] = "%vedavdd%"
     timesed: Literal["YES", "NO", "%timesed%"] = "%timesed%"
+    micro: Literal["YES", "NO", "%micro%"] = "%micro%"
     anncost: Literal["LEV", "%anncost%"] = "%anncost%"
+    bencost: Literal["YES", "NO", "%bencost%"] = "%bencost%"
     macro: Literal["YES", "Yes", "MLF", "MSA", "CSA", "%macro%"] = "%macro%"
+    qsf: Literal["YES", "NO", "%qsf%"] = "%qsf%"
     cli: Literal["YES", "%cli%"] = "%cli%"
     etl: Literal["YES", "NO", "%etl%"] = "%etl%"
     waver: Literal["YES", "%waver%"] = "%waver%"
+    duc: Literal["YES", "%duc%"] = "%duc%"
+    dynts: Literal["YES", "%dynts%"] = "%dynts%"
+    retire: Literal["YES", "NO", "MIP", "LP", "%retire%"] = "%retire%"
     fixboh: int | Literal["%fixboh%"] = "%fixboh%"
     lpoint: str = "%lpoint%"
+    rpoint: str = "%rpoint%"
+    spoint: Literal["1", "2", "3", "YES", "%spoint%"] = "%spoint%"
     dsc: str = "%dsc%"
     timestep: int | str = "%timestep%"
     rpt_opt: pd.DataFrame | Literal["%rpt_opt%"] = "%rpt_opt%"
     gdxpath: str = "%gdxpath%"
     gdx_irebnd: str = "%gdx_irebnd%"
     gdx_ipric: str = "%gdx_ipric%"
+    runtimes: str = "%runtimes%"
 
     @field_validator("rpt_opt", mode="before")
     @classmethod
